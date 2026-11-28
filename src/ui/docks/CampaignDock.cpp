@@ -31,6 +31,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdint>
 
 namespace peakemi::ui {
 namespace {
@@ -132,7 +133,7 @@ struct VerdictColours
         QPixmap::fromImage(image.scaled(160, 120, Qt::KeepAspectRatio, Qt::SmoothTransformation))};
 }
 
-enum TestColumn
+enum TestColumn : std::uint8_t
 {
     ColumnName,
     ColumnPort,
@@ -142,7 +143,7 @@ enum TestColumn
     TestColumnCount
 };
 
-enum EquipmentColumn
+enum EquipmentColumn : std::uint8_t
 {
     ColumnRole,
     ColumnModel,
@@ -556,12 +557,13 @@ CampaignTest* CampaignDock::mutableActiveTest()
 
 void CampaignDock::setCampaign(Campaign campaign, const QString& path)
 {
+    const bool empty = campaign.tests.empty();
     m_campaign = std::move(campaign);
     m_path = path;
     m_dirty = false;
     refreshTests();
     refreshHeader();
-    selectTest(m_campaign->tests.empty() ? -1 : 0);
+    selectTest(empty ? -1 : 0);
     show();
     raise();
 }
@@ -656,11 +658,12 @@ void CampaignDock::newCampaign(const QString& templateId)
         }
         campaign = std::move(*made);
     }
+    const auto count = campaign.tests.size();
     setCampaign(std::move(campaign));
     m_dirty = true;
     refreshHeader();
-    emit statusMessage(tr("New campaign: %1 test(s). Fill in the equipment under test next.")
-                           .arg(m_campaign->tests.size()));
+    emit statusMessage(
+        tr("New campaign: %1 test(s). Fill in the equipment under test next.").arg(count));
     editDetails();
 }
 
@@ -1145,19 +1148,20 @@ void CampaignDock::addTest(TestKind kind)
     if (!m_campaign || isLocked()) {
         return;
     }
+    auto& tests = m_campaign->tests;
     auto test = makeCampaignTest(kind, str(defaultTestName(kind)));
     // A new test of a kind the plan already has starts from its sibling's
     // limits and equipment, which is what a second polarisation or line needs.
-    for (const auto& existing : m_campaign->tests) {
+    for (const auto& existing : tests) {
         if (existing.kind == kind) {
             test.config = existing.config;
             test.equipment = existing.equipment;
             break;
         }
     }
-    m_campaign->tests.push_back(std::move(test));
+    tests.push_back(std::move(test));
     refreshTests();
-    selectTest(static_cast<int>(m_campaign->tests.size()) - 1);
+    selectTest(static_cast<int>(tests.size()) - 1);
     markDirty();
     m_details->setCurrentIndex(1);
     m_name->setFocus();
@@ -1167,9 +1171,10 @@ void CampaignDock::addTest(TestKind kind)
 void CampaignDock::removeTest()
 {
     const auto* test = activeTest();
-    if (test == nullptr || isLocked()) {
+    if (test == nullptr || isLocked() || !m_campaign) {
         return;
     }
+    auto& tests = m_campaign->tests;
     if (test->session &&
         QMessageBox::question(this,
                               tr("Remove test"),
@@ -1179,9 +1184,9 @@ void CampaignDock::removeTest()
         return;
     }
     const int row = m_tests->currentRow();
-    m_campaign->tests.erase(m_campaign->tests.begin() + row);
+    tests.erase(tests.begin() + row);
     refreshTests();
-    selectTest(std::min(row, static_cast<int>(m_campaign->tests.size()) - 1));
+    selectTest(std::min(row, static_cast<int>(tests.size()) - 1));
     markDirty();
 }
 
@@ -1214,7 +1219,7 @@ void CampaignDock::removeEquipment()
 void CampaignDock::copyEquipmentToSimilarTests()
 {
     auto* test = mutableActiveTest();
-    if (test == nullptr) {
+    if (test == nullptr || !m_campaign) {
         return;
     }
     int copied = 0;
