@@ -122,8 +122,8 @@ Result<TestSetup> testSetupFromJson(const Json& document)
         instrument.port = link->value("port", instrument.port);
         instrument.baudRate = link->value("baud_rate", instrument.baudRate);
         instrument.terminator = link->value("terminator", instrument.terminator);
-        instrument.defaultTimeout = std::chrono::milliseconds{link->value(
-            "timeout_ms", static_cast<std::int64_t>(instrument.defaultTimeout.count()))};
+        instrument.defaultTimeout =
+            std::chrono::milliseconds{link->value("timeout_ms", instrument.defaultTimeout.count())};
         setup.driverId = text(*link, "driver");
         setup.instrument = std::move(instrument);
     }
