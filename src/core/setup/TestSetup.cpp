@@ -238,6 +238,13 @@ std::vector<CorrectionTable> TestSetup::corrections() const
     return tables;
 }
 
+RunConfiguration TestSetup::runConfiguration(const RunConfiguration& fallback) const
+{
+    RunConfiguration config = run.value_or(fallback);
+    config.corrections = corrections();
+    return config;
+}
+
 double TestSetup::totalCorrectionAt(Hertz frequency) const
 {
     const auto tables = corrections();

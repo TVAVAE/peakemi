@@ -42,6 +42,19 @@ method has no block for joins the chain just before the analyzer.
 The diagram is on the printed set-up sheet and in the session report, showing only the
 blocks in use.
 
+## The bench in the main window
+
+The bar at the top of the main window starts with the set-up: choosing one there prepares the
+whole measurement. Its corrections go into the run, and when the set-up knows them, so do its
+run settings (limit lines, span, bandwidths, detectors, peak search, dwell) and its analyzer,
+which is connected straight away. Next to it the instrument button connects the set-up's
+analyzer (or opens the list of instruments when it has none), and the limit picker changes the
+limit line for the run. PeakEmi starts on the set-up chosen last, ready but not yet connected.
+
+A set-up learns its analyzer and its run settings from the main window: connect the analyzer,
+or adjust **Settings…**, and press **Save to set-up** in that dialog. The library shows what a
+set-up will do when it is chosen.
+
 ## Starting a session on a bench
 
 **File ▸ New session** asks which bench the session is measured on. The chosen set-up's

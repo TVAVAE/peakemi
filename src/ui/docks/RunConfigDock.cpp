@@ -393,6 +393,11 @@ void RunConfigDock::setConfiguration(const RunConfiguration& config)
     m_startCommands->setPlainText(joinCommands(config.startCommands));
     m_stopCommands->setPlainText(joinCommands(config.stopCommands));
 
+    // Exactly the configuration's limits: a limit ticked before is unticked,
+    // or limits would pile up from one configuration to the next.
+    for (int row = 0; row < m_limits->count(); ++row) {
+        m_limits->item(row)->setCheckState(Qt::Unchecked);
+    }
     if (!config.limits.empty()) {
         for (const auto& limit : config.limits) {
             const auto existing =

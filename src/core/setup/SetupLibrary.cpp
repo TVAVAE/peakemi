@@ -11,6 +11,8 @@
 #include <QStandardPaths>
 
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
 
 namespace peakemi {
 namespace {
@@ -53,7 +55,20 @@ Json toJson(const TestSetup& setup)
             device.correction ? json_io::toJson(*device.correction) : Json(nullptr);
         devices.push_back(std::move(entry));
     }
+    Json instrument = nullptr;
+    if (setup.instrument) {
+        const auto& link = *setup.instrument;
+        instrument = Json{{"transport", std::string{transportKindKey(link.kind)}},
+                          {"address", link.address},
+                          {"port", link.port},
+                          {"baud_rate", link.baudRate},
+                          {"terminator", link.terminator},
+                          {"timeout_ms", link.defaultTimeout.count()},
+                          {"driver", setup.driverId}};
+    }
     return Json{{"id", setup.id},
+                {"instrument", std::move(instrument)},
+                {"run", setup.run ? json_io::toJson(*setup.run) : Json(nullptr)},
                 {"name", setup.name},
                 {"kind", std::string{testKindKey(setup.kind)}},
                 {"method", std::string{setupMethodKey(setup.method)}},
@@ -97,6 +112,27 @@ Result<TestSetup> testSetupFromJson(const Json& document)
             }
             setup.devices.push_back(std::move(device));
         }
+    }
+    if (const auto link = document.find("instrument"); link != document.end() && link->is_object())
+    {
+        TransportDescriptor instrument;
+        instrument.kind =
+            transportKindFromKey(text(*link, "transport")).value_or(TransportKind::Vxi11);
+        instrument.address = text(*link, "address");
+        instrument.port = link->value("port", instrument.port);
+        instrument.baudRate = link->value("baud_rate", instrument.baudRate);
+        instrument.terminator = link->value("terminator", instrument.terminator);
+        instrument.defaultTimeout = std::chrono::milliseconds{link->value(
+            "timeout_ms", static_cast<std::int64_t>(instrument.defaultTimeout.count()))};
+        setup.driverId = text(*link, "driver");
+        setup.instrument = std::move(instrument);
+    }
+    if (const auto run = document.find("run"); run != document.end() && run->is_object()) {
+        auto config = json_io::runConfigurationFromJson(*run);
+        if (!config) {
+            return std::unexpected(config.error());
+        }
+        setup.run = std::move(*config);
     }
     if (auto status = setup.validate(); !status) {
         return fail(ErrorCode::ParseFailure, status.error().detail);

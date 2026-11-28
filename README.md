@@ -52,6 +52,11 @@ an antenna factor and cable loss applied, eight peaks verified with the quasi-pe
 
 ![PeakEmi main window after a simulated run](docs/images/main-window.png)
 
+One window: the bench, the analyzer, the limit and the run controls in the bar at the top,
+the spectrum, and the results, reference traces and log in one strip below it that folds away
+(Ctrl+J). The full run settings and the instrument list open from the bar; the test plan of a
+campaign appears beside the spectrum when switched on.
+
 The spectrum view carries the live trace, the active limit line, the flagged peaks and the
 verified Phase 2 points. Traces are decimated to a min/max envelope per pixel column, so a
 40,001-point trace pans and zooms without dropping frames.
@@ -166,7 +171,9 @@ the dark variant.
   notes and correction (a fixed value or an imported table). Set-ups are saved in a library
   folder that can be shared, printed as a one-page sheet with the diagram, chosen when a new
   session starts, and applied to a campaign test or to the run configuration, which fills in
-  the equipment and the corrections together. See [docs/test-setups.md](docs/test-setups.md).
+  the equipment and the corrections together. A set-up can also keep its analyzer's address
+  and its run settings: choosing it in the main window's top bar connects the analyzer and
+  loads the limit, span and detectors with the corrections. See [docs/test-setups.md](docs/test-setups.md).
 * **Analysis on the bench**: reference traces from earlier sessions or exported CSV,
   overlaid in their own colours; trace math (worst case, minimum, average, difference);
   two markers with their delta; and re-measuring selected peaks with the verification

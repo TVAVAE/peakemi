@@ -626,6 +626,24 @@ void SetupLibraryDialog::refreshSummary()
     if (expired > 0) {
         parts << tr("<b>%n device(s) out of calibration.</b>", nullptr, expired);
     }
+    // What choosing the set-up in the main window does besides correcting.
+    if (setup->instrument) {
+        parts << tr("Connects %1.").arg(qs(setup->instrument->displayName()).toHtmlEscaped());
+    }
+    if (setup->run) {
+        QStringList limits;
+        for (const auto& limit : setup->run->limits) {
+            limits << qs(limit.name).toHtmlEscaped();
+        }
+        parts << tr("Measures %1 to %2 MHz against %3.")
+                     .arg(toMegahertz(setup->run->span.start), 0, 'g', 6)
+                     .arg(toMegahertz(setup->run->span.stop), 0, 'g', 6)
+                     .arg(limits.isEmpty() ? tr("no limit line") : limits.join(tr(", ")));
+    }
+    if (!setup->instrument || !setup->run) {
+        parts << tr("<i>Connect the analyzer or adjust the run settings in the main window, then "
+                    "use Save to set-up there to keep them here.</i>");
+    }
     if (m_dirty) {
         parts << tr("<i>Unsaved changes.</i>");
     }
