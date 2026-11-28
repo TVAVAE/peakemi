@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <utility>
 
 namespace peakemi::ui {
@@ -31,7 +32,7 @@ std::optional<Scheme>& forcedScheme()
 [[nodiscard]] QColor tint(const QColor& colour, const QColor& base, double amount)
 {
     const auto mix = [amount](int a, int b) {
-        return static_cast<int>(a * amount + b * (1.0 - amount) + 0.5);
+        return static_cast<int>(std::lround((a * amount) + (b * (1.0 - amount))));
     };
     return QColor{mix(colour.red(), base.red()),
                   mix(colour.green(), base.green()),

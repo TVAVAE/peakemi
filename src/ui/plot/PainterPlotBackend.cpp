@@ -876,7 +876,8 @@ void PainterPlotBackend::drawVerdict(QPainter& painter, const Layout& layout) co
     const QRectF box{layout.plotArea.left() + 8.0,
                      layout.plotArea.top() + 8.0,
                      width + 18.0,
-                     headlineMetrics.height() + 10.0 + m_verdict.lines.size() * lineHeight};
+                     headlineMetrics.height() + 10.0 +
+                         (static_cast<double>(m_verdict.lines.size()) * lineHeight)};
     const QColor colour = outcomeColour(m_verdict.outcome);
     painter.setPen(QPen{translucent(colour, 170), 1.0});
     painter.setBrush(translucent(display.background, 225));

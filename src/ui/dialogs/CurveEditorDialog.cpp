@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 #include <tuple>
 #include <vector>
@@ -27,7 +28,7 @@
 namespace peakemi::ui {
 namespace {
 
-enum Column
+enum Column : std::uint8_t
 {
     ColumnFrequency,
     ColumnValue,
