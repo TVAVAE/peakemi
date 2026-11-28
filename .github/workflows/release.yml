@@ -166,6 +166,8 @@ jobs:
           # the second pass simply finds most of them already there.
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-compiler-runtime "$stage/peakemi.exe"
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-compiler-runtime "$stage/peakemi-cli.exe"
+          # peakemi-cli runs on the offscreen platform, which windeployqt leaves out.
+          Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" "$stage/platforms/"
           Compress-Archive -Path $stage -DestinationPath "${{ matrix.artifact }}"
 
       - name: Upload artifact

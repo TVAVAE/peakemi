@@ -240,6 +240,11 @@ try {
                 Stop-Build "windeployqt could not deploy $program into the package."
             }
         }
+        # peakemi-cli runs headless on the offscreen platform, which windeployqt
+        # leaves out; without it the command-line tool cannot start.
+        $stagePlatforms = Join-Path $stage 'platforms'
+        New-Item -ItemType Directory -Force -Path $stagePlatforms | Out-Null
+        Copy-Item (Join-Path $QtDir "plugins\platforms\$offscreen") $stagePlatforms -Force
         Remove-Item -Force $zip -ErrorAction SilentlyContinue
         Compress-Archive -Path $stage -DestinationPath $zip
         Write-Step "Package written: $zip"
