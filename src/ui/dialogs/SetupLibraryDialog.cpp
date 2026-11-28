@@ -30,6 +30,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cstdint>
 #include <initializer_list>
 #include <utility>
 
@@ -99,7 +100,7 @@ const QString DirectoryKey = QStringLiteral("setups/directory");
     return std::nullopt;
 }
 
-enum DeviceColumn
+enum DeviceColumn : std::uint8_t
 {
     ColumnRole,
     ColumnModel,
