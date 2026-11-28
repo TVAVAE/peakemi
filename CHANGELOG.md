@@ -9,6 +9,16 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Changed
+
+- The README is a tour of the application, with a screenshot of every screen and dialog and
+  pages of the session, set-up and campaign reports; [Getting started](docs/getting-started.md)
+  walks from a first simulated run to a report from your own bench.
+- The screenshot tool opens on a saved bench and connects it from the top bar, as a user
+  would, and `tools/screenshots/report_pages.py` turns the sample reports into images.
+
 ## [0.4.0] – 2026-11-28
 
 Everything below in one line of its own: the fork's feature branches are merged into `main`.

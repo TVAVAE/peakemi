@@ -1,8 +1,8 @@
 # PeakEmi
 
-[![CI](https://github.com/bitcrushtesting/peakemi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/bitcrushtesting/peakemi/actions/workflows/ci.yml)
-[![Release](https://github.com/bitcrushtesting/peakemi/actions/workflows/release.yml/badge.svg)](https://github.com/bitcrushtesting/peakemi/actions/workflows/release.yml)
-[![Latest release](https://img.shields.io/github/v/release/bitcrushtesting/peakemi?include_prereleases&sort=semver)](https://github.com/bitcrushtesting/peakemi/releases)
+[![CI](https://github.com/TVAVAE/peakemi/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/TVAVAE/peakemi/actions/workflows/ci.yml)
+[![Release](https://github.com/TVAVAE/peakemi/actions/workflows/release.yml/badge.svg)](https://github.com/TVAVAE/peakemi/actions/workflows/release.yml)
+[![Latest release](https://img.shields.io/github/v/release/TVAVAE/peakemi?include_prereleases&sort=semver)](https://github.com/TVAVAE/peakemi/releases)
 [![Licence](https://img.shields.io/badge/licence-GPL--3.0--or--later-blue)](LICENSE)
 [![C++23](https://img.shields.io/badge/C%2B%2B-23-00599C)](docs/architecture.md#23-permitted-c23-subset)
 [![Qt 6.8+](https://img.shields.io/badge/Qt-6.8%2B-41CD52)](https://www.qt.io/)
@@ -15,12 +15,18 @@ evaluates traces against CISPR/FCC limit lines and produces reproducible reports
 > **Pre-compliance only.** Results are indicative engineering data, not an accredited compliance
 > measurement.
 
+This PeakEmi is developed on its own from version 0.4.0. It started as a fork of
+[PeakEmi by Bitcrush Testing](https://github.com/bitcrushtesting/peakemi) and adds the
+Rohde & Schwarz FSL driver, a workspace built around the test set-up, set-ups drawn as block
+diagrams, lab-style test campaigns, and analysis tools; see the [changelog](CHANGELOG.md).
+
 | | |
 |---|---|
-| Status | Early development: the measurement suite, its instrument buses, reporting and the plugin bridge are in place (milestones M0–M7) |
-| Language | C++23, Qt 6.8+ (developed on 6.10) |
+| Status | In use for pre-compliance measurements; R&S FSL support written from the manual, being verified on an instrument |
+| Language | C++23, Qt 6.8+ |
 | Platforms | Windows 10/11, Linux (Ubuntu 22.04+), macOS 13+ |
-| Docs | [Contributing](CONTRIBUTING.md) · [Requirements](docs/requirements.md) · [Architecture](docs/architecture.md) · [Plugin API](docs/plugin-api.md) · [Tasklist](tasklist.md) |
+| Guides | [Getting started](docs/getting-started.md) · [Test set-ups](docs/test-setups.md) · [Analysis tools](docs/analysis-tools.md) · [Test campaigns](docs/campaigns-design.md) · [R&S FSL](docs/instruments/rs-fsl.md) |
+| Reference | [Changelog](CHANGELOG.md) · [Requirements](docs/requirements.md) · [Architecture](docs/architecture.md) · [Plugin API](docs/plugin-api.md) · [Contributing](CONTRIBUTING.md) |
 
 ## Why PeakEmi
 
@@ -45,71 +51,121 @@ The instrument list is short and the scope is deliberately narrow: pre-complianc
 measurement, not lab automation. Turntables, masts and LISNs are switched through the
 [commands sent around a run](#what-works-today), not driven by PeakEmi.
 
-## Screenshots
+## A tour
 
-A completed run against the built-in simulated analyzer: a CISPR 32 class B radiated scan with
-an antenna factor and cable loss applied, eight peaks verified with the quasi-peak detector.
+Every image below is made by driving the real application against its simulated analyzer, so
+none of them can drift from what PeakEmi looks like. [Getting started](docs/getting-started.md)
+walks through the same steps on your own bench.
 
-![PeakEmi main window after a simulated run](docs/images/main-window.png)
+### One window, built around the bench
 
-One window: the bench, the analyzer, the limit and the run controls in the bar at the top,
-the spectrum, and the results, reference traces and log in one strip below it that folds away
-(Ctrl+J). The full run settings and the instrument list open from the bar; the test plan of a
-campaign appears beside the spectrum when switched on.
+The bar at the top holds what a measurement is about: the test set-up, the analyzer, the limit
+line, and the run controls. Choosing a set-up loads its corrections and run settings and
+connects its analyzer. Below it the spectrum, and one strip for the results, reference traces
+and the log that folds away with Ctrl+J.
 
-The spectrum view carries the live trace, the active limit line, the flagged peaks and the
-verified Phase 2 points. Traces are decimated to a min/max envelope per pixel column, so a
-40,001-point trace pans and zooms without dropping frames.
+![PeakEmi after a simulated CISPR 32 class B radiated run](docs/images/main-window.png)
+
+The full run settings and the instrument list open from the bar when needed. Both have
+**Save to set-up**, which is how a set-up learns its analyzer and its settings.
+
+<table><tr>
+<td width="50%"><img src="docs/images/run-settings.png" alt="Run settings"></td>
+<td width="50%"><img src="docs/images/instruments.png" alt="Instruments"></td>
+</tr></table>
+
+### Test set-ups, drawn as the bench is built
+
+A set-up is drawn as the block diagram of its measurement method: the equipment under test,
+what couples it to the measurement chain, the supply side, and the chain to the analyzer.
+Blocks are switched on or off; a click on one picks its device for its model, serial number,
+calibration date and correction. The library can live on a shared drive.
+
+![The set-up library: a conducted bench as its diagram and its devices](docs/images/test-setups.png)
+
+Seven methods: AC mains LISN, DC LISNs, RF current probe, antenna, TEM cell, near-field probe
+and a custom chain ([all of them](docs/images/setup-methods.png)). A new session asks which
+bench it is measured on, and **Print sheet…** gives a one-page record to keep with the bench.
+
+<table><tr>
+<td width="50%"><img src="docs/images/new-session.png" alt="Choosing the bench for a new session"></td>
+<td width="50%"><img src="docs/images/report-setup-sheet.png" alt="The set-up sheet"></td>
+</tr></table>
+
+See [Test set-ups](docs/test-setups.md).
+
+### Measuring
+
+The spectrum is drawn as an EMI receiver shows it: logarithmic frequency, the limit with its
+margin band, the flagged peaks and the verified points, and the verdict on the plot.
 
 ![Spectrum plot with limit overlay and flagged peaks](docs/images/spectrum-plot.png)
 
-Every verified point lands in the results table with its full provenance (detector, resolution
-bandwidth, dwell time, limit, margin and timestamp), coloured by verdict.
+Every verified point keeps its provenance (detector, bandwidth, dwell, limit, margin, time),
+and the log keeps the run narrative beside the raw SCPI transcript.
 
 ![Phase 2 result table](docs/images/results-table.png)
 
-The interface follows the desktop colour scheme, and the verdict colours are chosen per scheme
-so the table stays readable in either:
-
-![Phase 2 result table in dark mode](docs/images/results-table-dark.png)
-
-The log dock keeps the run narrative and the raw SCPI transcript side by side, so what the
-application asked the instrument is always inspectable.
-
 ![Application log and SCPI console](docs/images/log-console.png)
 
-The test plan works through a campaign the way a test lab does: each test with its
-measured and final verdict, the override reason, comments, equipment, photos and sign-off.
+### Analysis on the bench
 
-![Test plan of a CISPR 32 class B campaign](docs/images/test-plan.png)
-
-Test set-ups document each bench as its signal chain, with calibration dates and
-corrections, and are kept in a library that can live on a shared drive.
-
-![Set-up library with a conducted bench](docs/images/test-setups.png)
-
-Between runs, a measurement is compared with a reference kept before a fix, read with two
-markers, and single peaks are measured again without a new scan; limit lines and correction
-tables are written in an editor with a live preview. See [analysis tools](docs/analysis-tools.md).
+A reference kept before a fix drawn under the new measurement, two markers and their delta,
+and single peaks measured again without a new scan. Limit lines and correction tables are
+written in an editor with a live preview.
 
 ![Measurement against a reference trace, with two markers](docs/images/analysis.png)
 
-The screenshots are generated by driving the real main window against the simulated analyzer,
-so they cannot drift from the application:
+![The limit line editor](docs/images/limit-editor.png)
+
+See [Analysis tools](docs/analysis-tools.md).
+
+### Test campaigns
+
+A test plan for one equipment under test, started from a standard: each test with its
+measurement, an ambient scan, a verdict overridden only with a reason, comments, equipment,
+photos and signatures. It sits beside the spectrum while it is worked through, and gives one
+report.
+
+![The test plan beside the spectrum](docs/images/test-plan-window.png)
+
+### Reports
+
+The session report and the campaign report: the set-up's diagram and devices with their
+calibration on the day of the measurement, the spectrum, and every verified point with its
+verdict.
+
+<table><tr>
+<td width="50%"><img src="docs/images/report-session.png" alt="A page of the session report"></td>
+<td width="50%"><img src="docs/images/report-campaign.png" alt="A page of the campaign report"></td>
+</tr></table>
+
+### Light and dark
+
+PeakEmi follows the Windows colour scheme, with colours chosen for each.
+
+![The main window in dark mode](docs/images/main-window-dark.png)
+
+### Making the images
 
 ```bash
-cmake --preset debug -DPEAKEMI_BUILD_TOOLS=ON
-cmake --build --preset debug --target peakemi_screenshots
-QT_QPA_PLATFORM=offscreen ./build/debug/bin/peakemi_screenshots docs/images
-QT_QPA_PLATFORM=offscreen ./build/debug/bin/peakemi_screenshots docs/images --dark
+cmake --preset relwithdebinfo -DPEAKEMI_BUILD_TOOLS=ON
+cmake --build --preset relwithdebinfo --target peakemi_screenshots
+QT_QPA_PLATFORM=offscreen ./build/relwithdebinfo/bin/peakemi_screenshots docs/images --report /tmp/peakemi/campaign-report.pdf
+QT_QPA_PLATFORM=offscreen ./build/relwithdebinfo/bin/peakemi_screenshots docs/images --dark
+python tools/screenshots/report_pages.py /tmp/peakemi docs/images
 ```
 
 On Windows, also set `QT_QPA_FONTDIR=C:\Windows\Fonts`: the offscreen platform finds no fonts
-there on its own. The application follows the system's light or dark setting; `--dark` renders
-the dark variant.
+there on its own. The last step renders pages of the sample reports and needs PyMuPDF.
 
 ## What works today
 
+* **Bench workspace**: one window with the set-up, the analyzer, the limit line and the run
+  controls in a bar at the top, the spectrum, and one folding strip for results, reference
+  traces and the log. A set-up keeps its analyzer's connection and its run settings, so
+  choosing it prepares the whole measurement; PeakEmi starts on the set-up used last. The
+  test plan of a campaign is a column beside the spectrum, shown when switched on.
 * **Two-phase automated run**: fast peak scan, peak flagging against the active limit
   lines, then a quasi-peak dwell on every flagged peak with the CISPR-mandated RBW.
   Pausable, resumable, abortable, with autosave after every verified point.
@@ -190,8 +246,12 @@ the dark variant.
   a report template that can be edited in the app, shared as a file and kept as the
   default.
 
-What is left is packaging: a notarised macOS disk image, signed Windows artifacts and a
-Windows installer, see [tasklist.md](tasklist.md).
+* **Packages**: tagged versions are built for Windows, Linux and macOS on the
+  [releases page](https://github.com/TVAVAE/peakemi/releases), and
+  `scripts\windows\build.ps1 -Package` makes the Windows zip locally.
+
+Not done yet: a notarised macOS disk image, signed Windows artifacts and a Windows installer,
+see [tasklist.md](tasklist.md).
 
 ### Instrument buses
 
@@ -354,6 +414,8 @@ installs both binaries into `bin/`.
 
 ## Licence
 
-GPL-3.0-or-later, the full text is in [LICENSE](LICENSE). The plugin API headers are
+GPL-3.0-or-later, the full text is in [LICENSE](LICENSE). PeakEmi was written by Bitcrush
+Testing ([original repository](https://github.com/bitcrushtesting/peakemi)); this version is
+modified and developed further by Thomas Van Aken, as the [changelog](CHANGELOG.md) records. The plugin API headers are
 dual-licensed so that proprietary in-house drivers remain possible; see
 [requirements.md §1.4](docs/requirements.md#14-technology-stack-con-3).

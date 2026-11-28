@@ -37,6 +37,7 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFileInfo>
@@ -52,6 +53,8 @@
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTextStream>
+#include <QToolButton>
+#include <QTreeWidget>
 
 #include <algorithm>
 #include <cmath>
@@ -181,6 +184,81 @@ try {
         return 1;
     }
 
+    // The set-up library lives in a throwaway folder, so the screenshots never
+    // show or touch the developer's own set-ups. PeakEmi opens on the radiated
+    // bench, as it would on the bench a lab used last.
+    QTemporaryDir setupFolder;
+    QSettings{}.setValue(QStringLiteral("setups/directory"), setupFolder.path());
+    const auto demo = demoConfiguration();
+    auto radiatedBench =
+        peakemi::TestSetup::createFor("Radiated, 3 m bench", peakemi::SetupMethod::Antenna);
+    radiatedBench.description = "Turntable 0.8 m above the ground plane, antenna mast at 3 m. "
+                                "Cable routed under the floor channel.";
+    radiatedBench.devices = {{.equipment = {.role = "Antenna",
+                                            .model = "Biconilog 30 MHz-1 GHz",
+                                            .serial = "BL-1234",
+                                            .calibrationDue = "2026-09-30"},
+                              .correction = demo.corrections.at(0),
+                              .notes = "On the mast, 3 m from the EUT"},
+                             {.equipment = {.role = "RF cable",
+                                            .model = "RG-223, 5 m",
+                                            .serial = "C-17",
+                                            .calibrationDue = ""},
+                              .correction = demo.corrections.at(1),
+                              .notes = ""},
+                             {.equipment = {.role = "Spectrum analyzer",
+                                            .model = "PeakEmi Simulated Analyzer",
+                                            .serial = "SIM-0001",
+                                            .calibrationDue = "2027-06-30"},
+                              .correction = std::nullopt,
+                              .notes = "Front input"}};
+    radiatedBench.instrument =
+        peakemi::TransportDescriptor{.kind = peakemi::TransportKind::Simulated,
+                                     .address = "simulated",
+                                     .port = 0,
+                                     .baudRate = 0,
+                                     .terminator = "\n",
+                                     .defaultTimeout = std::chrono::milliseconds{1000}};
+    radiatedBench.run = demo;
+    radiatedBench.run->corrections.clear();
+
+    auto conductedBench =
+        peakemi::TestSetup::createNew("Conducted bench, 50 uH LISN", peakemi::TestKind::Conducted);
+    conductedBench.description = "EUT 0.4 m from the vertical reference plane, LISN bonded to "
+                                 "the ground plane, 10 dB limiter on the analyzer input.";
+    conductedBench.devices = {
+        {.equipment = {.role = "LISN",
+                       .model = "NNLK 8121",
+                       .serial = "L-0007",
+                       .calibrationDue = "2027-01-31"},
+         .correction =
+             peakemi::flatCorrection("NNLK 8121", peakemi::CorrectionKind::LisnFactor, 0.3),
+         .notes = "Line selected by the start commands"},
+        {.equipment = {.role = "Transient limiter",
+                       .model = "TBFL1",
+                       .serial = "T-0002",
+                       .calibrationDue = "2026-06-30"},
+         .correction = peakemi::flatCorrection("TBFL1", peakemi::CorrectionKind::Attenuator, 10.0),
+         .notes = ""},
+        {.equipment =
+             {.role = "RF cable", .model = "RG-58, 2 m", .serial = "C-03", .calibrationDue = ""},
+         .correction =
+             peakemi::flatCorrection("RG-58 2 m", peakemi::CorrectionKind::CableLoss, 0.2),
+         .notes = ""},
+        {.equipment = {.role = "Spectrum analyzer",
+                       .model = "R&S FSL6",
+                       .serial = "100005",
+                       .calibrationDue = "2027-03-01"},
+         .correction = std::nullopt,
+         .notes = ""}};
+
+    const peakemi::SetupLibrary library{setupFolder.path()};
+    if (!setupFolder.isValid() || !library.save(radiatedBench) || !library.save(conductedBench)) {
+        out() << "cannot write the demo set-ups" << Qt::endl;
+        return 1;
+    }
+    QSettings{}.setValue(QStringLiteral("bench/setupId"), QString::fromStdString(radiatedBench.id));
+
     peakemi::ui::MainWindow window;
     window.resize(1500, 940);
     window.show();
@@ -199,16 +277,13 @@ try {
         return 1;
     }
 
-    config->setConfiguration(demoConfiguration());
-
-    // Connect the simulated analyzer the same way the instrument dock does.
-    const peakemi::TransportDescriptor simulated{.kind = peakemi::TransportKind::Simulated,
-                                                 .address = "simulated",
-                                                 .port = 0,
-                                                 .baudRate = 0,
-                                                 .terminator = "\n",
-                                                 .defaultTimeout = std::chrono::milliseconds{1000}};
-    emit instruments->connectRequested(simulated, QString{});
+    // The bench brought its run settings; its analyzer is one click away.
+    auto* instrumentButton = window.findChild<QToolButton*>(QStringLiteral("instrumentButton"));
+    if (instrumentButton == nullptr) {
+        out() << "the instrument button is missing" << Qt::endl;
+        return 1;
+    }
+    instrumentButton->click();
     if (!waitFor([start] { return start->isEnabled(); }, 10000)) {
         out() << "the simulated instrument did not connect" << Qt::endl;
         return 1;
@@ -244,6 +319,31 @@ try {
     ok = save(logDock->grab(),
               directory + QStringLiteral("/log-console") + suffix + QStringLiteral(".png")) &&
          ok;
+
+    // The two dialogs behind the bar: the full run settings and the instruments.
+    for (const auto& [name, file] :
+         {std::pair{QStringLiteral("runSettingsDialog"), QStringLiteral("/run-settings")},
+          std::pair{QStringLiteral("instrumentDialog"), QStringLiteral("/instruments")}})
+    {
+        auto* dialog = window.findChild<QDialog*>(name);
+        if (dialog == nullptr) {
+            out() << "the dialog " << name << " is missing" << Qt::endl;
+            return 1;
+        }
+        // Only the simulated analyzer: the serial ports of the PC the images
+        // are made on are nobody else's business.
+        if (auto* tree = dialog->findChild<QTreeWidget*>()) {
+            for (int i = tree->topLevelItemCount() - 1; i >= 0; --i) {
+                if (tree->topLevelItem(i)->text(0) != QStringLiteral("Simulated")) {
+                    delete tree->takeTopLevelItem(i);
+                }
+            }
+        }
+        dialog->show();
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 200);
+        ok = save(dialog->grab(), directory + file + suffix + QStringLiteral(".png")) && ok;
+        dialog->close();
+    }
 
     // Grabbed rather than shown: the dialog is modal, so exec() would block.
     peakemi::ui::AboutDialog about{&window};
@@ -282,73 +382,11 @@ try {
     horizontal.session = window.session();
     horizontal.comments = "Highest emission at 667 MHz, a clock harmonic. Spread-spectrum "
                           "clocking to be tried on the next revision.";
-    horizontal.equipment = {
-        {.role = "Spectrum analyzer",
-         .model = "PeakEmi Simulated Analyzer",
-         .serial = "SIM-0001",
-         .calibrationDue = "2027-06-30"},
-        {.role = "Antenna",
-         .model = "Biconilog 30 MHz-1 GHz",
-         .serial = "BL-1234",
-         .calibrationDue = "2026-09-30"},
-        {.role = "RF cable", .model = "RG-223, 5 m", .serial = "C-17", .calibrationDue = ""}};
     horizontal.testedBy =
         peakemi::Signoff{.name = "A. Tester", .at = std::chrono::system_clock::now()};
 
-    // The bench the horizontal test was measured on, as a saved set-up: the
-    // equipment above with the run's own antenna factor and cable loss.
-    auto radiatedBench = peakemi::setupFrom("Radiated, 3 m bench",
-                                            peakemi::TestKind::Radiated,
-                                            horizontal.equipment,
-                                            horizontal.session->config.corrections);
-    radiatedBench.description = "Turntable 0.8 m above the ground plane, antenna mast at 3 m. "
-                                "Cable routed under the floor channel.";
-    radiatedBench.devices.back().notes = "Front input, VXI-11 on 192.168.1.20";
-    std::rotate(radiatedBench.devices.begin(),
-                radiatedBench.devices.begin() + 1,
-                radiatedBench.devices.end()); // analyzer last: EUT to analyzer
     peakemi::applySetup(horizontal, radiatedBench);
     horizontal.config.corrections = horizontal.session->config.corrections;
-
-    auto conductedBench =
-        peakemi::TestSetup::createNew("Conducted bench, 50 uH LISN", peakemi::TestKind::Conducted);
-    conductedBench.description = "EUT 0.4 m from the vertical reference plane, LISN bonded to "
-                                 "the ground plane, 10 dB limiter on the analyzer input.";
-    conductedBench.devices = {
-        {.equipment = {.role = "LISN",
-                       .model = "NNLK 8121",
-                       .serial = "L-0007",
-                       .calibrationDue = "2027-01-31"},
-         .correction =
-             peakemi::flatCorrection("NNLK 8121", peakemi::CorrectionKind::LisnFactor, 0.3),
-         .notes = "Line selected by the start commands"},
-        {.equipment = {.role = "Transient limiter",
-                       .model = "TBFL1",
-                       .serial = "T-0002",
-                       .calibrationDue = "2026-06-30"},
-         .correction = peakemi::flatCorrection("TBFL1", peakemi::CorrectionKind::Attenuator, 10.0),
-         .notes = ""},
-        {.equipment =
-             {.role = "RF cable", .model = "RG-58, 2 m", .serial = "C-03", .calibrationDue = ""},
-         .correction =
-             peakemi::flatCorrection("RG-58 2 m", peakemi::CorrectionKind::CableLoss, 0.2),
-         .notes = ""},
-        {.equipment = {.role = "Spectrum analyzer",
-                       .model = "R&S FSL6",
-                       .serial = "100005",
-                       .calibrationDue = "2027-03-01"},
-         .correction = std::nullopt,
-         .notes = ""}};
-
-    // The library lives in a throwaway folder, so the screenshot never shows
-    // or touches the developer's own set-ups.
-    QTemporaryDir setupFolder;
-    QSettings{}.setValue(QStringLiteral("setups/directory"), setupFolder.path());
-    const peakemi::SetupLibrary library{setupFolder.path()};
-    if (!setupFolder.isValid() || !library.save(radiatedBench) || !library.save(conductedBench)) {
-        out() << "cannot write the demo set-ups" << Qt::endl;
-        return 1;
-    }
 
     campaignDock->setCampaign(std::move(*campaign));
     campaignDock->selectTest(2);
