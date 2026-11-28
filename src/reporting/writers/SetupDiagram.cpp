@@ -310,17 +310,18 @@ DiagramColours DiagramColours::from(const QPalette& palette)
     const QColor base = palette.color(QPalette::Base);
     const QColor text = palette.color(QPalette::Text);
     const bool dark = base.lightness() < 128;
-    const auto mix = [](const QColor& a, const QColor& b, double share) {
-        return QColor::fromRgbF(static_cast<float>(a.redF() * (1.0 - share) + b.redF() * share),
-                                static_cast<float>(a.greenF() * (1.0 - share) + b.greenF() * share),
-                                static_cast<float>(a.blueF() * (1.0 - share) + b.blueF() * share));
+    // QColor's components are float; blended in float, so nothing is promoted.
+    const auto mix = [](const QColor& a, const QColor& b, float share) {
+        return QColor::fromRgbF((a.redF() * (1.0F - share)) + (b.redF() * share),
+                                (a.greenF() * (1.0F - share)) + (b.greenF() * share),
+                                (a.blueF() * (1.0F - share)) + (b.blueF() * share));
     };
     return DiagramColours{.background = base,
                           .block = palette.color(QPalette::Window),
-                          .border = mix(base, text, 0.45),
+                          .border = mix(base, text, 0.45F),
                           .text = text,
-                          .muted = mix(base, text, 0.55),
-                          .power = mix(base, text, 0.6),
+                          .muted = mix(base, text, 0.55F),
+                          .power = mix(base, text, 0.6F),
                           .signal = palette.color(QPalette::Highlight),
                           .accent = palette.color(QPalette::Highlight),
                           .warning = dark ? QColor{0xFF, 0x8A, 0x80} : QColor{0xC5, 0x22, 0x1F}};

@@ -115,6 +115,7 @@ namespace {
 [[nodiscard]] std::vector<std::string> roles(const TestSetup& setup)
 {
     std::vector<std::string> result;
+    result.reserve(setup.devices.size());
     for (const auto& device : setup.devices) {
         result.push_back(device.equipment.role);
     }

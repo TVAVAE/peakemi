@@ -135,9 +135,9 @@ void SetupDiagramView::mouseMoveEvent(QMouseEvent* event)
     const int hovered = blockAt(event->position());
     if (hovered != m_hovered) {
         m_hovered = hovered;
-        const bool clickable =
-            hovered >= 0 && m_diagram->blocks()[static_cast<std::size_t>(hovered)].fixed ==
-                                reporting::SetupDiagram::Fixed::None;
+        const bool clickable = hovered >= 0 && m_diagram &&
+                               m_diagram->blocks()[static_cast<std::size_t>(hovered)].fixed ==
+                                   reporting::SetupDiagram::Fixed::None;
         setCursor(clickable && m_editable ? Qt::PointingHandCursor : Qt::ArrowCursor);
         update();
     }
@@ -147,18 +147,19 @@ void SetupDiagramView::mouseMoveEvent(QMouseEvent* event)
 void SetupDiagramView::mousePressEvent(QMouseEvent* event)
 {
     const int index = blockAt(event->position());
-    if (!m_editable || index < 0 || event->button() != Qt::LeftButton) {
+    if (!m_diagram || !m_editable || index < 0 || event->button() != Qt::LeftButton) {
         QWidget::mousePressEvent(event);
         return;
     }
-    const auto& block = m_diagram->blocks()[static_cast<std::size_t>(index)];
+    const auto& diagram = *m_diagram;
+    const auto& block = diagram.blocks()[static_cast<std::size_t>(index)];
     if (block.fixed != reporting::SetupDiagram::Fixed::None) {
         return;
     }
     bool invertible = false;
     const QPointF point = transform().inverted(&invertible).map(event->position());
-    const bool onSwitch = m_diagram->hasSwitch(block) &&
-                          m_diagram->switchRect(block).adjusted(-4, -4, 4, 4).contains(point);
+    const bool onSwitch = diagram.hasSwitch(block) &&
+                          diagram.switchRect(block).adjusted(-4, -4, 4, 4).contains(point);
     if (onSwitch || block.device < 0) {
         // The switch, or an empty block: clicking it is asking for it.
         const bool on = block.device < 0 || !block.inUse;
@@ -177,7 +178,7 @@ void SetupDiagramView::mousePressEvent(QMouseEvent* event)
 void SetupDiagramView::mouseDoubleClickEvent(QMouseEvent* event)
 {
     const int index = blockAt(event->position());
-    if (m_editable && index >= 0) {
+    if (m_diagram && m_editable && index >= 0) {
         const auto& block = m_diagram->blocks()[static_cast<std::size_t>(index)];
         if (block.device >= 0) {
             emit deviceActivated(block.device);
