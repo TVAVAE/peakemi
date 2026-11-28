@@ -276,8 +276,13 @@ try {
     campaign->testedBy =
         peakemi::Signoff{.name = "A. Tester", .at = std::chrono::system_clock::now()};
     for (auto index : {0, 1}) {
-        (void)campaign->tests[static_cast<std::size_t>(index)].overrideWith(
-            peakemi::TestVerdict::NotApplicable, "DC powered from a lab supply; no AC mains port.");
+        if (!campaign->tests[static_cast<std::size_t>(index)].overrideWith(
+                peakemi::TestVerdict::NotApplicable,
+                "DC powered from a lab supply; no AC mains port."))
+        {
+            out() << "the demo override was refused" << Qt::endl;
+            return 1;
+        }
     }
     auto& horizontal = campaign->tests[2];
     horizontal.session = window.session();
