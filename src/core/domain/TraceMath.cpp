@@ -2,11 +2,11 @@
 #include <peakemi/core/SessionSerializer.h>
 #include <peakemi/core/TraceMath.h>
 
+#include <QByteArrayView>
 #include <QFileInfo>
 
 #include <algorithm>
 #include <array>
-#include <charconv>
 #include <cmath>
 #include <limits>
 #include <utility>
@@ -36,9 +36,16 @@ constexpr std::array<std::pair<TraceOperation, std::string_view>, 4> OperationKe
 [[nodiscard]] std::optional<double> parseNumber(std::string_view text)
 {
     text = trimmed(text);
-    double value = 0.0;
-    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
-    if (error != std::errc{} || end != text.data() + text.size()) {
+    if (text.empty()) {
+        return std::nullopt;
+    }
+    // Qt's parser rather than std::from_chars, which Apple's library does not
+    // provide for double; like it, it reads a point as the decimal separator
+    // whatever the locale, and refuses anything after the number.
+    bool ok = false;
+    const double value =
+        QByteArrayView{text.data(), static_cast<qsizetype>(text.size())}.toDouble(&ok);
+    if (!ok) {
         return std::nullopt;
     }
     return value;
