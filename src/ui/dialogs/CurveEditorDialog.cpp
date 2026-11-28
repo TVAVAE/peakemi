@@ -19,6 +19,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <cstdint>
 #include <cmath>
 #include <optional>
 #include <tuple>
@@ -27,7 +28,7 @@
 namespace peakemi::ui {
 namespace {
 
-enum Column
+enum Column : std::uint8_t
 {
     ColumnFrequency,
     ColumnValue,
