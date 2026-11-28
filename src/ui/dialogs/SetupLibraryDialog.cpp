@@ -532,9 +532,7 @@ void SetupLibraryDialog::refreshDevices()
                                            "is not in the equipment list and corrects nothing.")
                                       : tr("Switched off. Tick to use it again."));
         auto* due = m_devices->item(row, ColumnCalibration);
-        if (!device.inUse) {
-            due->setToolTip(QString{});
-        } else if (device.equipment.calibrationExpired(now)) {
+        if (device.inUse && device.equipment.calibrationExpired(now)) {
             due->setForeground(dark ? QColor{0xFF, 0xA9, 0xA0} : QColor{0xC5, 0x22, 0x1F});
             due->setToolTip(tr("Calibration expired"));
         } else {
