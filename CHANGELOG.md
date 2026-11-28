@@ -8,6 +8,29 @@ on its own; the `integration` branch merges them all and is what the versions be
 on. Versions are `upstream-version` + `-fork.N`: the number says which PeakEmi release the
 fork's work follows, the suffix counts the fork's releases on top of it.
 
+## [0.4.0-fork.2] – 2026-11-28
+
+### Added
+
+- **Bench workspace** (`feature/bench-workspace`). One window built around the set-up you
+  measure on: a bar with the set-up, the analyzer, the limit line and the run controls, the
+  spectrum, and one strip below it for results, reference traces and the log that folds away
+  (Ctrl+J). The instrument list and the full run settings open as dialogs from the bar; the
+  test plan of a campaign is a column beside the spectrum, shown when switched on. Choosing a
+  set-up loads its run settings and corrections and connects its analyzer; a set-up learns
+  both through **Save to set-up** in those dialogs. PeakEmi starts on the set-up used last.
+  This branch builds on all the others and is not meant to go upstream on its own.
+- **About** names this version as the fork, links to it and to this changelog.
+
+### Fixed
+
+- Loading a run configuration unticks the limit lines it does not list; before, limits piled
+  up from one configuration to the next.
+- Every feature branch builds and passes static analysis on Linux (GCC 13 with warnings as
+  errors) and with clang-tidy, not only on Windows: float promotion in the set-up diagram,
+  unchecked optional values in the campaign dock and the diagram view, rounding in the theme,
+  and a handful of smaller findings.
+
 ## [0.4.0-fork.1] – 2026-11-28
 
 Follows upstream PeakEmi 0.3.1: everything in it is included.

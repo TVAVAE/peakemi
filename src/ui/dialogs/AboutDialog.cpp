@@ -116,8 +116,21 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog{parent}
                         "PeakEmi is free software: you may use, study, share and modify it "
                         "under the terms of the GNU General Public License, version 3 or "
                         "any later version. It comes with no warranty.</p>"
-                        "<p><b>Source:</b> <a href=\"%2\">%2</a></p>")
-                         .arg(licenceUrl(), repositoryUrl()));
+                        "<p><b>Source:</b> <a href=\"%2\">%2</a></p>"
+                        // A modified version says so (GPL-3.0, section 5a), and
+                        // credits who modified it.
+                        "<p><b>This version:</b> the fork at <a href=\"%3\">%3</a> by "
+                        "Thomas Van Aken. It adds the Rohde &amp; Schwarz FSL driver, the "
+                        "instrument look in light and dark, lab-style test campaigns, test "
+                        "set-ups drawn and configured as block diagrams, the bench workspace "
+                        "built around the set-up, and the analysis tools: reference traces "
+                        "and trace math, markers, re-measuring peaks, and the limit line and "
+                        "correction table editors. <a href=\"%4\">What changed</a>.</p>")
+                         .arg(licenceUrl(),
+                              repositoryUrl(),
+                              QStringLiteral("https://github.com/TVAVAE/peakemi"),
+                              QStringLiteral("https://github.com/TVAVAE/peakemi/blob/integration/"
+                                             "CHANGELOG.md")));
     layout->addWidget(details);
 
     // The notice reads as a notice: framed, and never quieter than the rest.

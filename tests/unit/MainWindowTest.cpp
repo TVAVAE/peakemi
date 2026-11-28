@@ -381,6 +381,8 @@ void MainWindowTest::aboutDialogCreditsLicenceAndSource()
         QVERIFY(text.contains(QStringLiteral("GPL-3.0-or-later")));
         QVERIFY(text.contains(ui::AboutDialog::repositoryUrl()));
         QVERIFY(text.contains(ui::AboutDialog::licenceUrl()));
+        // The fork says it is one, and links to itself.
+        QVERIFY(text.contains(QStringLiteral("github.com/TVAVAE/peakemi")));
         // The disclaimer required by CON-1 stays on the page.
         QVERIFY(text.contains(QStringLiteral("PRE-COMPLIANCE")));
 
