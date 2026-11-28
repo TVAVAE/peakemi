@@ -12,6 +12,7 @@ next to the executable; and start PeakEmi.
     scripts\windows\build.ps1 -Test            # build, run the tests, start it
     scripts\windows\build.ps1 -Preset debug    # another configure preset
     scripts\windows\build.ps1 -Restart         # close a running PeakEmi first
+    scripts\windows\build.ps1 -Package -NoRun  # also make a zip to hand out
 
 A PeakEmi started from the build folder locks peakemi.exe, so the build stops
 when one is running. -Restart asks it to close first, as clicking its close
@@ -35,6 +36,12 @@ Run the test suite after building; stop if a test fails.
 
 .PARAMETER Restart
 Close a PeakEmi running from this build before building.
+
+.PARAMETER Package
+Also make build\<preset>\PeakEmi-<version>-windows-x64.zip: both programs with
+their Qt libraries, the Visual C++ runtime installer, the README, changelog,
+licence and resources. Unzipped anywhere, peakemi.exe runs without a build.
+The version comes from the git tag, marked -dirty with uncommitted changes.
 #>
 [CmdletBinding()]
 param(
@@ -43,7 +50,8 @@ param(
     [string] $QtDir = '',
     [switch] $NoRun,
     [switch] $Test,
-    [switch] $Restart
+    [switch] $Restart,
+    [switch] $Package
 )
 
 Set-StrictMode -Version Latest
@@ -202,6 +210,39 @@ try {
         if ($failed) {
             Stop-Build 'Some tests failed; see above.'
         }
+    }
+    # --- A package to hand out ---------------------------------------------------
+    if ($Package) {
+        $label = & git -C $root describe --tags --match 'v[0-9]*' --dirty 2>$null
+        $version = if ($label) { $label.TrimStart('v') } else { '0.0.0' }
+        $packageRoot = Join-Path $buildDir 'package'
+        $stage = Join-Path $packageRoot 'PeakEmi'
+        $zip = Join-Path $buildDir "PeakEmi-$version-windows-x64.zip"
+        Write-Step "Packaging PeakEmi $version"
+        Remove-Item -Recurse -Force $packageRoot -ErrorAction SilentlyContinue
+        New-Item -ItemType Directory -Force -Path $stage | Out-Null
+        foreach ($program in 'peakemi.exe', 'peakemi-cli.exe') {
+            Copy-Item (Join-Path $binDir $program) $stage
+        }
+        foreach ($file in 'README.md', 'CHANGELOG.md', 'LICENSE') {
+            $path = Join-Path $root $file
+            if (Test-Path $path) {
+                Copy-Item $path $stage
+            }
+        }
+        Copy-Item -Recurse (Join-Path $root 'resources') (Join-Path $stage 'resources')
+        # Deployed into the package on its own, so it carries only what the two
+        # programs need, and the runtime installer for a PC without it.
+        foreach ($program in 'peakemi.exe', 'peakemi-cli.exe') {
+            & windeployqt.exe $mode --no-translations --compiler-runtime `
+                (Join-Path $stage $program) | Out-Null
+            if ($LASTEXITCODE -ne 0) {
+                Stop-Build "windeployqt could not deploy $program into the package."
+            }
+        }
+        Remove-Item -Force $zip -ErrorAction SilentlyContinue
+        Compress-Archive -Path $stage -DestinationPath $zip
+        Write-Step "Package written: $zip"
     }
 } finally {
     Pop-Location

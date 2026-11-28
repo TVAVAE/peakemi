@@ -1,12 +1,25 @@
 # Changelog
 
-Changes in this fork ([TVAVAE/peakemi](https://github.com/TVAVAE/peakemi)) on top of
-[PeakEmi](https://github.com/bitcrushtesting/peakemi) by Bitcrush Testing.
+This PeakEmi ([TVAVAE/peakemi](https://github.com/TVAVAE/peakemi)) started as a fork of
+[PeakEmi](https://github.com/bitcrushtesting/peakemi) by Bitcrush Testing, released under the
+GPL-3.0, and is developed on its own from 0.4.0 on. The original is kept as a read-only
+`upstream` remote, so a change there can still be taken over, but nothing waits on it.
 
-Each feature is developed on its own branch off upstream `main`, so it can be offered upstream
-on its own; the `integration` branch merges them all and is what the versions below are tagged
-on. Versions are `upstream-version` + `-fork.N`: the number says which PeakEmi release the
-fork's work follows, the suffix counts the fork's releases on top of it.
+Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...). The
+`feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
+kept ready to offer upstream; they stay for the history.
+
+## [0.4.0] – 2026-11-28
+
+Everything below in one line of its own: the fork's feature branches are merged into `main`.
+
+### Changed
+
+- Developed on its own: one `main` line instead of a branch per feature for upstream.
+- `scripts\windows\build.ps1 -Package` makes a zip to hand PeakEmi to someone without a build:
+  both programs, their Qt libraries, the Visual C++ runtime installer, the README, this
+  changelog, the licence and the resources.
+- The macOS jobs run on `macos-15`; GitHub no longer starts the `macos-14` configuration.
 
 ## [0.4.0-fork.2] – 2026-11-28
 

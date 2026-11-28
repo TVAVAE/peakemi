@@ -129,7 +129,7 @@ AboutDialog::AboutDialog(QWidget* parent) : QDialog{parent}
                          .arg(licenceUrl(),
                               repositoryUrl(),
                               QStringLiteral("https://github.com/TVAVAE/peakemi"),
-                              QStringLiteral("https://github.com/TVAVAE/peakemi/blob/integration/"
+                              QStringLiteral("https://github.com/TVAVAE/peakemi/blob/main/"
                                              "CHANGELOG.md")));
     layout->addWidget(details);
 

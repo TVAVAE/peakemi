@@ -27,7 +27,7 @@ jobs:
             cc: gcc-13
             cxx: g++-13
           - name: macOS (AppleClang)
-            os: macos-14
+            os: macos-15
             preset: ci
           - name: Windows (MSVC 2022)
             os: windows-2022
