@@ -2,6 +2,7 @@
 
 #include <peakemi/core/Campaign.h>
 #include <peakemi/core/CampaignSerializer.h>
+#include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/SessionSerializer.h>
 #include <peakemi/core/SetupLibrary.h>
 #include <peakemi/core/TestSetup.h>
@@ -92,6 +93,7 @@ private slots:
     void switchingABlockOnAddsItsDeviceInChainOrder();
     void aDeviceSwitchedOffCorrectsNothing();
     void methodAndSwitchesSurviveASaveAndLoad();
+    void analyzerAndRunSettingsSurviveASaveAndLoad();
     void setupWithoutAMethodGetsTheUsualOne();
     void sessionKeepsACopyOfItsSetup();
     void diagramShowsWhatIsInUseOnPaper();
@@ -420,6 +422,45 @@ void SetupTest::aDeviceSwitchedOffCorrectsNothing()
 
     QCOMPARE(setup.setSlotInUse(limiter, true), 1);
     QCOMPARE(setup.totalCorrectionAt(megahertz(1)), 10.5);
+}
+
+void SetupTest::analyzerAndRunSettingsSurviveASaveAndLoad()
+{
+    auto setup = conductedBench();
+    setup.instrument = TransportDescriptor{.kind = TransportKind::Vxi11,
+                                           .address = "192.168.1.20",
+                                           .port = 0,
+                                           .baudRate = 0,
+                                           .terminator = "\n",
+                                           .defaultTimeout = std::chrono::milliseconds{3000}};
+    setup.driverId = "rohdeschwarz.fsl";
+    RunConfiguration run;
+    run.span = FrequencyRange{kilohertz(150), megahertz(30)};
+    run.limits = {*builtInLimitLine("CISPR 32 Class B conducted (QP)")};
+    run.verificationDetector = Detector::QuasiPeak;
+    setup.run = run;
+
+    const auto loaded = TestSetupSerializer::fromJson(TestSetupSerializer::toJson(setup));
+    const auto reason = test::errorText(loaded);
+    QVERIFY2(loaded.has_value(), reason.constData());
+    QCOMPARE(loaded->instrument, setup.instrument);
+    QCOMPARE(loaded->driverId, setup.driverId);
+    QVERIFY(loaded->run.has_value());
+    QCOMPARE(loaded->run->span, run.span);
+    QCOMPARE(loaded->run->limits.front().name, run.limits.front().name);
+
+    // Measuring on it takes its run settings and its devices' corrections,
+    // whatever corrections the settings were saved with.
+    RunConfiguration other;
+    other.span = FrequencyRange{megahertz(30), gigahertz(1.0)};
+    setup.run->corrections = {flatCorrection("stale", CorrectionKind::Other, 99.0)};
+    const auto config = setup.runConfiguration(other);
+    QCOMPARE(config.span, run.span);
+    QCOMPARE(config.corrections.size(), std::size_t{3});
+    // Without run settings of its own, the current ones stay, corrected.
+    setup.run.reset();
+    QCOMPARE(setup.runConfiguration(other).span, other.span);
+    QCOMPARE(setup.runConfiguration(other).corrections.size(), std::size_t{3});
 }
 
 void SetupTest::methodAndSwitchesSurviveASaveAndLoad()

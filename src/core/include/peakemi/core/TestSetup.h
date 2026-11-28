@@ -3,6 +3,8 @@
 #include <peakemi/core/CorrectionTable.h>
 #include <peakemi/core/Equipment.h>
 #include <peakemi/core/Error.h>
+#include <peakemi/core/ITransport.h>
+#include <peakemi/core/RunConfiguration.h>
 #include <peakemi/core/Time.h>
 
 #include <cstdint>
@@ -101,6 +103,14 @@ struct TestSetup
     std::string description;
     /// In signal order, from the equipment under test to the analyzer.
     std::vector<SetupDevice> devices;
+    /// How to reach the analyzer, so choosing the set-up connects it.
+    std::optional<TransportDescriptor> instrument;
+    /// The driver to use for it; empty chooses by *IDN? as usual.
+    std::string driverId;
+    /// What this bench measures with: limit lines, span, detectors, peak
+    /// search, dwell. Its corrections are not kept here but come from the
+    /// devices, so the two cannot disagree.
+    std::optional<RunConfiguration> run;
     TimePoint createdAt{};
     TimePoint modifiedAt{};
 
@@ -108,6 +118,9 @@ struct TestSetup
     [[nodiscard]] std::vector<EquipmentItem> equipment() const;
     /// The corrections the devices in use apply, in chain order.
     [[nodiscard]] std::vector<CorrectionTable> corrections() const;
+    /// The run configuration to measure on this bench with: its own run
+    /// settings, or @p fallback when it has none, with the devices' corrections.
+    [[nodiscard]] RunConfiguration runConfiguration(const RunConfiguration& fallback) const;
     /// Sum of the enabled corrections' contributions at @p frequency.
     [[nodiscard]] double totalCorrectionAt(Hertz frequency) const;
     /// How many devices in use had a lapsed calibration on @p asOf.

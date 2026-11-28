@@ -176,8 +176,9 @@ CampaignDock::CampaignDock(QWidget* parent) : QDockWidget{tr("Test plan"), paren
     setObjectName(QStringLiteral("campaignDock"));
     buildMenu();
 
+    // A column beside the spectrum: the tests above, the selected test below.
     auto* content = new QWidget{this};
-    auto* layout = new QHBoxLayout{content};
+    auto* layout = new QVBoxLayout{content};
     layout->setContentsMargins(6, 6, 6, 6);
 
     // --- left: the campaign and its tests --------------------------------
@@ -192,13 +193,19 @@ CampaignDock::CampaignDock(QWidget* parent) : QDockWidget{tr("Test plan"), paren
     auto* openButton = new QPushButton{tr("Open…"), content};
     auto* saveButton = new QPushButton{tr("Save"), content};
     auto* reportButton = new QPushButton{tr("Report…"), content};
+    // The title wraps and the buttons have a row of their own, so the column
+    // can be narrow beside the spectrum.
+    m_title->setWordWrap(true);
     header->addWidget(m_title, 1);
-    header->addWidget(m_overall);
-    header->addWidget(newButton);
-    header->addWidget(openButton);
-    header->addWidget(saveButton);
-    header->addWidget(reportButton);
+    header->addWidget(m_overall, 0, Qt::AlignTop);
     left->addLayout(header);
+    auto* fileButtons = new QHBoxLayout;
+    fileButtons->addWidget(newButton);
+    fileButtons->addWidget(openButton);
+    fileButtons->addWidget(saveButton);
+    fileButtons->addStretch(1);
+    fileButtons->addWidget(reportButton);
+    left->addLayout(fileButtons);
     connect(openButton, &QPushButton::clicked, this, &CampaignDock::openCampaign);
     connect(saveButton, &QPushButton::clicked, this, &CampaignDock::saveCampaign);
     connect(reportButton, &QPushButton::clicked, this, &CampaignDock::reportRequested);
@@ -212,7 +219,10 @@ CampaignDock::CampaignDock(QWidget* parent) : QDockWidget{tr("Test plan"), paren
     m_tests->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_tests->verticalHeader()->setVisible(false);
     m_tests->horizontalHeader()->setSectionResizeMode(ColumnName, QHeaderView::Stretch);
-    m_tests->horizontalHeader()->setSectionResizeMode(ColumnPort, QHeaderView::Stretch);
+    // The port and the notes are in the test's details below; the list keeps
+    // to what is read at a glance.
+    m_tests->setColumnHidden(ColumnPort, true);
+    m_tests->setColumnHidden(ColumnNotes, true);
     for (const int column : {ColumnMeasured, ColumnFinal, ColumnNotes}) {
         m_tests->horizontalHeader()->setSectionResizeMode(column, QHeaderView::ResizeToContents);
     }
@@ -259,7 +269,7 @@ CampaignDock::CampaignDock(QWidget* parent) : QDockWidget{tr("Test plan"), paren
     m_details->addTab(buildEquipmentTab(), tr("Equipment"));
     m_details->addTab(buildPhotosTab(), tr("Photos"));
 
-    layout->addLayout(left, 5);
+    layout->addLayout(left, 4);
     layout->addWidget(m_details, 6);
     setWidget(content);
 

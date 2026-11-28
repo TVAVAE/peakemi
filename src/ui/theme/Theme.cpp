@@ -345,6 +345,10 @@ QTabBar::tab:hover:!selected { background: @hover; color: @text; }
 QStatusBar { background: @header; color: @muted; border-top: 1px solid @border; }
 QStatusBar::item { border: none; }
 QLabel#instrumentStatus { color: @muted; padding: 0 6px; }
+QToolButton#instrumentButton { padding: 4px 22px 4px 10px; }
+QToolButton#instrumentButton[state="connected"] { background: @passTint; color: @pass; border-color: @passTint; font-weight: 600; }
+QToolButton#instrumentButton[state="ready"] { color: @accent; border-color: @accent; }
+QDockWidget#tracesDock, QDockWidget#resultsDock, QDockWidget#logDock { border: none; }
 QLabel#instrumentStatus[state="connected"] { color: @pass; font-weight: 600; }
 QLabel#phaseStatus { background: @hover; color: @text; border-radius: 9px; padding: 1px 10px; margin: 2px 4px; }
 QLabel#phaseStatus[phase="running"] { background: @accent; color: @accentText; }

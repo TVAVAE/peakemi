@@ -1,6 +1,8 @@
+#include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/LimitEvaluator.h>
 #include <peakemi/core/Logging.h>
 #include <peakemi/core/SessionSerializer.h>
+#include <peakemi/core/SetupLibrary.h>
 #include <peakemi/core/Version.h>
 #include <peakemi/drivers/SimulatedDriver.h>
 #include <peakemi/hal/DriverRegistry.h>
@@ -32,6 +34,7 @@
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -40,15 +43,19 @@
 #include <QFormLayout>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QProgressBar>
+#include <QPushButton>
 #include <QSettings>
+#include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QToolBar>
 #include <QToolButton>
+#include <QVBoxLayout>
 
 #include <algorithm>
 #include <chrono>
@@ -104,8 +111,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
 
     createActions();
     createMenus();
-    createToolBar();
+    // The panels first: the bar offers the test plan's switch.
     createDocks();
+    createToolBar();
     createStatusBar();
     restoreLayout();
 
@@ -126,6 +134,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
             &RunController::instrumentIdentified,
             this,
             [this](const InstrumentId& identity) {
+                m_instrumentName = QString::fromStdString(identity.displayName());
+                refreshInstrumentButton();
                 setInstrumentStatus(QString::fromStdString(identity.displayName()), true);
                 log(tr("Connected to %1").arg(QString::fromStdString(identity.displayName())));
             });
@@ -154,6 +164,16 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
 
     m_session.config = m_configDock->configuration();
     m_controller->setConfiguration(m_session.config);
+    // The bench chosen last time, ready but not yet connected: connecting is
+    // one click on the instrument button.
+    refreshBenches(QSettings{}.value(QStringLiteral("bench/setupId")).toString());
+    if (m_benchSetup->currentIndex() > 0) {
+        applySetupToSession(m_benches[static_cast<std::size_t>(m_benchSetup->currentIndex() - 1)],
+                            false);
+        m_dirty = false;
+    }
+    refreshLimitChoice();
+    refreshInstrumentButton();
     updatePlotSettings();
     updateActionStates();
     updateWindowTitle();
@@ -174,6 +194,16 @@ MainWindow::~MainWindow()
 
 void MainWindow::createActions()
 {
+    m_settingsAction = new QAction{tr("Settings…"), this};
+    m_settingsAction->setObjectName(QStringLiteral("actionRunSettings"));
+    m_settingsAction->setToolTip(tr("Span, bandwidths, detectors, peak search, dwell, limit "
+                                    "lines, corrections and commands around a run"));
+    m_settingsAction->setShortcut(QKeySequence{tr("Ctrl+,")});
+    connect(m_settingsAction, &QAction::triggered, this, [this] {
+        m_settingsDialog->show();
+        m_settingsDialog->raise();
+        m_settingsDialog->activateWindow();
+    });
     m_newAction = new QAction{tr("&New session"), this};
     m_newAction->setObjectName(QStringLiteral("actionNewSession"));
     m_newAction->setShortcut(QKeySequence::New);
@@ -318,17 +348,69 @@ void MainWindow::createMenus()
 
 void MainWindow::createToolBar()
 {
-    auto* toolBar = addToolBar(tr("Run"));
+    // One bar for the measurement: which bench, which analyzer, which limit,
+    // then the actions. Everything else is a click behind it.
+    auto* toolBar = addToolBar(tr("Measurement"));
     toolBar->setObjectName(QStringLiteral("runToolBar"));
     toolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toolBar->setIconSize(QSize{16, 16});
     toolBar->setMovable(false);
-    toolBar->addAction(m_startAction);
-    toolBar->addAction(m_pauseAction);
-    toolBar->addAction(m_abortAction);
-    toolBar->addSeparator();
+    toolBar->setFloatable(false);
+    toolBar->toggleViewAction()->setVisible(false);
+
+    m_benchSetup = new QComboBox{toolBar};
+    m_benchSetup->setObjectName(QStringLiteral("benchSetup"));
+    m_benchSetup->setToolTip(tr("The bench this measurement is made on: its analyzer, run "
+                                "settings and corrections"));
+    m_benchSetup->setMinimumContentsLength(24);
+    m_benchSetup->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    toolBar->addWidget(m_benchSetup);
+    connect(m_benchSetup, &QComboBox::activated, this, &MainWindow::chooseBench);
+
+    m_instrumentButton = new QToolButton{toolBar};
+    m_instrumentButton->setObjectName(QStringLiteral("instrumentButton"));
+    m_instrumentButton->setPopupMode(QToolButton::MenuButtonPopup);
+    auto* instrumentMenu = new QMenu{m_instrumentButton};
+    instrumentMenu->addAction(tr("Instruments…"), this, [this] { m_instrumentDialog->show(); });
+    instrumentMenu->addAction(m_disconnectAction);
+    m_instrumentButton->setMenu(instrumentMenu);
+    toolBar->addWidget(m_instrumentButton);
+    connect(m_instrumentButton, &QToolButton::clicked, this, &MainWindow::connectToBench);
+
+    m_benchLimit = new QComboBox{toolBar};
+    m_benchLimit->setObjectName(QStringLiteral("benchLimit"));
+    m_benchLimit->setToolTip(tr("The limit line the run is judged against"));
+    m_benchLimit->setMinimumContentsLength(28);
+    m_benchLimit->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+    toolBar->addWidget(m_benchLimit);
+    connect(m_benchLimit, &QComboBox::activated, this, [this](int index) {
+        const auto name = m_benchLimit->itemData(index).toString();
+        const auto limit = builtInLimitLine(name.toStdString());
+        if (!limit) {
+            return;
+        }
+        auto config = m_configDock->configuration();
+        config.limits = {*limit};
+        m_configDock->setConfiguration(config);
+        m_session.config = m_configDock->configuration();
+        m_controller->setConfiguration(m_session.config);
+        showLimitOverlays();
+        updatePlotSettings();
+        m_dirty = true;
+        updateWindowTitle();
+    });
+
+    auto* spacer = new QWidget{toolBar};
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    toolBar->addWidget(spacer);
+    toolBar->addAction(m_campaignDock->toggleViewAction());
+    toolBar->addAction(m_settingsAction);
     toolBar->addAction(m_autoScaleAction);
     toolBar->addAction(m_reportAction);
+    toolBar->addSeparator();
+    toolBar->addAction(m_pauseAction);
+    toolBar->addAction(m_abortAction);
+    toolBar->addAction(m_startAction);
 
     // The one action every run starts with gets the accent colour.
     if (auto* start = toolBar->widgetForAction(m_startAction)) {
@@ -371,6 +453,9 @@ void MainWindow::setInstrumentStatus(const QString& text, bool connected)
 
 void MainWindow::updatePlotSettings()
 {
+    if (m_benchLimit != nullptr) {
+        refreshLimitChoice();
+    }
     // What the trace on screen was measured with, or, before there is one,
     // what the next run will use.
     if (!m_session.traces.empty()) {
@@ -386,8 +471,30 @@ void MainWindow::updatePlotSettings()
 
 void MainWindow::createDocks()
 {
-    m_instrumentDock = new InstrumentDock{this};
-    addDockWidget(Qt::LeftDockWidgetArea, m_instrumentDock);
+    // The instrument list and the full run configuration are opened when
+    // needed rather than taking room beside the spectrum all the time.
+    const auto embed = [](QDockWidget* dock) {
+        dock->setFeatures(QDockWidget::NoDockWidgetFeatures);
+        dock->setTitleBarWidget(new QWidget{dock});
+    };
+    m_instrumentDialog = new QDialog{this};
+    m_instrumentDialog->setObjectName(QStringLiteral("instrumentDialog"));
+    m_instrumentDialog->setWindowTitle(tr("Instruments"));
+    m_instrumentDialog->resize(560, 460);
+    m_instrumentDock = new InstrumentDock{m_instrumentDialog};
+    embed(m_instrumentDock);
+    {
+        auto* layout = new QVBoxLayout{m_instrumentDialog};
+        layout->addWidget(m_instrumentDock, 1);
+        auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, m_instrumentDialog};
+        auto* keep = buttons->addButton(tr("Save to set-up"), QDialogButtonBox::ActionRole);
+        keep->setObjectName(QStringLiteral("saveInstrumentToSetup"));
+        keep->setToolTip(tr("Remember this connection in the selected set-up, so choosing the "
+                            "set-up connects it"));
+        layout->addWidget(buttons);
+        connect(buttons, &QDialogButtonBox::rejected, m_instrumentDialog, &QDialog::close);
+        connect(keep, &QPushButton::clicked, this, &MainWindow::saveInstrumentToSetup);
+    }
     connect(
         m_instrumentDock, &InstrumentDock::connectRequested, this, &MainWindow::onConnectRequested);
     connect(m_instrumentDock, &InstrumentDock::disconnectRequested, this, [this] {
@@ -395,8 +502,23 @@ void MainWindow::createDocks()
     });
     connect(m_instrumentDock, &InstrumentDock::statusMessage, this, &MainWindow::log);
 
-    m_configDock = new RunConfigDock{this};
-    addDockWidget(Qt::LeftDockWidgetArea, m_configDock);
+    m_settingsDialog = new QDialog{this};
+    m_settingsDialog->setObjectName(QStringLiteral("runSettingsDialog"));
+    m_settingsDialog->setWindowTitle(tr("Run settings"));
+    m_settingsDialog->resize(480, 760);
+    m_configDock = new RunConfigDock{m_settingsDialog};
+    embed(m_configDock);
+    {
+        auto* layout = new QVBoxLayout{m_settingsDialog};
+        layout->addWidget(m_configDock, 1);
+        auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, m_settingsDialog};
+        auto* keep = buttons->addButton(tr("Save to set-up"), QDialogButtonBox::ActionRole);
+        keep->setObjectName(QStringLiteral("saveRunSettingsToSetup"));
+        keep->setToolTip(tr("Make these the selected set-up's run settings"));
+        layout->addWidget(buttons);
+        connect(buttons, &QDialogButtonBox::rejected, m_settingsDialog, &QDialog::close);
+        connect(keep, &QPushButton::clicked, this, &MainWindow::saveRunSettingsToSetup);
+    }
     connect(m_configDock, &RunConfigDock::configurationChanged, this, [this] {
         m_session.config = m_configDock->configuration();
         m_controller->setConfiguration(m_session.config);
@@ -406,6 +528,7 @@ void MainWindow::createDocks()
         }
         showLimitOverlays();
         updatePlotSettings();
+        refreshLimitChoice();
         m_dirty = true;
         updateWindowTitle();
     });
@@ -423,10 +546,21 @@ void MainWindow::createDocks()
 
     tabifyDockWidget(m_resultsDock, m_logDock);
 
-    // The test plan sits with the results: wide, under the spectrum.
+    // The test plan is a mode: beside the spectrum while a campaign is
+    // worked through, out of the way otherwise.
     m_campaignDock = new CampaignDock{this};
-    addDockWidget(Qt::BottomDockWidgetArea, m_campaignDock);
-    tabifyDockWidget(m_resultsDock, m_campaignDock);
+    addDockWidget(Qt::LeftDockWidgetArea, m_campaignDock);
+    m_campaignDock->setFeatures(QDockWidget::DockWidgetClosable);
+    m_campaignDock->hide();
+    m_campaignDock->toggleViewAction()->setText(tr("Test plan"));
+    m_campaignDock->toggleViewAction()->setObjectName(QStringLiteral("actionTestPlan"));
+    m_campaignDock->toggleViewAction()->setToolTip(
+        tr("Work through a campaign: the test plan beside the spectrum"));
+    connect(m_campaignDock, &QDockWidget::visibilityChanged, this, [this](bool visible) {
+        if (visible) {
+            resizeDocks({m_campaignDock}, {480}, Qt::Horizontal);
+        }
+    });
     connect(m_campaignDock, &CampaignDock::testSelected, this, &MainWindow::onTestSelected);
     connect(m_campaignDock, &CampaignDock::runTestRequested, this, &MainWindow::runCampaignTest);
     connect(m_campaignDock, &CampaignDock::ambientRequested, this, &MainWindow::runAmbientScan);
@@ -467,18 +601,40 @@ void MainWindow::createDocks()
     connect(m_plot, &PainterPlotBackend::measurePeakRequested, this, [this](double frequency) {
         verifyFrequencies({Hertz{static_cast<std::int64_t>(std::llround(frequency))}});
     });
+    // Results, references and the log share one strip under the spectrum:
+    // tabs that stay where they are, and the strip folds away as one.
+    for (QDockWidget* dock : {static_cast<QDockWidget*>(m_resultsDock),
+                              static_cast<QDockWidget*>(m_tracesDock),
+                              static_cast<QDockWidget*>(m_logDock)})
+    {
+        embed(dock);
+    }
     m_resultsDock->raise();
+    // The spectrum is the main thing on screen; the strip starts low.
+    resizeDocks({m_resultsDock}, {230}, Qt::Vertical);
+    m_bottomStripAction = new QAction{tr("Results strip"), this};
+    m_bottomStripAction->setObjectName(QStringLiteral("actionBottomStrip"));
+    m_bottomStripAction->setCheckable(true);
+    m_bottomStripAction->setChecked(true);
+    m_bottomStripAction->setShortcut(QKeySequence{tr("Ctrl+J")});
+    m_bottomStripAction->setToolTip(tr("Show or hide the results, references and log"));
+    connect(m_bottomStripAction, &QAction::toggled, this, [this](bool shown) {
+        for (QDockWidget* dock : {static_cast<QDockWidget*>(m_resultsDock),
+                                  static_cast<QDockWidget*>(m_tracesDock),
+                                  static_cast<QDockWidget*>(m_logDock)})
+        {
+            dock->setVisible(shown);
+        }
+        if (shown) {
+            m_resultsDock->raise();
+        }
+    });
 
-    auto* viewMenu = menuBar()->findChild<QMenu*>();
-    Q_UNUSED(viewMenu)
     for (auto* action : menuBar()->actions()) {
         if (action->menu() != nullptr && action->text() == tr("&View")) {
-            action->menu()->addAction(m_instrumentDock->toggleViewAction());
-            action->menu()->addAction(m_configDock->toggleViewAction());
-            action->menu()->addAction(m_resultsDock->toggleViewAction());
-            action->menu()->addAction(m_logDock->toggleViewAction());
+            action->menu()->addAction(m_bottomStripAction);
             action->menu()->addAction(m_campaignDock->toggleViewAction());
-            action->menu()->addAction(m_tracesDock->toggleViewAction());
+            action->menu()->addAction(m_settingsAction);
         }
     }
 }
@@ -508,7 +664,9 @@ void MainWindow::restoreLayout()
 {
     const QSettings settings;
     restoreGeometry(settings.value(QStringLiteral("mainWindow/geometry")).toByteArray());
-    restoreState(settings.value(QStringLiteral("mainWindow/state")).toByteArray());
+    // Version 2: the bench layout. A state saved by the dock layout before it
+    // is not restored over it.
+    restoreState(settings.value(QStringLiteral("mainWindow/state")).toByteArray(), 2);
     m_logFrequencyAction->setChecked(
         // Logarithmic unless chosen otherwise: it is how EMI spectra are read.
         settings.value(QStringLiteral("plot/logarithmicFrequency"), true).toBool());
@@ -518,7 +676,7 @@ void MainWindow::saveLayout()
 {
     QSettings settings;
     settings.setValue(QStringLiteral("mainWindow/geometry"), saveGeometry());
-    settings.setValue(QStringLiteral("mainWindow/state"), saveState());
+    settings.setValue(QStringLiteral("mainWindow/state"), saveState(2));
     settings.setValue(QStringLiteral("plot/logarithmicFrequency"),
                       m_logFrequencyAction->isChecked());
 }
@@ -652,6 +810,8 @@ void MainWindow::onConnectRequested(const TransportDescriptor& descriptor, const
         driver = *created;
     }
 
+    m_connectedTo = descriptor;
+    m_connectedDriver = driverId;
     m_controller->connectInstrument(driver, transport);
 }
 
@@ -660,9 +820,12 @@ void MainWindow::onConnectionChanged(bool connected)
     m_connected = connected;
     if (connected) {
         m_configDock->applyCapabilities(m_controller->capabilities());
+        m_instrumentDialog->close();
     } else {
+        m_instrumentName.clear();
         setInstrumentStatus(tr("No instrument connected"), false);
     }
+    refreshInstrumentButton();
     updateActionStates();
 }
 
@@ -853,6 +1016,7 @@ void MainWindow::startRun()
     auto campaignRun = std::exchange(m_campaignRun, CampaignRun::None);
     m_session.config = m_runOverride.value_or(m_configDock->configuration());
     m_runOverride.reset();
+    refreshLimitChoice();
     if (auto status = m_session.config.validate(); !status) {
         QMessageBox::warning(
             this, tr("Configuration incomplete"), QString::fromStdString(status.error().message()));
@@ -952,6 +1116,7 @@ void MainWindow::onTestSelected(const CampaignTest& test)
     m_loadingTest = false;
     m_session.config = m_configDock->configuration();
     m_controller->setConfiguration(m_session.config);
+    refreshLimitChoice();
 
     m_peaks.clear();
     m_selectedFrequency = Hertz{0};
@@ -1018,24 +1183,210 @@ void MainWindow::applySetupFromLibrary(const TestSetup& setup)
     applySetupToSession(setup);
 }
 
-void MainWindow::applySetupToSession(const TestSetup& setup)
+void MainWindow::applySetupToSession(const TestSetup& setup, bool connect)
 {
-    // No campaign test: the set-up's corrections go into the run configuration,
-    // its name into the session's test set-up field, and a copy of it into the
-    // session, which the report draws.
-    auto config = m_configDock->configuration();
-    config.corrections = setup.corrections();
-    m_configDock->setConfiguration(config);
+    // No campaign test: the set-up's run settings and corrections go into the
+    // run configuration, its name into the session's test set-up field, and a
+    // copy of it into the session, which the report draws.
+    m_configDock->setConfiguration(setup.runConfiguration(m_configDock->configuration()));
     m_session.config = m_configDock->configuration();
     m_controller->setConfiguration(m_session.config);
     m_session.meta.testSetup = setup.name;
     m_session.setup = setup;
     m_dirty = true;
+    QSettings{}.setValue(QStringLiteral("bench/setupId"), QString::fromStdString(setup.id));
+    refreshBenches(QString::fromStdString(setup.id));
+    showLimitOverlays();
+    updatePlotSettings();
+    refreshLimitChoice();
+    refreshInstrumentButton();
     updateWindowTitle();
-    log(tr("Set-up '%1' applied to the run configuration: %n correction(s).",
+    log(tr("Set-up '%1': %2 run settings, %n correction(s).",
            nullptr,
            static_cast<int>(setup.corrections().size()))
-            .arg(QString::fromStdString(setup.name)));
+            .arg(QString::fromStdString(setup.name),
+                 setup.run ? tr("its own") : tr("the current")));
+    if (connect) {
+        connectToBench();
+    }
+}
+
+void MainWindow::refreshBenches(const QString& selectId)
+{
+    const QSignalBlocker blocker{m_benchSetup};
+    m_benches = SetupLibrary{setupLibraryDirectory()}.load().setups;
+    m_benchSetup->clear();
+    m_benchSetup->addItem(tr("No set-up"));
+    int select = 0;
+    for (std::size_t i = 0; i < m_benches.size(); ++i) {
+        const auto& bench = m_benches[i];
+        const auto method = setupMethodName(bench.method);
+        m_benchSetup->addItem(QString::fromStdString(bench.name), QString::fromStdString(bench.id));
+        m_benchSetup->setItemData(
+            static_cast<int>(i) + 1,
+            QString::fromUtf8(method.data(), static_cast<qsizetype>(method.size())),
+            Qt::ToolTipRole);
+        if (!selectId.isEmpty() && QString::fromStdString(bench.id) == selectId) {
+            select = static_cast<int>(i) + 1;
+        }
+    }
+    m_benchSetup->insertSeparator(m_benchSetup->count());
+    m_benchSetup->addItem(tr("Manage set-ups…"), QStringLiteral(":manage"));
+    m_benchSetup->setCurrentIndex(select);
+}
+
+void MainWindow::chooseBench(int index)
+{
+    const QString current =
+        m_session.setup ? QString::fromStdString(m_session.setup->id) : QString{};
+    if (m_benchSetup->itemData(index).toString() == QStringLiteral(":manage")) {
+        openSetupLibrary();
+        refreshBenches(current);
+        return;
+    }
+    if (m_controller->isRunning()) {
+        log(tr("The set-up cannot change while a run is in progress."));
+        refreshBenches(current);
+        return;
+    }
+    if (index <= 0) {
+        // Measuring without a documented bench: the settings stay as they are.
+        m_session.setup.reset();
+        m_session.meta.testSetup.clear();
+        QSettings{}.remove(QStringLiteral("bench/setupId"));
+        refreshInstrumentButton();
+        return;
+    }
+    applySetupToSession(m_benches[static_cast<std::size_t>(index - 1)]);
+}
+
+void MainWindow::refreshLimitChoice()
+{
+    const QSignalBlocker blocker{m_benchLimit};
+    m_benchLimit->clear();
+    // From the settings themselves: they are what the next run uses.
+    const auto limits = m_configDock->configuration().limits;
+    int select = -1;
+    for (const auto& name : builtInLimitLineNames()) {
+        const QString text = QString::fromStdString(name);
+        m_benchLimit->addItem(text, text);
+        if (limits.size() == 1 && limits.front().name == name) {
+            select = m_benchLimit->count() - 1;
+        }
+    }
+    if (select < 0) {
+        // Not one catalogue limit: say what it is, and leave changing it to
+        // the run settings.
+        const QString text = limits.empty() ? tr("No limit line")
+                             : limits.size() == 1
+                                 ? QString::fromStdString(limits.front().name)
+                                 : tr("%n limit lines", nullptr, static_cast<int>(limits.size()));
+        m_benchLimit->insertItem(0, text);
+        select = 0;
+    }
+    m_benchLimit->setCurrentIndex(select);
+}
+
+void MainWindow::refreshInstrumentButton()
+{
+    if (m_connected) {
+        m_instrumentButton->setText(QStringLiteral("● %1").arg(
+            m_instrumentName.isEmpty() ? tr("Connected") : m_instrumentName));
+        m_instrumentButton->setToolTip(tr("Connected. The menu disconnects or opens the list "
+                                          "of instruments."));
+        m_instrumentButton->setProperty("state", QStringLiteral("connected"));
+    } else if (m_session.setup && m_session.setup->instrument) {
+        m_instrumentButton->setText(
+            tr("Connect %1")
+                .arg(QString::fromStdString(m_session.setup->instrument->displayName())));
+        m_instrumentButton->setToolTip(tr("Connect the set-up's analyzer"));
+        m_instrumentButton->setProperty("state", QStringLiteral("ready"));
+    } else {
+        m_instrumentButton->setText(tr("Connect instrument…"));
+        m_instrumentButton->setToolTip(tr("Find and connect an analyzer"));
+        m_instrumentButton->setProperty("state", QStringLiteral("disconnected"));
+    }
+    repolish(m_instrumentButton);
+}
+
+void MainWindow::connectToBench()
+{
+    if (m_connected || m_controller->isRunning()) {
+        if (m_connected && m_session.setup && m_session.setup->instrument &&
+            m_connectedTo != m_session.setup->instrument && !m_controller->isRunning())
+        {
+            // Another analyzer than the set-up's: change over to it.
+            m_controller->disconnectInstrument();
+        } else {
+            return;
+        }
+    }
+    if (!m_session.setup || !m_session.setup->instrument) {
+        m_instrumentDialog->show();
+        m_instrumentDialog->raise();
+        return;
+    }
+    log(tr("Connecting to %1…")
+            .arg(QString::fromStdString(m_session.setup->instrument->displayName())));
+    onConnectRequested(*m_session.setup->instrument,
+                       QString::fromStdString(m_session.setup->driverId));
+}
+
+void MainWindow::storeSetup(const TestSetup& setup)
+{
+    if (auto status = SetupLibrary{setupLibraryDirectory()}.save(setup); !status) {
+        QMessageBox::warning(
+            this, tr("Save to set-up"), QString::fromStdString(status.error().message()));
+        return;
+    }
+    m_session.setup = setup;
+    refreshBenches(QString::fromStdString(setup.id));
+    refreshInstrumentButton();
+}
+
+void MainWindow::saveInstrumentToSetup()
+{
+    if (!m_session.setup) {
+        QMessageBox::information(this,
+                                 tr("Save to set-up"),
+                                 tr("Choose a set-up in the top bar first: the connection is "
+                                    "kept in it."));
+        return;
+    }
+    if (!m_connected || !m_connectedTo) {
+        QMessageBox::information(
+            this, tr("Save to set-up"), tr("Connect the analyzer first, then save it."));
+        return;
+    }
+    auto setup = *m_session.setup;
+    setup.instrument = m_connectedTo;
+    setup.driverId = m_connectedDriver.toStdString();
+    setup.modifiedAt = std::chrono::system_clock::now();
+    storeSetup(setup);
+    log(tr("Set-up '%1' now connects %2.")
+            .arg(QString::fromStdString(setup.name),
+                 QString::fromStdString(m_connectedTo->displayName())));
+}
+
+void MainWindow::saveRunSettingsToSetup()
+{
+    if (!m_session.setup) {
+        QMessageBox::information(this,
+                                 tr("Save to set-up"),
+                                 tr("Choose a set-up in the top bar first: the run settings are "
+                                    "kept in it."));
+        return;
+    }
+    auto setup = *m_session.setup;
+    RunConfiguration run = m_configDock->configuration();
+    // What belongs to one run, or comes from the devices, is not kept.
+    run.corrections.clear();
+    run.autosavePath.clear();
+    run.verifyOnly.clear();
+    setup.run = run;
+    setup.modifiedAt = std::chrono::system_clock::now();
+    storeSetup(setup);
+    log(tr("Set-up '%1' keeps these run settings.").arg(QString::fromStdString(setup.name)));
 }
 
 void MainWindow::verifyFrequencies(std::vector<Hertz> frequencies)

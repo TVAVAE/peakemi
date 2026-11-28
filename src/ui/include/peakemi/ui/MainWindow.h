@@ -14,8 +14,11 @@
 #include <optional>
 
 class QAction;
+class QComboBox;
+class QDialog;
 class QLabel;
 class QProgressBar;
+class QToolButton;
 
 #include <peakemi/core/TestSetup.h>
 
@@ -113,11 +116,35 @@ private:
     void showSetupLibrary(const std::optional<TestSetup>& unsaved);
     /// To the selected campaign test, or else to the run configuration.
     void applySetupFromLibrary(const TestSetup& setup);
-    void applySetupToSession(const TestSetup& setup);
+    /// The bench a plain session is measured on: its run settings and
+    /// corrections into the run configuration, a copy into the session, and
+    /// with @p connect, its analyzer connected.
+    void applySetupToSession(const TestSetup& setup, bool connect = true);
+    /// The set-ups the top bar offers, re-read from the library.
+    void refreshBenches(const QString& selectId);
+    void chooseBench(int index);
+    void refreshLimitChoice();
+    void refreshInstrumentButton();
+    void connectToBench();
+    /// The connected analyzer, or the run settings, kept in the selected set-up.
+    void saveInstrumentToSetup();
+    void saveRunSettingsToSetup();
+    void storeSetup(const TestSetup& setup);
     void log(const QString& message);
     [[nodiscard]] bool confirmDiscardChanges();
     [[nodiscard]] QString autosavePathFor(const QString& runId) const;
 
+    QComboBox* m_benchSetup{nullptr};
+    QComboBox* m_benchLimit{nullptr};
+    QToolButton* m_instrumentButton{nullptr};
+    QDialog* m_instrumentDialog{nullptr};
+    QDialog* m_settingsDialog{nullptr};
+    QAction* m_settingsAction{nullptr};
+    QAction* m_bottomStripAction{nullptr};
+    std::vector<TestSetup> m_benches;
+    std::optional<TransportDescriptor> m_connectedTo;
+    QString m_connectedDriver;
+    QString m_instrumentName;
     RunController* m_controller{nullptr};
     PainterPlotBackend* m_plot{nullptr};
 

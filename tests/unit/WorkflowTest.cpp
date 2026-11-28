@@ -5,22 +5,48 @@
 #include <peakemi/core/Campaign.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/MeasurementEngine.h>
+#include <peakemi/core/SetupLibrary.h>
 #include <peakemi/drivers/SimulatedDriver.h>
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/InstrumentDock.h>
 #include <peakemi/ui/MainWindow.h>
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/RunConfigDock.h>
+#include <peakemi/ui/SetupLibraryDialog.h>
 
 #include <QAction>
+#include <QComboBox>
+#include <QElapsedTimer>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <algorithm>
 #include <chrono>
 
 using namespace peakemi;
+
+namespace {
+
+/// Spin the event loop until @p ready holds or @p timeoutMs passes. Not
+/// QTRY_VERIFY_WITH_TIMEOUT: its expansion narrows a chrono duration to int,
+/// which GCC's -Wconversion rejects.
+template<typename Predicate>
+[[nodiscard]] bool waitUntil(Predicate ready, int timeoutMs)
+{
+    QElapsedTimer timer;
+    timer.start();
+    while (!ready()) {
+        if (timer.elapsed() > timeoutMs) {
+            return false;
+        }
+        QTest::qWait(20);
+    }
+    return true;
+}
+
+} // namespace
 
 class WorkflowTest : public QObject
 {
@@ -29,12 +55,16 @@ class WorkflowTest : public QObject
 private slots:
     void initTestCase();
     void remeasuredPeaksAreFiledUnderTheirCampaignTest();
+    void choosingASetupPreparesTheWholeMeasurement();
 };
 
 void WorkflowTest::initTestCase()
 {
     // Autosaves and settings go to a throwaway location, not the user's.
     QStandardPaths::setTestModeEnabled(true);
+    // Without an organization, settings on Windows are not kept at all.
+    QCoreApplication::setOrganizationName(QStringLiteral("PeakEmiTests"));
+    QCoreApplication::setApplicationName(QStringLiteral("WorkflowTest"));
     QSettings{}.clear();
     registerMetaTypes();
     drivers::registerBuiltInDrivers();
@@ -68,9 +98,9 @@ void WorkflowTest::remeasuredPeaksAreFiledUnderTheirCampaignTest()
                                         .terminator = "\n",
                                         .defaultTimeout = std::chrono::milliseconds{1000}};
     emit instruments->connectRequested(simulated, QString{});
-    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 10000);
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
     start->trigger();
-    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled() && !results->points().empty(), 60000);
+    QVERIFY(waitUntil([&] { return start->isEnabled() && !results->points().empty(); }, 60000));
 
     // File that run under the horizontal radiated test and select it: the
     // results table now shows the test's points.
@@ -85,7 +115,7 @@ void WorkflowTest::remeasuredPeaksAreFiledUnderTheirCampaignTest()
     QCOMPARE(results->points().size(), filed.size());
 
     // Re-measure the first peak: the test keeps as many points, one of them new.
-    const auto target = filed.front();
+    const auto& target = filed.front();
     emit results->remeasureRequested({target.frequency});
     const auto refiled = [&] {
         const auto* test = campaigns->activeTest();
@@ -99,9 +129,68 @@ void WorkflowTest::remeasuredPeaksAreFiledUnderTheirCampaignTest()
             return apart <= kilohertz(10) && point.measuredAt > target.measuredAt;
         });
     };
-    QTRY_VERIFY_WITH_TIMEOUT(refiled(), 30000);
-    QTRY_VERIFY_WITH_TIMEOUT(start->isEnabled(), 10000);
+    QVERIFY(waitUntil([&] { return refiled(); }, 30000));
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
     QCOMPARE(results->points().size(), filed.size());
+}
+
+void WorkflowTest::choosingASetupPreparesTheWholeMeasurement()
+{
+    // A library with one bench that knows its analyzer and its settings.
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    QSettings{}.setValue(QStringLiteral("setups/directory"), folder.path());
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    auto bench = TestSetup::createFor("Conducted bench", SetupMethod::LisnAc);
+    bench.devices.front().correction =
+        flatCorrection("LISN", CorrectionKind::LisnFactor, 0.4); // the LISN
+    bench.instrument = TransportDescriptor{.kind = TransportKind::Simulated,
+                                           .address = "simulated",
+                                           .port = 0,
+                                           .baudRate = 0,
+                                           .terminator = "\n",
+                                           .defaultTimeout = std::chrono::milliseconds{1000}};
+    RunConfiguration run;
+    run.span = FrequencyRange{kilohertz(150), megahertz(30)};
+    run.limits = {*builtInLimitLine("CISPR 32 Class B conducted (QP)")};
+    run.verificationDetector = Detector::QuasiPeak;
+    run.verificationSpan = Hertz{0};
+    bench.run = run;
+    QVERIFY(SetupLibrary{folder.path()}.save(bench).has_value());
+    const auto contents = SetupLibrary{folder.path()}.load();
+    QVERIFY2(contents.problems.empty(),
+             contents.problems.empty() ? "" : contents.problems.front().c_str());
+    QCOMPARE(contents.setups.size(), std::size_t{1});
+
+    QCOMPARE(ui::setupLibraryDirectory(), folder.path());
+    ui::MainWindow window;
+    auto* benches = window.findChild<QComboBox*>(QStringLiteral("benchSetup"));
+    auto* limit = window.findChild<QComboBox*>(QStringLiteral("benchLimit"));
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    QVERIFY(benches != nullptr && limit != nullptr && config != nullptr && start != nullptr);
+    QCOMPARE(benches->itemText(1), QStringLiteral("Conducted bench"));
+    QVERIFY(!start->isEnabled());
+
+    benches->setCurrentIndex(1);
+    emit benches->activated(1);
+
+    // Its settings, its corrections, its limit in the bar, its analyzer connected.
+    QCOMPARE(config->configuration().span, run.span);
+    QCOMPARE(config->configuration().corrections.size(), std::size_t{1}); // the LISN
+    QCOMPARE(limit->currentText(), QStringLiteral("CISPR 32 Class B conducted (QP)"));
+    QVERIFY(window.session().setup.has_value());
+    QCOMPARE(window.session().setup->id, bench.id);
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+
+    // Picking a limit in the bar changes the run's limit.
+    const int radiated = limit->findText(QStringLiteral("CISPR 32 Class B radiated 10 m (QP)"));
+    QVERIFY(radiated >= 0);
+    limit->setCurrentIndex(radiated);
+    emit limit->activated(radiated);
+    QCOMPARE(config->configuration().limits.size(), std::size_t{1});
+    QCOMPARE(config->configuration().limits.front().name,
+             std::string{"CISPR 32 Class B radiated 10 m (QP)"});
 }
 
 QTEST_MAIN(WorkflowTest)
