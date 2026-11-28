@@ -1358,14 +1358,15 @@ void MainWindow::saveInstrumentToSetup()
             this, tr("Save to set-up"), tr("Connect the analyzer first, then save it."));
         return;
     }
+    const TransportDescriptor connected = *m_connectedTo;
     auto setup = *m_session.setup;
-    setup.instrument = m_connectedTo;
+    setup.instrument = connected;
     setup.driverId = m_connectedDriver.toStdString();
     setup.modifiedAt = std::chrono::system_clock::now();
     storeSetup(setup);
     log(tr("Set-up '%1' now connects %2.")
             .arg(QString::fromStdString(setup.name),
-                 QString::fromStdString(m_connectedTo->displayName())));
+                 QString::fromStdString(connected.displayName())));
 }
 
 void MainWindow::saveRunSettingsToSetup()
