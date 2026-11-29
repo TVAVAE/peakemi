@@ -20,6 +20,7 @@
 #include <peakemi/reporting/JsonExporter.h>
 #include <peakemi/reporting/PdfReportRenderer.h>
 #include <peakemi/reporting/ReportTemplateIo.h>
+#include <peakemi/reporting/XlsxExporter.h>
 #include <peakemi/ui/AboutDialog.h>
 #include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
@@ -450,6 +451,24 @@ void MainWindow::createMenus()
     fileMenu->addSeparator();
     fileMenu->addAction(m_exportResultsAction);
     fileMenu->addAction(m_exportResultsJsonAction);
+    auto* excel = fileMenu->addAction(tr("Export to &Excel…"), this, [this] {
+        const auto path = QFileDialog::getSaveFileName(this,
+                                                       tr("Export to Excel"),
+                                                       QStringLiteral("session.xlsx"),
+                                                       tr("Excel workbooks (*.xlsx)"));
+        if (path.isEmpty()) {
+            return;
+        }
+        if (auto status = reporting::xlsx::write(m_session, path); !status) {
+            QMessageBox::warning(
+                this, tr("Export to Excel"), QString::fromStdString(status.error().message()));
+            return;
+        }
+        log(tr("Workbook written to %1").arg(path));
+    });
+    excel->setObjectName(QStringLiteral("actionExportExcel"));
+    excel->setStatusTip(tr("The summary, the verified points, the comparison and the trace, a "
+                           "sheet each"));
     fileMenu->addAction(m_exportTraceAction);
     fileMenu->addAction(m_exportPlotAction);
     fileMenu->addAction(m_reportTemplateAction);

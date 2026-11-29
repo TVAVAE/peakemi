@@ -2,6 +2,7 @@ peakemi_add_module(reporting
     SOURCES
         writers/CampaignReportRenderer.cpp
         writers/CsvExporter.cpp
+        writers/XlsxExporter.cpp
         writers/JsonExporter.cpp
         writers/ReportTemplateIo.cpp
         writers/SetupDiagram.cpp
@@ -10,6 +11,7 @@ peakemi_add_module(reporting
     HEADERS
         include/peakemi/reporting/CampaignReportRenderer.h
         include/peakemi/reporting/CsvExporter.h
+        include/peakemi/reporting/XlsxExporter.h
         include/peakemi/reporting/JsonExporter.h
         include/peakemi/reporting/ReportTemplateIo.h
         include/peakemi/reporting/SetupDiagram.h

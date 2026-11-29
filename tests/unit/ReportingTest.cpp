@@ -6,6 +6,7 @@
 #include <peakemi/reporting/JsonExporter.h>
 #include <peakemi/reporting/PdfReportRenderer.h>
 #include <peakemi/reporting/ReportTemplateIo.h>
+#include <peakemi/reporting/XlsxExporter.h>
 
 #include <QFile>
 #include <QImage>
@@ -66,6 +67,7 @@ class ReportingTest : public QObject
     Q_OBJECT
 
 private slots:
+    void anExcelWorkbookHasASheetEach();
     void resultCsvCarriesContextAndDisclaimer();
     void traceCsvListsEveryPoint();
     void csvQuotesEmbeddedSeparators();
@@ -269,6 +271,40 @@ void ReportingTest::reportTemplateRejectsForeignFiles()
                  .error()
                  .code,
              ErrorCode::SchemaVersionUnsupported);
+}
+
+void ReportingTest::anExcelWorkbookHasASheetEach()
+{
+    auto session = makeSession();
+    session.before = Baseline{.name = "before", .results = session.results};
+    const auto bytes = reporting::xlsx::workbook(session);
+    QVERIFY(bytes.startsWith("PK\x03\x04"));
+    // The parts a reader looks for, and a sheet each.
+    for (const char* part : {"[Content_Types].xml",
+                             "_rels/.rels",
+                             "xl/workbook.xml",
+                             "xl/worksheets/sheet1.xml",
+                             "xl/worksheets/sheet4.xml"})
+    {
+        QVERIFY2(bytes.contains(QByteArray{part}), part);
+    }
+    for (const char* name : {"Summary", "Results", "Compared", "Trace"}) {
+        const QByteArray attribute = QByteArray{"name=\""} + name;
+        QVERIFY2(bytes.contains(attribute), name);
+    }
+    QVERIFY(!bytes.contains("xl/worksheets/sheet5.xml"));
+
+    // And written where it is asked to be.
+    QTemporaryDir folder;
+    const auto path = folder.filePath(QStringLiteral("session.xlsx"));
+    QVERIFY(reporting::xlsx::write(session, path).has_value());
+    QFile file{path};
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), bytes);
+    // The workbook the operator can check by hand.
+    if (const auto keep = qEnvironmentVariable("PEAKEMI_KEEP_XLSX"); !keep.isEmpty()) {
+        QVERIFY(reporting::xlsx::write(session, keep).has_value());
+    }
 }
 
 QTEST_MAIN(ReportingTest)
