@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 
 using namespace peakemi;
 
@@ -59,6 +60,7 @@ private slots:
     void remeasuredPeaksAreFiledUnderTheirCampaignTest();
     void choosingASetupPreparesTheWholeMeasurement();
     void everyLimitInTheBarIsDrawnOverItsBand();
+    void switchingLimitsAfterARunKeepsTheVerdictTrue();
 };
 
 void WorkflowTest::initTestCase()
@@ -232,6 +234,67 @@ void WorkflowTest::everyLimitInTheBarIsDrawnOverItsBand()
                  name.c_str());
         QVERIFY(plot->seriesIds().contains(
             QStringLiteral("limit:%1").arg(QString::fromStdString(name))));
+    }
+}
+
+void WorkflowTest::switchingLimitsAfterARunKeepsTheVerdictTrue()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* limit = window.findChild<QComboBox*>(QStringLiteral("benchLimit"));
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* results = window.findChild<ui::ResultsDock*>();
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    QVERIFY(instruments != nullptr && limit != nullptr && config != nullptr && results != nullptr &&
+            plot != nullptr && start != nullptr);
+    const auto pick = [limit](const char* name) {
+        const int index = limit->findText(QString::fromUtf8(name));
+        QVERIFY2(index >= 0, name);
+        limit->setCurrentIndex(index);
+        emit limit->activated(index);
+    };
+
+    // A radiated run against the simulated bench.
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+    pick("CISPR 32 Class B radiated 10 m (QP)");
+    auto run = config->configuration();
+    run.dwellTime = std::chrono::milliseconds{20};
+    config->setConfiguration(run);
+    start->trigger();
+    QVERIFY(waitUntil([&] { return !start->isEnabled(); }, 5000));
+    QVERIFY(waitUntil([&] { return start->isEnabled() && !results->points().empty(); }, 60000));
+    const auto measured = results->points().size();
+
+    // A conducted limit: the radiated points are not under it, so none is
+    // judged, and the view is the conducted band only.
+    pick("CISPR 32 Class B conducted (QP)");
+    QCOMPARE(results->points().size(), measured);
+    for (const auto& point : results->points()) {
+        QCOMPARE(point.verdict, Verdict::Unknown);
+    }
+    QVERIFY(plot->view().right() <= 30.0e6 + 1.0);
+
+    // An average limit is verified with the average detector.
+    pick("CISPR 32 Class B conducted (AV)");
+    QCOMPARE(config->configuration().verificationDetector, Detector::Average);
+
+    // Back to radiated, another class: every point judged against that limit.
+    pick("CISPR 32 Class A radiated 10 m (QP)");
+    QCOMPARE(config->configuration().verificationDetector, Detector::QuasiPeak);
+    QVERIFY(plot->view().left() >= 30.0e6 - 1.0);
+    for (const auto& point : results->points()) {
+        QCOMPARE(point.limitName, std::string{"CISPR 32 Class A radiated 10 m (QP)"});
+        QVERIFY(point.verdict != Verdict::Unknown);
+        QVERIFY(std::abs(point.marginDb - (point.limitValue - point.correctedAmplitude)) < 1e-9);
     }
 }
 

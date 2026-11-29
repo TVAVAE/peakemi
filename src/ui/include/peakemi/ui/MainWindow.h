@@ -112,6 +112,9 @@ private:
     void updatePlotSettings();
     void showLimitOverlays();
     void refreshMarkers();
+    /// Judge the measurement on screen again against the limits chosen now:
+    /// its verified points, its flagged peaks and the verdict on the plot.
+    void rejudgeMeasurement();
     /// The set-up library, with @p unsaved added for editing when given.
     void showSetupLibrary(const std::optional<TestSetup>& unsaved);
     /// To the selected campaign test, or else to the run configuration.
@@ -210,6 +213,8 @@ private:
     qsizetype m_overlayCount{0};
     /// The limit lines on the plot, so lines of limits no longer chosen go.
     QStringList m_limitSeriesIds;
+    /// The limits the measurement on screen was last judged against.
+    std::vector<std::string> m_judgedLimits;
     /// The run in progress re-measures chosen peaks rather than scanning.
     bool m_verifyOnly{false};
     Hertz m_verifyTolerance{0};

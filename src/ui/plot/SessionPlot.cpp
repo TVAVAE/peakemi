@@ -169,6 +169,14 @@ PlotVerdict plotVerdict(const std::vector<MeasurementPoint>& results,
     if (!scanned || limits.empty()) {
         return verdict;
     }
+    // Points measured, none of them under these limits -- a radiated run
+    // shown with a conducted limit: nothing has been judged, so no verdict.
+    if (!results.empty() && std::none_of(results.begin(), results.end(), [](const auto& point) {
+            return point.verdict != Verdict::Unknown;
+        }))
+    {
+        return verdict;
+    }
     const auto rank = [](PlotOutcome outcome) { return static_cast<int>(outcome); };
     verdict.outcome = PlotOutcome::Pass;
     for (const auto& limit : limits) {

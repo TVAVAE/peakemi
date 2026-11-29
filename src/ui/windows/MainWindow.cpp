@@ -394,6 +394,11 @@ void MainWindow::createToolBar()
         // A limit is drawn, and judges, only over its own band: a conducted
         // limit with a radiated span would show nothing and flag nothing. A
         // span outside the limit's band moves to it; one inside it is kept.
+        // An average limit is judged on average readings, a quasi-peak one on
+        // quasi-peak readings: Phase 2 measures with the limit's detector.
+        if (limit->detector == Detector::QuasiPeak || limit->detector == Detector::Average) {
+            config.verificationDetector = limit->detector;
+        }
         const auto band = limit->coverage();
         const bool spanChanged = config.span.start < band.start || config.span.stop > band.stop;
         if (spanChanged) {
@@ -408,8 +413,12 @@ void MainWindow::createToolBar()
         m_controller->setConfiguration(m_session.config);
         showLimitOverlays();
         updatePlotSettings();
+        rejudgeMeasurement();
         if (spanChanged) {
+            // The new band only: a measurement from the other band stays in
+            // the session but out of view.
             m_plot->autoScale();
+            m_plot->setFrequencyRange(m_session.config.span);
         }
         m_dirty = true;
         updateWindowTitle();
@@ -544,6 +553,7 @@ void MainWindow::createDocks()
         showLimitOverlays();
         updatePlotSettings();
         refreshLimitChoice();
+        rejudgeMeasurement();
         m_dirty = true;
         updateWindowTitle();
     });
@@ -916,11 +926,56 @@ void MainWindow::onPeaksFlagged(std::vector<PeakCandidate> peaks)
     }
 }
 
+void MainWindow::rejudgeMeasurement()
+{
+    std::vector<std::string> names;
+    for (const auto& limit : m_session.config.limits) {
+        names.push_back(limit.name);
+    }
+    // Only when the limits changed: a run in progress judges its own points.
+    if (names == m_judgedLimits || m_controller->isRunning()) {
+        return;
+    }
+    m_judgedLimits = names;
+    if (m_session.results.empty() && m_peaks.empty()) {
+        return;
+    }
+    const LimitEvaluator evaluator{m_session.config.limits, m_session.config.marginalThresholdDb};
+    for (auto& point : m_session.results) {
+        const auto judged = evaluator.evaluate(point.frequency, point.correctedAmplitude);
+        point.limitValue = judged.limit;
+        point.marginDb = judged.marginDb;
+        point.verdict = judged.verdict;
+        point.limitName =
+            judged.limitIndex >= 0
+                ? m_session.config.limits[static_cast<std::size_t>(judged.limitIndex)].name
+                : std::string{};
+    }
+    for (auto& peak : m_peaks) {
+        const auto judged = evaluator.evaluate(peak.frequency, peak.amplitude);
+        peak.limit = judged.limit;
+        peak.marginDb = judged.marginDb;
+        peak.verdict = judged.verdict;
+    }
+    m_resultsDock->setPoints(m_session.results);
+    refreshMarkers();
+    m_plot->setVerdict(
+        plotVerdict(m_session.results, m_session.config.limits, !m_session.traces.empty()));
+    if (!m_session.results.empty()) {
+        log(tr("The measurement is judged again against %n limit line(s).",
+               nullptr,
+               static_cast<int>(names.size())));
+    }
+}
+
 void MainWindow::refreshMarkers()
 {
     QVector<PlotMarker> markers;
     markers.reserve(static_cast<qsizetype>(m_peaks.size()));
     for (const auto& peak : m_peaks) {
+        if (peak.verdict != Verdict::Fail && peak.verdict != Verdict::Marginal) {
+            continue;
+        }
         markers.append(PlotMarker{
             .label = QStringLiteral("%1").arg(toMegahertz(peak.frequency), 0, 'f', 2),
             .position = QPointF{static_cast<double>(peak.frequency.value()), peak.amplitude},
@@ -1014,6 +1069,10 @@ void MainWindow::onRunFinished(const Session& session)
     m_session.results = session.results;
     m_session.meta = session.meta;
     m_resultsDock->setPoints(session.results);
+    m_judgedLimits.clear();
+    for (const auto& limit : m_session.config.limits) {
+        m_judgedLimits.push_back(limit.name);
+    }
     m_plot->setVerdict(
         plotVerdict(session.results, m_session.config.limits, !m_session.traces.empty()));
     m_dirty = true;
@@ -1147,6 +1206,10 @@ void MainWindow::onTestSelected(const CampaignTest& test)
     showTest(*m_plot, test);
     m_resultsDock->setPoints(test.session ? test.session->results
                                           : std::vector<MeasurementPoint>{});
+    m_judgedLimits.clear();
+    for (const auto& limit : m_session.config.limits) {
+        m_judgedLimits.push_back(limit.name);
+    }
 }
 
 void MainWindow::exportCampaignReport()
@@ -1536,6 +1599,10 @@ void MainWindow::openSessionFile(const QString& path)
 
     m_configDock->setConfiguration(m_session.config);
     m_resultsDock->setPoints(m_session.results);
+    m_judgedLimits.clear();
+    for (const auto& limit : m_session.config.limits) {
+        m_judgedLimits.push_back(limit.name);
+    }
     m_plot->clearSeries();
     m_plot->setVerdict(
         plotVerdict(m_session.results, m_session.config.limits, !m_session.traces.empty()));

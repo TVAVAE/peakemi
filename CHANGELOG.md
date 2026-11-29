@@ -23,6 +23,12 @@ kept ready to offer upstream; they stay for the history.
   outside it, so switching between a conducted and a radiated limit no longer leaves a line
   with nothing to draw and a scan with nothing to judge. A narrower span inside the band is
   kept.
+- Changing the limit after a run judges the measurement again against the new limit: the
+  verdict on the plot, the margins and verdicts in the results, and the flagged peaks follow
+  the limit chosen now instead of the one the run was made with. A run from the other band
+  shows no verdict rather than a pass, and the display keeps to the band chosen.
+- Choosing an average limit sets Phase 2 to the average detector, a quasi-peak limit to the
+  quasi-peak detector.
 - Only the chosen limit lines are drawn. A limit chosen before and then deselected stayed on
   the plot and in its legend, so lines from earlier choices piled up.
 
