@@ -48,6 +48,18 @@ frequency_hz,amplitude_dBuV/m
 30121250,23.8
 ```
 
+## Zooming
+
+| To | Do |
+|---|---|
+| Zoom into a region | Drag a box over it: the box fills the display, frequency and level |
+| Zoom in or out in frequency | Mouse wheel, or + and - |
+| Zoom in or out in level | Ctrl + mouse wheel |
+| Move along the band | Shift + drag, the middle mouse button, or the arrow keys |
+| See all of it again | Double-click, Home, or **Auto scale plot** |
+
+A drag shorter than a few pixels is a click, and Esc drops a box being drawn.
+
 ## Markers
 
 Right-click the display near a peak:

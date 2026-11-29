@@ -31,6 +31,8 @@ constexpr double BottomMargin = 58.0;
 /// The settings bar along the top, drawn when there are settings to show.
 constexpr double Padding = 8.0;
 constexpr double BarHeight = 24.0;
+/// A zoom box narrower or lower than this is taken as a click.
+constexpr double MinimumZoomBoxPixels = 6.0;
 /// Pixels kept clear above the highest point: the verdict box and the label
 /// over a flagged peak.
 constexpr double MinimumTopRoom = 60.0;
@@ -1113,7 +1115,19 @@ void PainterPlotBackend::paintEvent(QPaintEvent* /*event*/)
 {
     QPainter painter{this};
     render(painter, size());
-    drawCursor(painter, layoutFor(size()));
+    const Layout layout = layoutFor(size());
+    if (m_boxOrigin) {
+        // The zoom box being drawn: what will fill the display on release.
+        const QColor accent = palette().color(QPalette::Highlight);
+        QColor fill = accent;
+        fill.setAlpha(40);
+        painter.setPen(QPen{accent, 1.0, Qt::DashLine});
+        painter.setBrush(fill);
+        painter.drawRect(QRectF{*m_boxOrigin, m_boxCorner}.normalized());
+        painter.setBrush(Qt::NoBrush);
+        return;
+    }
+    drawCursor(painter, layout);
 }
 
 void PainterPlotBackend::resizeEvent(QResizeEvent* event)
@@ -1171,6 +1185,39 @@ void PainterPlotBackend::zoomFrequency(double factor, double anchorFrequency)
     update();
 }
 
+QRectF PainterPlotBackend::view() const
+{
+    return QRectF{QPointF{m_frequencyStart, m_amplitudeMinimum},
+                  QPointF{m_frequencyStop, m_amplitudeMaximum}};
+}
+
+QStringList PainterPlotBackend::seriesIds() const
+{
+    QStringList ids;
+    for (const auto& series : m_series) {
+        ids.append(series.id);
+    }
+    return ids;
+}
+
+void PainterPlotBackend::zoomTo(const QRectF& box)
+{
+    const Layout layout = layoutFor(size());
+    const double start = fromX(layout, box.left());
+    const double stop = fromX(layout, box.right());
+    const double low = fromY(layout, box.bottom());
+    const double high = fromY(layout, box.top());
+    if (!(stop > start) || !(high > low)) {
+        return;
+    }
+    m_frequencyStart = start;
+    m_frequencyStop = std::max(stop, start + MinimumSpanHz);
+    m_amplitudeMinimum = low;
+    m_amplitudeMaximum = high;
+    emit viewChanged();
+    update();
+}
+
 void PainterPlotBackend::wheelEvent(QWheelEvent* event)
 {
     const Layout layout = layoutFor(size());
@@ -1195,12 +1242,20 @@ void PainterPlotBackend::wheelEvent(QWheelEvent* event)
 
 void PainterPlotBackend::mousePressEvent(QMouseEvent* event)
 {
+    const Layout layout = layoutFor(size());
+    // The middle button moves the view, as in most plotting tools.
+    if (event->button() == Qt::MiddleButton) {
+        m_dragOrigin = event->pos();
+        m_dragStartFrequency = m_frequencyStart;
+        m_dragStopFrequency = m_frequencyStop;
+        setCursor(Qt::ClosedHandCursor);
+        return;
+    }
     if (event->button() != Qt::LeftButton) {
         QWidget::mousePressEvent(event);
         return;
     }
 
-    const Layout layout = layoutFor(size());
     for (int i = 0; i < m_markers.size(); ++i) {
         const QPointF position{toX(layout, m_markers[i].position.x()),
                                toY(layout, m_markers[i].position.y())};
@@ -1210,6 +1265,15 @@ void PainterPlotBackend::mousePressEvent(QMouseEvent* event)
         }
     }
 
+    // A drag draws a box to zoom into; with Shift held it moves the view.
+    if (!event->modifiers().testFlag(Qt::ShiftModifier) &&
+        layout.plotArea.contains(event->position()))
+    {
+        m_boxOrigin = event->position();
+        m_boxCorner = event->position();
+        setCursor(Qt::CrossCursor);
+        return;
+    }
     m_dragOrigin = event->pos();
     m_dragStartFrequency = m_frequencyStart;
     m_dragStopFrequency = m_frequencyStop;
@@ -1222,6 +1286,11 @@ void PainterPlotBackend::mouseMoveEvent(QMouseEvent* event)
     m_cursor = event->position();
     emit cursorMoved(fromX(layout, event->position().x()), fromY(layout, event->position().y()));
 
+    if (m_boxOrigin) {
+        const QRectF area = layout.plotArea;
+        m_boxCorner = QPointF{std::clamp(event->position().x(), area.left(), area.right()),
+                              std::clamp(event->position().y(), area.top(), area.bottom())};
+    }
     if (m_dragOrigin) {
         const double deltaPixels = event->position().x() - m_dragOrigin->x();
         if (m_logarithmic && m_dragStartFrequency > 0.0) {
@@ -1243,7 +1312,20 @@ void PainterPlotBackend::mouseMoveEvent(QMouseEvent* event)
 
 void PainterPlotBackend::mouseReleaseEvent(QMouseEvent* event)
 {
-    if (event->button() == Qt::LeftButton && m_dragOrigin) {
+    if (event->button() == Qt::LeftButton && m_boxOrigin) {
+        const QRectF box = QRectF{*m_boxOrigin, m_boxCorner}.normalized();
+        m_boxOrigin.reset();
+        unsetCursor();
+        // A box of a few pixels is a click, not a zoom.
+        if (box.width() >= MinimumZoomBoxPixels && box.height() >= MinimumZoomBoxPixels) {
+            zoomTo(box);
+        } else {
+            update();
+        }
+        return;
+    }
+    if ((event->button() == Qt::LeftButton || event->button() == Qt::MiddleButton) && m_dragOrigin)
+    {
         m_dragOrigin.reset();
         unsetCursor();
     }
@@ -1288,6 +1370,14 @@ void PainterPlotBackend::keyPressEvent(QKeyEvent* event)
         case Qt::Key_Home:
             autoScale();
             return;
+        case Qt::Key_Escape:
+            if (m_boxOrigin) {
+                m_boxOrigin.reset();
+                unsetCursor();
+                update();
+                return;
+            }
+            break;
         default:
             break;
     }

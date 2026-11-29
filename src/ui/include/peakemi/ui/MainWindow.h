@@ -208,6 +208,8 @@ private:
     bool m_dirty{false};
     TracesDock* m_tracesDock{nullptr};
     qsizetype m_overlayCount{0};
+    /// The limit lines on the plot, so lines of limits no longer chosen go.
+    QStringList m_limitSeriesIds;
     /// The run in progress re-measures chosen peaks rather than scanning.
     bool m_verifyOnly{false};
     Hertz m_verifyTolerance{0};

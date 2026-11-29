@@ -97,7 +97,8 @@ See [Test set-ups](docs/test-setups.md).
 ### Measuring
 
 The spectrum is drawn as an EMI receiver shows it: logarithmic frequency, the limit with its
-margin band, the flagged peaks and the verified points, and the verdict on the plot.
+margin band, the flagged peaks and the verified points, and the verdict on the plot. Drag a box
+to zoom into a region, double-click to see all of it again.
 
 ![Spectrum plot with limit overlay and flagged peaks](docs/images/spectrum-plot.png)
 

@@ -42,6 +42,9 @@ public:
     void setLogarithmicFrequency(bool logarithmic) override;
     void setAmplitudeLabel(const QString& label) override;
     void autoScale() override;
+    /// Show exactly what lies in @p box, in widget coordinates: frequency and
+    /// level both, as a box drawn with the mouse does.
+    void zoomTo(const QRectF& box);
 
     void setMarkers(const QVector<PlotMarker>& markers) override;
     void setSettingsSummary(const QStringList& items) override;
@@ -67,6 +70,12 @@ public:
 
     /// The measurement's level at @p frequency, or NaN without a measurement.
     [[nodiscard]] double measuredAmplitudeAt(double frequency) const;
+
+    /// What is on screen: frequency from left to right, level from top to
+    /// bottom of the rectangle (lowest level first).
+    [[nodiscard]] QRectF view() const;
+    /// The ids of the series drawn, overlays not included.
+    [[nodiscard]] QStringList seriesIds() const;
 
     /// Draw the display in @p scheme rather than in the interface's current
     /// one. The report sets Light: it is printed on white paper whatever the
@@ -167,6 +176,9 @@ private:
 
     std::optional<QPointF> m_cursor;
     std::optional<QPoint> m_dragOrigin;
+    /// Where a zoom box was started, and where its other corner is now.
+    std::optional<QPointF> m_boxOrigin;
+    QPointF m_boxCorner;
     double m_dragStartFrequency{0.0};
     double m_dragStopFrequency{0.0};
 };

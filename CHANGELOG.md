@@ -9,6 +9,19 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Added
+
+- Zoom into a region of the spectrum by dragging a box over it, frequency and level together.
+  Double-click or Home fits the display again; moving along the band is now Shift + drag or
+  the middle mouse button, as a plain drag draws the box.
+
+### Fixed
+
+- Only the chosen limit lines are drawn. A limit chosen before and then deselected stayed on
+  the plot and in its legend, so lines from earlier choices piled up.
+
 ## [0.4.1] – 2026-11-29
 
 The first published release of this line: `v0.4.0` was tagged, but its macOS package did not

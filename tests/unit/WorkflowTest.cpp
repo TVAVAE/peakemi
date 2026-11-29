@@ -10,6 +10,7 @@
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/InstrumentDock.h>
 #include <peakemi/ui/MainWindow.h>
+#include <peakemi/ui/PainterPlotBackend.h>
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/RunConfigDock.h>
 #include <peakemi/ui/SetupLibraryDialog.h>
@@ -191,6 +192,17 @@ void WorkflowTest::choosingASetupPreparesTheWholeMeasurement()
     QCOMPARE(config->configuration().limits.size(), std::size_t{1});
     QCOMPARE(config->configuration().limits.front().name,
              std::string{"CISPR 32 Class B radiated 10 m (QP)"});
+
+    // And on the plot only its line: the conducted one chosen before is gone.
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    QVERIFY(plot != nullptr);
+    QStringList limits;
+    for (const auto& id : plot->seriesIds()) {
+        if (id.startsWith(QStringLiteral("limit:"))) {
+            limits << id;
+        }
+    }
+    QCOMPARE(limits, QStringList{QStringLiteral("limit:CISPR 32 Class B radiated 10 m (QP)")});
 }
 
 QTEST_MAIN(WorkflowTest)

@@ -722,9 +722,17 @@ void MainWindow::updateWindowTitle()
 
 void MainWindow::showLimitOverlays()
 {
+    // Exactly the chosen limits: a line drawn for a limit chosen before, and
+    // no longer, would stay on the plot and in its legend.
+    for (const auto& id : std::as_const(m_limitSeriesIds)) {
+        m_plot->removeSeries(id);
+    }
+    m_limitSeriesIds.clear();
     for (const auto& limit : m_session.config.limits) {
-        m_plot->setSeries(
-            limitSeries(limit, m_session.config.span, m_session.config.marginalThresholdDb));
+        auto series =
+            limitSeries(limit, m_session.config.span, m_session.config.marginalThresholdDb);
+        m_limitSeriesIds.append(series.id);
+        m_plot->setSeries(series);
     }
     m_plot->setAmplitudeLabel(m_session.config.limits.empty()
                                   ? qs(amplitudeUnitKey(AmplitudeUnit::dBuV))

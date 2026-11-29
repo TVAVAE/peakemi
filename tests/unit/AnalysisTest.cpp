@@ -52,6 +52,7 @@ class AnalysisTest : public QObject
 
 private slots:
     void initTestCase();
+    void aDraggedBoxZoomsBothAxes();
     void amplitudeIsInterpolatedBetweenBins();
     void traceMathWorksOnTheFirstTracesAxis();
     void traceMathRefusesWhatCannotBeCombined();
@@ -67,6 +68,40 @@ private slots:
 void AnalysisTest::initTestCase()
 {
     registerMetaTypes();
+}
+
+void AnalysisTest::aDraggedBoxZoomsBothAxes()
+{
+    ui::PainterPlotBackend plot;
+    plot.resize(900, 500);
+    plot.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&plot));
+    ui::PlotSeries trace;
+    trace.id = QStringLiteral("trace:live");
+    trace.role = ui::PlotRole::Trace;
+    for (int i = 0; i <= 100; ++i) {
+        trace.points.append(QPointF{30e6 + (i * 1e6), 20.0 + (i % 40)});
+    }
+    plot.setSeries(trace);
+    plot.autoScale();
+    const QRectF fit = plot.view();
+
+    QTest::mousePress(&plot, Qt::LeftButton, {}, QPoint{300, 220});
+    QTest::mouseMove(&plot, QPoint{600, 380});
+    QTest::mouseRelease(&plot, Qt::LeftButton, {}, QPoint{600, 380});
+    const QRectF zoomed = plot.view();
+    QVERIFY(zoomed.left() > fit.left());
+    QVERIFY(zoomed.right() < fit.right());
+    QVERIFY(zoomed.top() > fit.top());       // the lowest level shown is higher
+    QVERIFY(zoomed.bottom() < fit.bottom()); // and the highest lower
+
+    // A click is not a box: nothing moves.
+    QTest::mouseClick(&plot, Qt::LeftButton, {}, QPoint{400, 300});
+    QCOMPARE(plot.view(), zoomed);
+
+    // Home, or a double-click, fits the measurement again.
+    plot.autoScale();
+    QCOMPARE(plot.view(), fit);
 }
 
 void AnalysisTest::amplitudeIsInterpolatedBetweenBins()

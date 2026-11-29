@@ -64,6 +64,8 @@ the session keeps a copy of the set-up for its report.
 
 ## 5. Measure, compare, re-measure
 
+- **Zooming:** drag a box over a region to zoom into it; double-click or Home to see all of
+  it again. The mouse wheel zooms in frequency, Shift + drag moves along the band.
 - **Markers:** right-click near a peak for marker 1 or 2; their levels and delta are shown
   above the spectrum.
 - **Before and after a fix:** in the **Traces** tab, **Keep current** before the change,
