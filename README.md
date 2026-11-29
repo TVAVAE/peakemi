@@ -214,7 +214,9 @@ there on its own. The last step renders pages of the sample reports and needs Py
 * **Limits and corrections**: built-in CISPR 32 / EN 55032 and FCC Part 15 B catalogue,
   CSV/JSON import of custom limits and of antenna/cable/gain correction tables
   (see [`resources/`](resources) for the documented file formats), and an editor with a
-  live preview to write or adjust either and save it in the same formats.
+  live preview to write or adjust either and save it in the same formats. Choosing a limit in
+  the top bar sets its band and its detector, and a measurement on screen is judged again
+  against it: the verdict, the margins and the flagged peaks always belong to the limit shown.
 * **Test campaigns**: a lab-style test plan for one equipment under test, started from a
   standard (CISPR 32 / EN 55032 or FCC Part 15 B, class A or B) with conducted tests on L1
   and N and radiated tests horizontal and vertical. Each test keeps its measurement, an

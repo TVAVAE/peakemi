@@ -18,7 +18,9 @@ PeakEmi comes with a simulated analyzer whose spectrum fails CISPR 32 class B in
 
 1. Click the instrument button in the top bar (**Connect instrument…**), select
    **PeakEmi Simulated Analyzer** and **Connect**.
-2. Pick **CISPR 32 Class B radiated 10 m (QP)** in the limit list next to it.
+2. Pick **CISPR 32 Class B radiated 10 m (QP)** in the limit list next to it. A limit brings
+   its band and its detector along: this one sets the span to 30 MHz – 1 GHz and the
+   verification to quasi-peak; a conducted limit would set 150 kHz – 30 MHz.
 3. Press **Start run** (F5).
 
 ![The main window after a simulated run](images/main-window.png)
