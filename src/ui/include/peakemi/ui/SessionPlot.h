@@ -54,6 +54,10 @@ namespace peakemi::ui {
 /// Sampled densely enough that a logarithmic frequency axis stays smooth.
 [[nodiscard]] QVector<QPointF> limitPoints(const LimitLine& limit, FrequencyRange span);
 
+/// A session's graph labels for the plot, and back.
+[[nodiscard]] QVector<PlotLabel> plotLabels(const std::vector<GraphLabel>& labels);
+[[nodiscard]] std::vector<GraphLabel> graphLabels(const QVector<PlotLabel>& labels);
+
 /// Draws everything a finished session holds: its last trace, the active limit
 /// lines and the verified Phase 2 points.
 void showSession(IPlotBackend& plot, const Session& session);

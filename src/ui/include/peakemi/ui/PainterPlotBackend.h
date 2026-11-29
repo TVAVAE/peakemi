@@ -47,6 +47,13 @@ public:
     void zoomTo(const QRectF& box);
 
     void setMarkers(const QVector<PlotMarker>& markers) override;
+    void setLabels(const QVector<PlotLabel>& labels) override;
+
+    [[nodiscard]] const QVector<PlotLabel>& labels() const { return m_labels; }
+
+    /// Where (@p frequency, @p amplitude) is drawn, in widget pixels.
+    [[nodiscard]] QPointF pixelFor(double frequency, double amplitude) const;
+
     void setSettingsSummary(const QStringList& items) override;
     void setVerdict(const PlotVerdict& verdict) override;
 
@@ -111,6 +118,8 @@ signals:
     void cursorMoved(double frequencyHz, double amplitude);
     /// The user clicked near a marker; the index refers to setMarkers().
     void markerActivated(int index);
+    /// The labels were added to, edited, moved or removed on the graph.
+    void labelsChanged(const QVector<PlotLabel>& labels);
     void viewChanged();
     /// The user asked, from the plot's context menu, for the peak at this
     /// frequency to be measured now with the verification detector.
@@ -167,6 +176,11 @@ private:
     void drawCursor(QPainter& painter, const Layout& layout) const;
     void drawUserMarkers(QPainter& painter, const Layout& layout, QSize size) const;
     void drawHarmonics(QPainter& painter, const Layout& layout) const;
+    void drawLabels(QPainter& painter, const Layout& layout) const;
+    /// Where label @p index is drawn, in widget pixels.
+    [[nodiscard]] QRectF labelRect(const Layout& layout, int index) const;
+    /// The label under @p position, or -1.
+    [[nodiscard]] int labelAt(const Layout& layout, QPointF position) const;
     /// The measurement: the trace series, or else the first line series.
     [[nodiscard]] const PlotSeries* measurement() const;
     /// The overlays and the series; overlays first when drawing, so the
@@ -184,6 +198,10 @@ private:
     QVector<PlotSeries> m_overlays;
     QVector<UserMarker> m_userMarkers;
     std::optional<double> m_harmonics;
+    QVector<PlotLabel> m_labels;
+    /// The label being dragged, and where the drag grabbed it.
+    int m_draggedLabel{-1};
+    QPointF m_labelGrab;
     std::optional<Scheme> m_scheme;
     QString m_amplitudeLabel{QStringLiteral("dBuV")};
 

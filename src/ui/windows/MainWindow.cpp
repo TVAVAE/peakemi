@@ -142,6 +142,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     connect(m_controller, &RunController::progress, this, &MainWindow::onProgress);
     connect(m_controller, &RunController::runFailed, this, &MainWindow::onRunFailed);
     connect(m_controller, &RunController::runFinished, this, &MainWindow::onRunFinished);
+    connect(
+        m_plot, &PainterPlotBackend::labelsChanged, this, [this](const QVector<PlotLabel>& labels) {
+            m_session.labels = graphLabels(labels);
+            m_dirty = true;
+            updateWindowTitle();
+        });
     connect(m_controller, &RunController::logMessage, this, &MainWindow::log);
     connect(m_controller, &RunController::rawResponse, this, [this](const QString& response) {
         m_logDock->appendConsole(response);
@@ -1650,6 +1656,7 @@ void MainWindow::newSession()
     m_sessionPath.clear();
     m_resultsDock->clear();
     m_plot->clearSeries();
+    m_plot->setLabels({});
     m_plot->setVerdict(PlotVerdict{});
     m_tracesDock->setCurrentTrace(std::nullopt);
     showLimitOverlays();
@@ -1695,6 +1702,7 @@ void MainWindow::openSessionFile(const QString& path)
         m_judgedLimits.push_back(limit.name);
     }
     m_plot->clearSeries();
+    m_plot->setLabels(plotLabels(m_session.labels));
     m_plot->setVerdict(
         plotVerdict(m_session.results, m_session.config.limits, !m_session.traces.empty()));
     showLimitOverlays();

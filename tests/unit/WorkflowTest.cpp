@@ -73,6 +73,7 @@ private slots:
     void quasiPeakAndAverageAreMeasuredInOneRun();
     void sweepSegmentsAreEditedInTheRunSettings();
     void harmonicsAreDrawnAndTheCalculatorOpens();
+    void labelsAreDraggedOnTheGraph();
 };
 
 void WorkflowTest::initTestCase()
@@ -435,6 +436,36 @@ void WorkflowTest::harmonicsAreDrawnAndTheCalculatorOpens()
     QVERIFY(levels->item(levels->rowCount() - 1, 0)->text().startsWith(QStringLiteral("1 ")));
     calculator->trigger();
     QCOMPARE(window.findChildren<ui::CalculatorDialog*>().size(), 1);
+}
+
+void WorkflowTest::labelsAreDraggedOnTheGraph()
+{
+    ui::PainterPlotBackend plot;
+    plot.resize(800, 500);
+    plot.setLogarithmicFrequency(false);
+    plot.setFrequencyRange(FrequencyRange{megahertz(30), gigahertz(1.0)});
+    plot.setAmplitudeRange(0.0, 80.0);
+    plot.setLabels(
+        {ui::PlotLabel{.position = QPointF{500e6, 40.0}, .text = QStringLiteral("Fan on")}});
+    QVERIFY(!plot.renderToImage(QSize{800, 500}).isNull());
+
+    QVector<ui::PlotLabel> changed;
+    connect(&plot, &ui::PainterPlotBackend::labelsChanged, &plot, [&changed](const auto& labels) {
+        changed = labels;
+    });
+    // The label is pinned above and to the right of its point: grab it there
+    // and drag it 100 pixels to the right.
+    const QPoint anchor = plot.pixelFor(500e6, 40.0).toPoint();
+    const QPoint grab = anchor + QPoint{20, -14};
+    QTest::mousePress(&plot, Qt::LeftButton, Qt::NoModifier, grab);
+    QTest::mouseMove(&plot, grab + QPoint{100, 0});
+    QTest::mouseRelease(&plot, Qt::LeftButton, Qt::NoModifier, grab + QPoint{100, 0});
+    QCOMPARE(changed.size(), 1);
+    QCOMPARE(changed.front().text, QStringLiteral("Fan on"));
+    QVERIFY(changed.front().position.x() > 500e6 + 50e6);
+    QVERIFY(std::abs(changed.front().position.y() - 40.0) < 1.0);
+    // The graph itself was not zoomed by the drag.
+    QVERIFY(std::abs(plot.view().left() - 30e6) < 1.0);
 }
 
 QTEST_MAIN(WorkflowTest)

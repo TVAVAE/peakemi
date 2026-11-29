@@ -29,6 +29,17 @@ struct SessionMeta
     friend bool operator==(const SessionMeta&, const SessionMeta&) = default;
 };
 
+/// A note written on the graph -- "Fan on", "DC-DC 2nd harmonic" -- placed at a
+/// frequency and level, kept with the session and printed in its report.
+struct GraphLabel
+{
+    Hertz frequency{};
+    double level{};
+    std::string text;
+
+    friend bool operator==(const GraphLabel&, const GraphLabel&) = default;
+};
+
 /// A complete measurement session: configuration, traces and results (FR-DAT-1).
 struct Session
 {
@@ -36,6 +47,7 @@ struct Session
     RunConfiguration config;
     std::vector<Trace> traces;
     std::vector<MeasurementPoint> results;
+    std::vector<GraphLabel> labels;
     /// The bench it was measured on, as it was when chosen: a copy, so the
     /// session documents the set-up even after the library's entry changes.
     std::optional<TestSetup> setup;

@@ -3,7 +3,9 @@
 
 #include <QContextMenuEvent>
 #include <QFontMetricsF>
+#include <QInputDialog>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -380,6 +382,59 @@ void PainterPlotBackend::drawHarmonics(QPainter& painter, const Layout& layout) 
     for (const auto& harmonic : harmonics()) {
         draw(harmonic.frequency, QString::number(harmonic.number));
     }
+}
+
+QPointF PainterPlotBackend::pixelFor(double frequency, double amplitude) const
+{
+    const Layout layout = layoutFor(size());
+    return QPointF{toX(layout, frequency), toY(layout, amplitude)};
+}
+
+void PainterPlotBackend::setLabels(const QVector<PlotLabel>& labels)
+{
+    m_labels = labels;
+    update();
+}
+
+QRectF PainterPlotBackend::labelRect(const Layout& layout, int index) const
+{
+    const auto& label = m_labels[index];
+    const QFontMetricsF metrics{font()};
+    const QPointF anchor{toX(layout, label.position.x()), toY(layout, label.position.y())};
+    const QSizeF size{metrics.horizontalAdvance(label.text) + 10.0, metrics.height() + 6.0};
+    // Above and to the right of its point, as a note is pinned on a chart.
+    return QRectF{anchor + QPointF{4.0, -size.height() - 4.0}, size};
+}
+
+int PainterPlotBackend::labelAt(const Layout& layout, QPointF position) const
+{
+    for (int i = static_cast<int>(m_labels.size()) - 1; i >= 0; --i) {
+        if (labelRect(layout, i).adjusted(-3.0, -3.0, 3.0, 3.0).contains(position)) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void PainterPlotBackend::drawLabels(QPainter& painter, const Layout& layout) const
+{
+    if (m_labels.isEmpty()) {
+        return;
+    }
+    const auto display = colours();
+    painter.save();
+    painter.setClipRect(layout.plotArea);
+    for (int i = 0; i < static_cast<int>(m_labels.size()); ++i) {
+        const auto& label = m_labels[i];
+        const QPointF anchor{toX(layout, label.position.x()), toY(layout, label.position.y())};
+        const QRectF box = labelRect(layout, i);
+        painter.setPen(QPen{display.text, 1.0});
+        painter.drawLine(anchor, box.bottomLeft());
+        painter.setBrush(translucent(display.background, 225));
+        painter.drawRoundedRect(box, 3.0, 3.0);
+        painter.drawText(box, Qt::AlignCenter, label.text);
+    }
+    painter.restore();
 }
 
 void PainterPlotBackend::clearUserMarkers()
@@ -1051,6 +1106,7 @@ void PainterPlotBackend::render(QPainter& painter, QSize size) const
     }
     drawMarkers(painter, layout);
     drawHarmonics(painter, layout);
+    drawLabels(painter, layout);
     drawUserMarkers(painter, layout, size);
     drawLegend(painter, layout);
     drawVerdict(painter, layout);
@@ -1133,6 +1189,18 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     const bool measured = measurement() != nullptr;
 
     QMenu menu{this};
+    const int labelIndex = labelAt(layout, event->pos());
+    QAction* editLabel = nullptr;
+    QAction* removeLabel = nullptr;
+    if (labelIndex >= 0) {
+        editLabel = menu.addAction(tr("Edit label…"));
+        removeLabel = menu.addAction(tr("Remove label"));
+        menu.addSeparator();
+    }
+    auto* addLabel = menu.addAction(tr("Add a label here…"));
+    addLabel->setToolTip(tr("A note on the graph, kept with the session and printed in its "
+                            "report; drag it to move it"));
+    menu.addSeparator();
     auto* marker1 = menu.addAction(tr("Marker 1 on this peak"));
     auto* marker2 = menu.addAction(tr("Marker 2 on this peak"));
     auto* clear = menu.addAction(tr("Clear markers"));
@@ -1153,7 +1221,35 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     measure->setEnabled(measured && isEnabled());
 
     const auto* chosen = menu.exec(event->globalPos());
-    if (chosen == marker1) {
+    if (chosen == addLabel) {
+        bool ok = false;
+        const auto text = QInputDialog::getText(
+            this, tr("Add a label"), tr("Text on the graph:"), QLineEdit::Normal, {}, &ok);
+        if (ok && !text.trimmed().isEmpty()) {
+            m_labels.append(PlotLabel{.position = QPointF{fromX(layout, event->pos().x()),
+                                                          fromY(layout, event->pos().y())},
+                                      .text = text.trimmed()});
+            update();
+            emit labelsChanged(m_labels);
+        }
+    } else if (chosen != nullptr && chosen == editLabel) {
+        bool ok = false;
+        const auto text = QInputDialog::getText(this,
+                                                tr("Edit label"),
+                                                tr("Text on the graph:"),
+                                                QLineEdit::Normal,
+                                                m_labels[labelIndex].text,
+                                                &ok);
+        if (ok && !text.trimmed().isEmpty()) {
+            m_labels[labelIndex].text = text.trimmed();
+            update();
+            emit labelsChanged(m_labels);
+        }
+    } else if (chosen != nullptr && chosen == removeLabel) {
+        m_labels.removeAt(labelIndex);
+        update();
+        emit labelsChanged(m_labels);
+    } else if (chosen == marker1) {
         placeUserMarker(1, frequency);
     } else if (chosen == marker2) {
         placeUserMarker(2, frequency);
@@ -1314,6 +1410,16 @@ void PainterPlotBackend::mousePressEvent(QMouseEvent* event)
         return;
     }
 
+    // A label is moved by dragging it.
+    if (const int label = labelAt(layout, event->position()); label >= 0) {
+        m_draggedLabel = label;
+        const QPointF anchor{toX(layout, m_labels[label].position.x()),
+                             toY(layout, m_labels[label].position.y())};
+        m_labelGrab = event->position() - anchor;
+        setCursor(Qt::SizeAllCursor);
+        return;
+    }
+
     for (int i = 0; i < m_markers.size(); ++i) {
         const QPointF position{toX(layout, m_markers[i].position.x()),
                                toY(layout, m_markers[i].position.y())};
@@ -1344,6 +1450,13 @@ void PainterPlotBackend::mouseMoveEvent(QMouseEvent* event)
     m_cursor = event->position();
     emit cursorMoved(fromX(layout, event->position().x()), fromY(layout, event->position().y()));
 
+    if (m_draggedLabel >= 0 && m_draggedLabel < static_cast<int>(m_labels.size())) {
+        const QRectF area = layout.plotArea;
+        const QPointF anchor = event->position() - m_labelGrab;
+        m_labels[m_draggedLabel].position =
+            QPointF{fromX(layout, std::clamp(anchor.x(), area.left(), area.right())),
+                    fromY(layout, std::clamp(anchor.y(), area.top(), area.bottom()))};
+    }
     if (m_boxOrigin) {
         const QRectF area = layout.plotArea;
         m_boxCorner = QPointF{std::clamp(event->position().x(), area.left(), area.right()),
@@ -1370,6 +1483,12 @@ void PainterPlotBackend::mouseMoveEvent(QMouseEvent* event)
 
 void PainterPlotBackend::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (event->button() == Qt::LeftButton && m_draggedLabel >= 0) {
+        m_draggedLabel = -1;
+        unsetCursor();
+        emit labelsChanged(m_labels);
+        return;
+    }
     if (event->button() == Qt::LeftButton && m_boxOrigin) {
         const QRectF box = QRectF{*m_boxOrigin, m_boxCorner}.normalized();
         m_boxOrigin.reset();

@@ -205,6 +205,31 @@ PlotVerdict plotVerdict(const std::vector<MeasurementPoint>& results,
     return verdict;
 }
 
+QVector<PlotLabel> plotLabels(const std::vector<GraphLabel>& labels)
+{
+    QVector<PlotLabel> result;
+    result.reserve(static_cast<qsizetype>(labels.size()));
+    for (const auto& label : labels) {
+        result.append(PlotLabel{
+            .position = QPointF{static_cast<double>(label.frequency.value()), label.level},
+            .text = QString::fromStdString(label.text)});
+    }
+    return result;
+}
+
+std::vector<GraphLabel> graphLabels(const QVector<PlotLabel>& labels)
+{
+    std::vector<GraphLabel> result;
+    result.reserve(static_cast<std::size_t>(labels.size()));
+    for (const auto& label : labels) {
+        result.push_back(GraphLabel{
+            .frequency = Hertz{static_cast<std::int64_t>(std::llround(label.position.x()))},
+            .level = label.position.y(),
+            .text = label.text.toStdString()});
+    }
+    return result;
+}
+
 void showSession(IPlotBackend& plot, const Session& session)
 {
     plot.clearSeries();
@@ -250,6 +275,7 @@ void showSession(IPlotBackend& plot, const Session& session)
         plot.setSeries(verified);
     }
     plot.setVerdict(plotVerdict(session.results, session.config.limits, !session.traces.empty()));
+    plot.setLabels(plotLabels(session.labels));
 
     plot.setFrequencyRange(session.config.span);
     plot.autoScale();

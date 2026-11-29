@@ -29,6 +29,7 @@ namespace {
     session.config.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
     session.config.startCommands = {":LISN:LINE L1", ":LISN:CLAMP ON"};
     session.config.stopCommands = {":LISN:LINE OFF"};
+    session.labels = {GraphLabel{.frequency = megahertz(48), .level = 42.5, .text = "Clock, 2nd"}};
     session.config.sweepSegments = {
         SweepSegment{.range = FrequencyRange{megahertz(30), megahertz(300)},
                      .rbw = kilohertz(120),
@@ -117,6 +118,7 @@ void SessionTest::jsonRoundTripPreservesEverything()
     QCOMPARE(restored->config.stopCommands, original.config.stopCommands);
     QCOMPARE(restored->config.commandTimeout, original.config.commandTimeout);
     QCOMPARE(restored->config.sweepSegments, original.config.sweepSegments);
+    QCOMPARE(restored->labels, original.labels);
     QCOMPARE(restored->config.limits.size(), 1U);
     QCOMPARE(restored->config.limits.front().name, original.config.limits.front().name);
     QCOMPARE(restored->config.corrections.front().points,

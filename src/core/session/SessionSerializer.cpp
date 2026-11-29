@@ -4,6 +4,8 @@
 #include <peakemi/core/Logging.h>
 #include <peakemi/core/SessionSerializer.h>
 
+#include <cstdint>
+
 namespace peakemi {
 namespace {
 
@@ -23,6 +25,12 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
     for (const auto& result : session.results) {
         results.push_back(json_io::toJson(result));
     }
+    Json labels = Json::array();
+    for (const auto& label : session.labels) {
+        labels.push_back(Json{{"frequency_hz", label.frequency.value()},
+                              {"level", label.level},
+                              {"text", label.text}});
+    }
 
     const Json document{{"schema", SchemaName},
                         {"schema_version", CurrentSchemaVersion},
@@ -30,6 +38,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
                         {"config", json_io::toJson(session.config)},
                         {"traces", std::move(traces)},
                         {"results", std::move(results)},
+                        {"labels", std::move(labels)},
                         {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
 }
@@ -82,6 +91,17 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
                 return std::unexpected(parsed.error());
             }
             session.results.push_back(std::move(*parsed));
+        }
+    }
+    if (document.contains("labels") && document.at("labels").is_array()) {
+        for (const auto& label : document.at("labels")) {
+            if (!label.is_object()) {
+                continue;
+            }
+            session.labels.push_back(
+                GraphLabel{.frequency = Hertz{label.value("frequency_hz", std::int64_t{0})},
+                           .level = label.value("level", 0.0),
+                           .text = label.value("text", std::string{})});
         }
     }
     if (document.contains("setup") && document.at("setup").is_object()) {
