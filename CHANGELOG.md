@@ -9,7 +9,7 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.7.0] – 2026-11-29
 
 More standards in the catalogue, labels on the graph, the ambient told apart, and commands
 around each band.
