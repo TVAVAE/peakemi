@@ -335,6 +335,53 @@ void PainterPlotBackend::placeUserMarker(int number, double frequency)
     update();
 }
 
+void PainterPlotBackend::setHarmonics(std::optional<double> fundamental)
+{
+    m_harmonics = fundamental && *fundamental > 0.0 ? fundamental : std::nullopt;
+    update();
+}
+
+QVector<PainterPlotBackend::Harmonic> PainterPlotBackend::harmonics() const
+{
+    QVector<Harmonic> result;
+    if (!m_harmonics) {
+        return result;
+    }
+    // Up to the end of the view, and no more than an analyzer would list.
+    constexpr int MaximumHarmonics = 40;
+    const double stop = std::max(m_frequencyStop, *m_harmonics);
+    for (int n = 2; n <= MaximumHarmonics && n * *m_harmonics <= stop; ++n) {
+        const double frequency = n * *m_harmonics;
+        result.append(
+            Harmonic{.number = n, .frequency = frequency, .level = measuredAmplitudeAt(frequency)});
+    }
+    return result;
+}
+
+void PainterPlotBackend::drawHarmonics(QPainter& painter, const Layout& layout) const
+{
+    if (!m_harmonics) {
+        return;
+    }
+    const auto display = colours();
+    const QFontMetricsF metrics{painter.font()};
+    QPen pen{translucent(display.marker, 170), 1.0, Qt::DashLine};
+    const auto draw = [&](double frequency, const QString& label) {
+        const double x = toX(layout, frequency);
+        if (x < layout.plotArea.left() || x > layout.plotArea.right()) {
+            return;
+        }
+        painter.setPen(pen);
+        painter.drawLine(QPointF{x, layout.plotArea.top()}, QPointF{x, layout.plotArea.bottom()});
+        painter.setPen(display.marker);
+        painter.drawText(QPointF{x + 3.0, layout.plotArea.top() + metrics.ascent() + 2.0}, label);
+    };
+    draw(*m_harmonics, QStringLiteral("f"));
+    for (const auto& harmonic : harmonics()) {
+        draw(harmonic.frequency, QString::number(harmonic.number));
+    }
+}
+
 void PainterPlotBackend::clearUserMarkers()
 {
     m_userMarkers.clear();
@@ -1003,6 +1050,7 @@ void PainterPlotBackend::render(QPainter& painter, QSize size) const
         drawSeries(painter, layout, series);
     }
     drawMarkers(painter, layout);
+    drawHarmonics(painter, layout);
     drawUserMarkers(painter, layout, size);
     drawLegend(painter, layout);
     drawVerdict(painter, layout);
@@ -1091,6 +1139,12 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     marker1->setEnabled(measured);
     marker2->setEnabled(measured);
     clear->setEnabled(!m_userMarkers.isEmpty());
+    auto* harmonics = menu.addAction(tr("Harmonics of %1 MHz").arg(frequency / 1e6, 0, 'f', 4));
+    harmonics->setToolTip(tr("Lines at 2f, 3f, ... to find what a clock or a switching "
+                             "regulator puts out above its fundamental"));
+    harmonics->setEnabled(measured);
+    auto* clearHarmonics = menu.addAction(tr("Clear harmonics"));
+    clearHarmonics->setEnabled(m_harmonics.has_value());
     menu.addSeparator();
     auto* measure =
         menu.addAction(tr("Measure the peak at %1 MHz now").arg(frequency / 1e6, 0, 'f', 4));
@@ -1105,6 +1159,10 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
         placeUserMarker(2, frequency);
     } else if (chosen == clear) {
         clearUserMarkers();
+    } else if (chosen == harmonics) {
+        setHarmonics(frequency);
+    } else if (chosen == clearHarmonics) {
+        setHarmonics(std::nullopt);
     } else if (chosen == measure) {
         emit measurePeakRequested(frequency);
     }

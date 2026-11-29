@@ -5,6 +5,50 @@
 #include <cmath>
 
 namespace peakemi {
+namespace {
+
+/// @p range split into pieces no wider than @p points bins at @p rbw: a
+/// sweep may not step further than the resolution bandwidth between bins,
+/// otherwise narrowband emissions fall between the samples.
+[[nodiscard]] std::vector<FrequencyRange> splitToBudget(FrequencyRange range, Hertz rbw, int points)
+{
+    std::vector<FrequencyRange> pieces;
+    if (!range.isValid()) {
+        return pieces;
+    }
+    const auto binBudget = static_cast<double>(std::max(points, 2) - 1);
+    const auto maximumWidth =
+        Hertz{static_cast<std::int64_t>(binBudget * static_cast<double>(rbw.value()))};
+    if (maximumWidth <= Hertz{0} || range.width() <= maximumWidth) {
+        pieces.push_back(range);
+        return pieces;
+    }
+    const auto count = static_cast<int>(std::ceil(static_cast<double>(range.width().value()) /
+                                                  static_cast<double>(maximumWidth.value())));
+    pieces.reserve(static_cast<std::size_t>(count));
+    const Hertz step = range.width() / count;
+    Hertz start = range.start;
+    for (int i = 0; i < count; ++i) {
+        const Hertz stop = (i == count - 1) ? range.stop : start + step;
+        pieces.push_back(FrequencyRange{start, stop});
+        start = stop;
+    }
+    return pieces;
+}
+
+} // namespace
+
+Status SweepSegment::validate() const
+{
+    if (!range.isValid()) {
+        return fail(ErrorCode::InvalidConfiguration, "a sweep segment's band is empty or inverted");
+    }
+    if (rbw < Hertz{0} || sweepTime.count() < 0) {
+        return fail(ErrorCode::InvalidConfiguration,
+                    "a sweep segment's bandwidth and sweep time cannot be negative");
+    }
+    return {};
+}
 
 SweepParams RunConfiguration::phase1SweepParams(FrequencyRange segment) const
 {
@@ -24,51 +68,134 @@ SweepParams RunConfiguration::phase1SweepParams(FrequencyRange segment) const
 
 SweepParams RunConfiguration::phase2SweepParams(Hertz frequency) const
 {
-    const Hertz rbw =
-        verificationRbw > Hertz{0} ? verificationRbw : mandatedResolutionBandwidth(frequency);
+    return phase2SweepParams(frequency, verificationDetector);
+}
+
+std::vector<Detector> RunConfiguration::verificationDetectors() const
+{
+    std::vector<Detector> detectors{verificationDetector};
+    for (const auto& limit : limits) {
+        // A peak limit is judged on the scan's peak values already; the
+        // detectors that need a dwell are the ones measured again.
+        if (limit.detector == Detector::Peak || limit.detector == Detector::Sample) {
+            continue;
+        }
+        if (std::ranges::find(detectors, limit.detector) == detectors.end()) {
+            detectors.push_back(limit.detector);
+        }
+    }
+    return detectors;
+}
+
+SweepParams RunConfiguration::phase2SweepParams(Hertz frequency, Detector detector) const
+{
+    // A peak is verified as its band was scanned: with that band's
+    // bandwidth, attenuation and preamp, unless the verification overrides
+    // the bandwidth.
+    const auto* segment = segmentAt(frequency);
+    const Hertz rbw = verificationRbw > Hertz{0} ? verificationRbw
+                      : segment != nullptr && segment->rbw > Hertz{0}
+                          ? segment->rbw
+                          : mandatedResolutionBandwidth(frequency);
     const Hertz half = verificationSpan / 2;
-    return SweepParams{.span = FrequencyRange{frequency - half, frequency + half},
+    SweepParams params{.span = FrequencyRange{frequency - half, frequency + half},
                        .rbw = rbw,
                        .vbw = Hertz{0},
-                       .detector = verificationDetector,
+                       .detector = detector,
                        .points = verificationPoints,
                        .refLevel = refLevel,
                        .attenuation = attenuation,
                        .automaticAttenuation = automaticAttenuation,
                        .preamp = preamp,
                        .sweepTime = dwellTime};
+    if (segment != nullptr) {
+        params.preamp = segment->preamp;
+        if (segment->attenuationDb) {
+            params.automaticAttenuation = false;
+            params.attenuation = Decibel{*segment->attenuationDb};
+        }
+    }
+    return params;
 }
 
 std::vector<FrequencyRange> RunConfiguration::planSegments() const
 {
-    std::vector<FrequencyRange> segments;
-    if (!span.isValid()) {
-        return segments;
-    }
-
-    const int points = std::max(phase1Points, 2);
     const Hertz rbw = phase1Rbw > Hertz{0} ? phase1Rbw : mandatedResolutionBandwidth(span.centre());
+    return splitToBudget(span, rbw, phase1Points);
+}
 
-    // A sweep may not step further than the resolution bandwidth between bins,
-    // otherwise narrowband emissions fall between the samples.
-    const auto binBudget = static_cast<double>(points - 1);
-    const auto maximumWidth =
-        Hertz{static_cast<std::int64_t>(binBudget * static_cast<double>(rbw.value()))};
-    if (maximumWidth <= Hertz{0} || span.width() <= maximumWidth) {
-        segments.push_back(span);
-        return segments;
+const SweepSegment* RunConfiguration::segmentAt(Hertz frequency) const
+{
+    const auto found =
+        std::ranges::find_if(sweepSegments, [frequency](const SweepSegment& segment) {
+            return segment.range.contains(frequency);
+        });
+    return found == sweepSegments.end() ? nullptr : &*found;
+}
+
+std::vector<SweepParams> RunConfiguration::phase1Plan() const
+{
+    std::vector<SweepParams> plan;
+    if (!span.isValid()) {
+        return plan;
+    }
+    const auto addPlain = [this, &plan](FrequencyRange range) {
+        const Hertz rbw =
+            phase1Rbw > Hertz{0} ? phase1Rbw : mandatedResolutionBandwidth(range.centre());
+        const auto pieces = splitToBudget(range, rbw, phase1Points);
+        plan.reserve(plan.size() + pieces.size());
+        for (const auto& piece : pieces) {
+            plan.push_back(phase1SweepParams(piece));
+        }
+    };
+    if (sweepSegments.empty()) {
+        addPlain(span);
+        return plan;
     }
 
-    const auto count = static_cast<int>(std::ceil(static_cast<double>(span.width().value()) /
-                                                  static_cast<double>(maximumWidth.value())));
-    const Hertz step = span.width() / count;
-    Hertz start = span.start;
-    for (int i = 0; i < count; ++i) {
-        const Hertz stop = (i == count - 1) ? span.stop : start + step;
-        segments.push_back(FrequencyRange{start, stop});
-        start = stop;
+    // Band by band from the start of the span: a band that overlaps the one
+    // before starts where that one ends, a gap is scanned plainly.
+    auto segments = sweepSegments;
+    std::ranges::sort(segments, [](const SweepSegment& a, const SweepSegment& b) {
+        return a.range.start < b.range.start;
+    });
+    Hertz cursor = span.start;
+    for (const auto& segment : segments) {
+        const Hertz start = std::max(segment.range.start, cursor);
+        const Hertz stop = std::min(segment.range.stop, span.stop);
+        if (stop <= start) {
+            continue;
+        }
+        if (start > cursor) {
+            addPlain(FrequencyRange{cursor, start});
+        }
+        const FrequencyRange band{start, stop};
+        const Hertz rbw = segment.rbw > Hertz{0} ? segment.rbw
+                          : phase1Rbw > Hertz{0} ? phase1Rbw
+                                                 : mandatedResolutionBandwidth(band.centre());
+        const auto pieces = splitToBudget(band, rbw, phase1Points);
+        plan.reserve(plan.size() + pieces.size());
+        for (const auto& piece : pieces) {
+            auto params = phase1SweepParams(piece);
+            params.rbw = rbw;
+            params.detector = segment.detector;
+            params.preamp = segment.preamp;
+            params.sweepTime = segment.sweepTime;
+            if (segment.attenuationDb) {
+                params.automaticAttenuation = false;
+                params.attenuation = Decibel{*segment.attenuationDb};
+            }
+            plan.push_back(params);
+        }
+        cursor = stop;
+        if (cursor >= span.stop) {
+            break;
+        }
     }
-    return segments;
+    if (cursor < span.stop) {
+        addPlain(FrequencyRange{cursor, span.stop});
+    }
+    return plan;
 }
 
 Status RunConfiguration::validate() const
@@ -93,6 +220,11 @@ Status RunConfiguration::validate() const
     }
     for (const auto& limit : limits) {
         if (auto status = limit.validate(); !status) {
+            return status;
+        }
+    }
+    for (const auto& segment : sweepSegments) {
+        if (auto status = segment.validate(); !status) {
             return status;
         }
     }

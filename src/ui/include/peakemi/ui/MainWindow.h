@@ -115,6 +115,9 @@ private:
     /// Judge the measurement on screen again against the limits chosen now:
     /// its verified points, its flagged peaks and the verdict on the plot.
     /// Returns whether the limits had changed since the last judgement.
+    /// Judge the run against @p limits from now on: their band, detector and
+    /// lines on the plot.
+    void chooseLimits(std::vector<LimitLine> limits);
     bool rejudgeMeasurement();
     /// The chosen span across, the limit lines and the measurement in it up
     /// and down: what a change of limits should show.

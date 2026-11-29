@@ -112,7 +112,8 @@ and the log keeps the run narrative beside the raw SCPI transcript.
 ### Analysis on the bench
 
 A reference kept before a fix drawn under the new measurement, two markers and their delta,
-and single peaks measured again without a new scan. Limit lines and correction tables are
+the harmonics of a peak, and single peaks measured again without a new scan. *Tools ▸ EMC
+calculator* does the sums of the bench: units, distance, antenna factor, probe. Limit lines and correction tables are
 written in an editor with a live preview.
 
 ![Measurement against a reference trace, with two markers](docs/images/analysis.png)
@@ -168,8 +169,11 @@ there on its own. The last step renders pages of the sample reports and needs Py
   choosing it prepares the whole measurement; PeakEmi starts on the set-up used last. The
   test plan of a campaign is a column beside the spectrum, shown when switched on.
 * **Two-phase automated run**: fast peak scan, peak flagging against the active limit
-  lines, then a quasi-peak dwell on every flagged peak with the CISPR-mandated RBW.
-  Pausable, resumable, abortable, with autosave after every verified point.
+  lines, then a dwell on every flagged peak with the CISPR-mandated RBW and every detector
+  the limits ask for -- quasi-peak and average in the same run, each reading judged against
+  its own limit. Pausable, resumable, abortable, with autosave after every verified point.
+* **Sweep segments**: bands of the scan with their own bandwidth, sweep time, attenuation,
+  preamplifier and detector, edited in Run settings or filled with the CISPR 16 bands.
 * **Simulated analyzer**: ships with the app, needs no hardware, and produces a
   deterministic spectrum that fails CISPR 32 class B in a few places, so a new user can
   go from launch to a finished run and a PDF report in a minute.
@@ -235,8 +239,10 @@ there on its own. The last step renders pages of the sample reports and needs Py
   loads the limit, span and detectors with the corrections. See [docs/test-setups.md](docs/test-setups.md).
 * **Analysis on the bench**: reference traces from earlier sessions or exported CSV,
   overlaid in their own colours; trace math (worst case, minimum, average, difference);
-  two markers with their delta; and re-measuring selected peaks with the verification
-  detector, without a new scan. See [analysis tools](docs/analysis-tools.md).
+  two markers with their delta; harmonic markers at 2f, 3f, ... of a peak; an EMC calculator
+  for units, measurement distance, antenna factors and current probes; and re-measuring
+  selected peaks with the verification detector, without a new scan. See
+  [analysis tools](docs/analysis-tools.md).
 * **Headless runs for CI**: `peakemi-cli` performs the same measurement from a build
   script, with no display and no window system, and reports the verdict as its exit code —
   0 within the limits, 1 outside them. It writes the session, the CSV and JSON result

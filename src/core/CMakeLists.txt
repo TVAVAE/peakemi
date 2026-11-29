@@ -8,6 +8,7 @@ peakemi_add_module(core
     SOURCES
         campaign/Campaign.cpp
         campaign/CampaignSerializer.cpp
+        calc/EmcCalculator.cpp
         corrections/CorrectionTable.cpp
         domain/Capabilities.cpp
         domain/InstrumentId.cpp
@@ -44,6 +45,7 @@ peakemi_add_module(core
         include/peakemi/core/Capabilities.h
         include/peakemi/core/CisprBands.h
         include/peakemi/core/CorrectionTable.h
+        include/peakemi/core/EmcCalculator.h
         include/peakemi/core/Disclaimer.h
         include/peakemi/core/Error.h
         include/peakemi/core/IReportRenderer.h

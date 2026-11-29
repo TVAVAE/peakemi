@@ -73,6 +73,44 @@ The markers' frequency and level, and with two markers their difference in frequ
 in level, are shown in a strip under the settings bar, where they never cover the trace.
 Markers stay where they are when a new sweep arrives and read the new level.
 
+### Harmonics
+
+**Harmonics of … MHz** in the same menu draws a dashed line at the peak (*f*) and at 2f, 3f, …
+up to the end of the view, numbered at the top. A clock or a switching regulator shows as a
+comb of peaks on those lines; a peak between them comes from somewhere else. **Clear
+harmonics** takes them away.
+
+## EMC calculator
+
+*Tools ▸ EMC calculator* stays open beside the spectrum:
+
+* **Level**: a value in dBm, dBµV, dBµA, W, mW, V, mV or µV, and what it is in all of them,
+  across 50 Ω or any other impedance. 0 dBm into 50 Ω is 107 dBµV.
+* **Measurement distance**: a field strength or a limit at another distance, falling off at
+  20 dB a decade as CISPR takes it in the far field. A 10 m limit is 10.5 dB higher at 3 m.
+* **Antenna or current probe**: an analyzer reading in dBµV with the antenna factor and the
+  cable loss as a field strength in dBµV/m, and with a probe's transfer impedance in dBΩ as a
+  current in dBµA.
+
+## Quasi-peak and average in one run
+
+When the chosen limits include an average limit beside a quasi-peak one -- *CISPR 32 Class B
+conducted (QP + AV)* in the top bar, or both ticked in Run settings -- every flagged peak is
+measured with both detectors. Each reading is judged only against the limit for its detector,
+so a quasi-peak value is never failed against the lower average limit. The results table lists
+both, with their detector.
+
+## Sweep segments
+
+Run settings, *Sweep segments*: bands of the scan with settings of their own, one row each --
+start and stop in MHz, resolution bandwidth in kHz, sweep time in ms, attenuation in dB,
+preamplifier and scan detector. An empty cell keeps the default: the CISPR 16 bandwidth of
+the band, the instrument's sweep time, the run's attenuation. The scan steps through the bands
+in order; a part of the span no band covers is scanned with the settings above the table. A
+flagged peak is verified with the bandwidth, attenuation and preamplifier of its band.
+
+**CISPR bands** fills the table with bands A to D over the span, each at its own bandwidth.
+
 ## Re-measuring peaks
 
 To check one peak again after a change, without a new scan:

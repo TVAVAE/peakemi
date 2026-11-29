@@ -366,6 +366,40 @@ Result<MeasurementPoint> measurementPointFromJson(const Json& json)
     return point;
 }
 
+Json toJson(const SweepSegment& value)
+{
+    Json json{{"start_hz", value.range.start.value()},
+              {"stop_hz", value.range.stop.value()},
+              {"rbw_hz", value.rbw.value()},
+              {"sweep_time_ms", value.sweepTime.count()},
+              {"preamp", value.preamp},
+              {"detector", detectorKey(value.detector)}};
+    if (value.attenuationDb) {
+        json["attenuation_db"] = *value.attenuationDb;
+    }
+    return json;
+}
+
+Result<SweepSegment> sweepSegmentFromJson(const Json& json)
+{
+    if (!json.is_object()) {
+        return fail(ErrorCode::ParseFailure, "a sweep segment must be a JSON object");
+    }
+    SweepSegment segment;
+    segment.range = FrequencyRange{hertzFrom(json, "start_hz"), hertzFrom(json, "stop_hz")};
+    segment.rbw = hertzFrom(json, "rbw_hz");
+    segment.sweepTime = std::chrono::milliseconds{get<std::int64_t>(json, "sweep_time_ms", 0)};
+    segment.preamp = get<bool>(json, "preamp", false);
+    segment.detector = enumFrom(json, "detector", &detectorFromKey, Detector::Peak);
+    if (json.contains("attenuation_db") && json.at("attenuation_db").is_number()) {
+        segment.attenuationDb = json.at("attenuation_db").get<double>();
+    }
+    if (auto status = segment.validate(); !status) {
+        return std::unexpected(status.error());
+    }
+    return segment;
+}
+
 Json toJson(const RunConfiguration& value)
 {
     Json limits = Json::array();
@@ -375,6 +409,10 @@ Json toJson(const RunConfiguration& value)
     Json corrections = Json::array();
     for (const auto& correction : value.corrections) {
         corrections.push_back(toJson(correction));
+    }
+    Json segments = Json::array();
+    for (const auto& segment : value.sweepSegments) {
+        segments.push_back(toJson(segment));
     }
     return Json{{"start_hz", value.span.start.value()},
                 {"stop_hz", value.span.stop.value()},
@@ -387,6 +425,7 @@ Json toJson(const RunConfiguration& value)
                 {"automatic_attenuation", value.automaticAttenuation},
                 {"preamp", value.preamp},
                 {"maximum_points_per_sweep", value.maximumPointsPerSweep},
+                {"sweep_segments", std::move(segments)},
                 {"peaks", toJson(value.peaks)},
                 {"verification_detector", detectorKey(value.verificationDetector)},
                 {"dwell_ms", value.dwellTime.count()},
@@ -426,6 +465,15 @@ Result<RunConfiguration> runConfigurationFromJson(const Json& json)
     config.preamp = get<bool>(json, "preamp", config.preamp);
     config.maximumPointsPerSweep =
         get<int>(json, "maximum_points_per_sweep", config.maximumPointsPerSweep);
+    if (json.contains("sweep_segments") && json.at("sweep_segments").is_array()) {
+        for (const auto& segment : json.at("sweep_segments")) {
+            auto parsed = sweepSegmentFromJson(segment);
+            if (!parsed) {
+                return std::unexpected(parsed.error());
+            }
+            config.sweepSegments.push_back(*parsed);
+        }
+    }
     if (json.contains("peaks")) {
         config.peaks = peakSettingsFromJson(json.at("peaks"));
     }

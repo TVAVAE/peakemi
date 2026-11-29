@@ -66,6 +66,23 @@ public:
     void placeUserMarker(int number, double frequency);
     void clearUserMarkers();
 
+    /// Lines at the harmonics of @p fundamental -- 2f, 3f, ... up to the
+    /// span's end -- with the level measured at each; none clears them.
+    void setHarmonics(std::optional<double> fundamental);
+
+    [[nodiscard]] std::optional<double> harmonicFundamental() const { return m_harmonics; }
+
+    /// The harmonics drawn: their number, frequency and the level measured
+    /// there (NaN where nothing was measured).
+    struct Harmonic
+    {
+        int number{};
+        double frequency{};
+        double level{};
+    };
+
+    [[nodiscard]] QVector<Harmonic> harmonics() const;
+
     [[nodiscard]] const QVector<UserMarker>& userMarkers() const { return m_userMarkers; }
 
     /// The measurement's level at @p frequency, or NaN without a measurement.
@@ -149,6 +166,7 @@ private:
     void drawLegend(QPainter& painter, const Layout& layout) const;
     void drawCursor(QPainter& painter, const Layout& layout) const;
     void drawUserMarkers(QPainter& painter, const Layout& layout, QSize size) const;
+    void drawHarmonics(QPainter& painter, const Layout& layout) const;
     /// The measurement: the trace series, or else the first line series.
     [[nodiscard]] const PlotSeries* measurement() const;
     /// The overlays and the series; overlays first when drawing, so the
@@ -165,6 +183,7 @@ private:
     PlotVerdict m_verdict;
     QVector<PlotSeries> m_overlays;
     QVector<UserMarker> m_userMarkers;
+    std::optional<double> m_harmonics;
     std::optional<Scheme> m_scheme;
     QString m_amplitudeLabel{QStringLiteral("dBuV")};
 

@@ -7,6 +7,7 @@
 
 class QCheckBox;
 class QComboBox;
+class QTableWidget;
 class QDoubleSpinBox;
 class QListWidget;
 class QPlainTextEdit;
@@ -38,6 +39,7 @@ signals:
 
 private slots:
     void importLimitLine();
+    void addLimitLine(LimitLine limit);
     void importCorrectionTable();
     void removeSelectedCorrection();
     void newLimitLine();
@@ -47,6 +49,8 @@ private slots:
 
 private:
     void buildWidgets();
+    void showSegments();
+    void readSegmentRow(int row);
     void populateLimitCatalogue();
     [[nodiscard]] std::vector<LimitLine> selectedLimits() const;
 
@@ -75,6 +79,8 @@ private:
     QListWidget* m_limits{nullptr};
     QListWidget* m_corrections{nullptr};
     std::vector<LimitLine> m_availableLimits;
+    std::vector<SweepSegment> m_segments;
+    QTableWidget* m_segmentTable{nullptr};
     std::vector<CorrectionTable> m_correctionTables;
 };
 

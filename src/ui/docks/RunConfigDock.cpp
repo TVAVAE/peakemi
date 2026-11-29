@@ -1,3 +1,4 @@
+#include <peakemi/core/CisprBands.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/LimitLineIo.h>
 #include <peakemi/ui/CurveEditorDialog.h>
@@ -11,6 +12,7 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
+#include <QHeaderView>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
@@ -20,6 +22,7 @@
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStandardItemModel>
+#include <QTableWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -140,6 +143,81 @@ void RunConfigDock::buildWidgets()
     m_preamp = new QCheckBox{tr("Enable pre-amplifier"), scanGroup};
     scanForm->addRow(QString{}, m_preamp);
     outer->addWidget(scanGroup);
+
+    // --- Sweep segments -----------------------------------------------------
+    auto* segmentGroup = new QGroupBox{tr("Sweep segments"), content};
+    segmentGroup->setToolTip(
+        tr("Bands with settings of their own, scanned in order. The rest of the span is "
+           "scanned with the settings above. An empty cell keeps the default: the CISPR "
+           "bandwidth, the instrument's sweep time, the run's attenuation."));
+    auto* segmentLayout = new QVBoxLayout{segmentGroup};
+    m_segmentTable = new QTableWidget{0, 7, segmentGroup};
+    m_segmentTable->setObjectName(QStringLiteral("sweepSegments"));
+    m_segmentTable->setHorizontalHeaderLabels({tr("Start MHz"),
+                                               tr("Stop MHz"),
+                                               tr("RBW kHz"),
+                                               tr("Sweep ms"),
+                                               tr("Att dB"),
+                                               tr("Preamp"),
+                                               tr("Detector")});
+    m_segmentTable->verticalHeader()->setVisible(false);
+    m_segmentTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_segmentTable->setMinimumHeight(110);
+    segmentLayout->addWidget(m_segmentTable);
+    auto* segmentButtons = new QHBoxLayout;
+    auto* addSegment = new QPushButton{tr("Add"), segmentGroup};
+    auto* removeSegment = new QPushButton{tr("Remove"), segmentGroup};
+    auto* cisprSegments = new QPushButton{tr("CISPR bands"), segmentGroup};
+    cisprSegments->setToolTip(tr("Bands A to D of CISPR 16 over the span, each with its "
+                                 "own bandwidth"));
+    segmentButtons->addWidget(addSegment);
+    segmentButtons->addWidget(removeSegment);
+    segmentButtons->addWidget(cisprSegments);
+    segmentLayout->addLayout(segmentButtons);
+    outer->addWidget(segmentGroup);
+
+    connect(addSegment, &QPushButton::clicked, this, [this] {
+        // On from where the last band stops, or over the whole span.
+        const auto config = configuration();
+        SweepSegment segment{.range = config.span};
+        if (!m_segments.empty() && m_segments.back().range.stop < config.span.stop) {
+            segment.range = FrequencyRange{m_segments.back().range.stop, config.span.stop};
+        }
+        m_segments.push_back(segment);
+        showSegments();
+        emit configurationChanged();
+    });
+    connect(removeSegment, &QPushButton::clicked, this, [this] {
+        const int row = m_segmentTable->currentRow();
+        if (row < 0 || row >= static_cast<int>(m_segments.size())) {
+            return;
+        }
+        m_segments.erase(m_segments.begin() + row);
+        showSegments();
+        emit configurationChanged();
+    });
+    connect(cisprSegments, &QPushButton::clicked, this, [this] {
+        const auto span = configuration().span;
+        m_segments.clear();
+        for (const auto& band : {FrequencyRange{kilohertz(9), kilohertz(150)},
+                                 FrequencyRange{kilohertz(150), megahertz(30)},
+                                 FrequencyRange{megahertz(30), gigahertz(1.0)},
+                                 FrequencyRange{gigahertz(1.0), gigahertz(18.0)}})
+        {
+            const FrequencyRange part{std::max(band.start, span.start),
+                                      std::min(band.stop, span.stop)};
+            if (part.isValid()) {
+                m_segments.push_back(
+                    SweepSegment{.range = part, .rbw = mandatedResolutionBandwidth(part.centre())});
+            }
+        }
+        showSegments();
+        emit configurationChanged();
+    });
+    connect(m_segmentTable, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
+        readSegmentRow(item->row());
+        emit configurationChanged();
+    });
 
     // --- Peak selection -----------------------------------------------------
     auto* peakGroup = new QGroupBox{tr("Peak selection"), content};
@@ -316,6 +394,73 @@ void RunConfigDock::populateLimitCatalogue()
     }
 }
 
+void RunConfigDock::showSegments()
+{
+    const QSignalBlocker blocker{m_segmentTable};
+    m_segmentTable->setRowCount(static_cast<int>(m_segments.size()));
+    const auto number = [](double value) { return QString::number(value, 'g', 9); };
+    for (int row = 0; row < static_cast<int>(m_segments.size()); ++row) {
+        const auto& segment = m_segments[static_cast<std::size_t>(row)];
+        const auto set = [this, row](int column, const QString& text) {
+            m_segmentTable->setItem(row, column, new QTableWidgetItem{text});
+        };
+        set(0, number(toMegahertz(segment.range.start)));
+        set(1, number(toMegahertz(segment.range.stop)));
+        set(2,
+            segment.rbw > Hertz{0} ? number(static_cast<double>(segment.rbw.value()) / 1e3)
+                                   : QString{});
+        set(3,
+            segment.sweepTime.count() > 0 ? QString::number(segment.sweepTime.count()) : QString{});
+        set(4, segment.attenuationDb ? number(*segment.attenuationDb) : QString{});
+        auto* preamp = new QTableWidgetItem;
+        preamp->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable | Qt::ItemIsSelectable);
+        preamp->setCheckState(segment.preamp ? Qt::Checked : Qt::Unchecked);
+        m_segmentTable->setItem(row, 5, preamp);
+        auto* detector = new QComboBox{m_segmentTable};
+        addDetectors(detector);
+        selectDetector(detector, segment.detector);
+        connect(detector, &QComboBox::currentIndexChanged, this, [this, detector] {
+            for (int r = 0; r < m_segmentTable->rowCount(); ++r) {
+                if (m_segmentTable->cellWidget(r, 6) == detector &&
+                    r < static_cast<int>(m_segments.size()))
+                {
+                    m_segments[static_cast<std::size_t>(r)].detector = detectorOf(detector);
+                    emit configurationChanged();
+                }
+            }
+        });
+        m_segmentTable->setCellWidget(row, 6, detector);
+    }
+}
+
+void RunConfigDock::readSegmentRow(int row)
+{
+    if (row < 0 || row >= static_cast<int>(m_segments.size())) {
+        return;
+    }
+    auto& segment = m_segments[static_cast<std::size_t>(row)];
+    const auto text = [this, row](int column) {
+        const auto* item = m_segmentTable->item(row, column);
+        return item == nullptr ? QString{} : item->text().trimmed().replace(u',', u'.');
+    };
+    bool ok = false;
+    if (const double start = text(0).toDouble(&ok); ok) {
+        segment.range.start = megahertz(start);
+    }
+    if (const double stop = text(1).toDouble(&ok); ok) {
+        segment.range.stop = megahertz(stop);
+    }
+    const double rbw = text(2).toDouble(&ok);
+    segment.rbw = ok && rbw > 0.0 ? kilohertz(rbw) : Hertz{0};
+    const int sweep = text(3).toInt(&ok);
+    segment.sweepTime = std::chrono::milliseconds{ok && sweep > 0 ? sweep : 0};
+    const double attenuation = text(4).toDouble(&ok);
+    segment.attenuationDb = ok ? std::optional<double>{attenuation} : std::nullopt;
+    if (const auto* preamp = m_segmentTable->item(row, 5)) {
+        segment.preamp = preamp->checkState() == Qt::Checked;
+    }
+}
+
 std::vector<LimitLine> RunConfigDock::selectedLimits() const
 {
     std::vector<LimitLine> limits;
@@ -340,6 +485,7 @@ RunConfiguration RunConfigDock::configuration() const
     config.refLevel = decibel(m_refLevel->value());
     config.preamp = m_preamp->isChecked();
     config.maximumPointsPerSweep = m_points->value();
+    config.sweepSegments = m_segments;
 
     config.peaks.marginThresholdDb = m_peakThreshold->value();
     config.peaks.prominenceDb = m_prominence->value();
@@ -379,6 +525,8 @@ void RunConfigDock::setConfiguration(const RunConfiguration& config)
     m_resolutionBandwidth->setCurrentIndex(rbwIndex >= 0 ? rbwIndex : 0);
     m_refLevel->setValue(config.refLevel.value());
     m_preamp->setChecked(config.preamp);
+    m_segments = config.sweepSegments;
+    showSegments();
 
     m_peakThreshold->setValue(config.peaks.marginThresholdDb);
     m_prominence->setValue(config.peaks.prominenceDb);
@@ -484,10 +632,24 @@ void RunConfigDock::importLimitLine()
         limit->name = QFileInfo{path}.completeBaseName().toStdString();
     }
 
-    m_availableLimits.push_back(*limit);
-    auto* item = new QListWidgetItem{QString::fromStdString(limit->name), m_limits};
+    addLimitLine(std::move(*limit));
+}
+
+void RunConfigDock::addLimitLine(LimitLine limit)
+{
+    // Chosen again: checked where it is, not listed twice.
+    for (std::size_t row = 0; row < m_availableLimits.size(); ++row) {
+        if (m_availableLimits[row].name == limit.name) {
+            m_availableLimits[row] = std::move(limit);
+            m_limits->item(static_cast<int>(row))->setCheckState(Qt::Checked);
+            emit configurationChanged();
+            return;
+        }
+    }
+    auto* item = new QListWidgetItem{QString::fromStdString(limit.name), m_limits};
     item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
     item->setCheckState(Qt::Checked);
+    m_availableLimits.push_back(std::move(limit));
     emit configurationChanged();
 }
 

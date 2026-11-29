@@ -14,6 +14,10 @@ peakemi_add_test(corrections
     SOURCES CorrectionsTest.cpp
     LIBS    peakemi::core)
 
+peakemi_add_test(calculator
+    SOURCES CalculatorTest.cpp
+    LIBS    peakemi::core)
+
 peakemi_add_test(peakdetector
     SOURCES PeakDetectorTest.cpp
     LIBS    peakemi::core)

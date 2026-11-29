@@ -76,12 +76,13 @@ void MainWindowTest::menusExposeTheMainWorkflows()
 {
     ui::MainWindow window;
     const auto menus = window.menuBar()->actions();
-    QCOMPARE(menus.size(), 5); // File, Run, View, Campaign, Help
-    QCOMPARE(menus.at(3)->text(), QStringLiteral("&Campaign"));
+    QCOMPARE(menus.size(), 6); // File, Run, View, Tools, Campaign, Help
+    QCOMPARE(menus.at(3)->text(), QStringLiteral("&Tools"));
+    QCOMPARE(menus.at(4)->text(), QStringLiteral("&Campaign"));
 
     // The test plan offers every standard template.
     QStringList templates;
-    for (auto* action : menus.at(3)->menu()->actions().front()->menu()->actions()) {
+    for (auto* action : menus.at(4)->menu()->actions().front()->menu()->actions()) {
         templates.append(action->text());
     }
     QVERIFY(templates.filter(QStringLiteral("CISPR 32")).size() == 2);

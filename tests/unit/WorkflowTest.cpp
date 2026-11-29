@@ -7,6 +7,7 @@
 #include <peakemi/core/MeasurementEngine.h>
 #include <peakemi/core/SetupLibrary.h>
 #include <peakemi/drivers/SimulatedDriver.h>
+#include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/InstrumentDock.h>
 #include <peakemi/ui/MainWindow.h>
@@ -17,12 +18,20 @@
 #include <peakemi/ui/SetupLibraryDialog.h>
 
 #include <QAction>
+#include <QApplication>
 #include <QComboBox>
+#include <QDir>
 #include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QLineEdit>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
+#include <QTreeWidget>
 
 #include <algorithm>
 #include <chrono>
@@ -61,6 +70,9 @@ private slots:
     void choosingASetupPreparesTheWholeMeasurement();
     void everyLimitInTheBarIsDrawnOverItsBand();
     void switchingLimitsAfterARunKeepsTheVerdictTrue();
+    void quasiPeakAndAverageAreMeasuredInOneRun();
+    void sweepSegmentsAreEditedInTheRunSettings();
+    void harmonicsAreDrawnAndTheCalculatorOpens();
 };
 
 void WorkflowTest::initTestCase()
@@ -305,6 +317,124 @@ void WorkflowTest::switchingLimitsAfterARunKeepsTheVerdictTrue()
         QVERIFY(point.verdict != Verdict::Unknown);
         QVERIFY(std::abs(point.marginDb - (point.limitValue - point.correctedAmplitude)) < 1e-9);
     }
+}
+
+void WorkflowTest::quasiPeakAndAverageAreMeasuredInOneRun()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* limit = window.findChild<QComboBox*>(QStringLiteral("benchLimit"));
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* results = window.findChild<ui::ResultsDock*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    QVERIFY(instruments != nullptr && limit != nullptr && config != nullptr && results != nullptr &&
+            start != nullptr);
+
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+
+    const int pair = limit->findText(QStringLiteral("CISPR 32 Class B conducted (QP + AV)"));
+    QVERIFY(pair >= 0);
+    limit->setCurrentIndex(pair);
+    emit limit->activated(pair);
+    QCOMPARE(config->configuration().limits.size(), std::size_t{2});
+    QCOMPARE(limit->currentText(), QStringLiteral("CISPR 32 Class B conducted (QP + AV)"));
+
+    auto run = config->configuration();
+    run.dwellTime = std::chrono::milliseconds{20};
+    config->setConfiguration(run);
+    start->trigger();
+    QVERIFY(waitUntil([&] { return !start->isEnabled(); }, 5000));
+    QVERIFY(waitUntil([&] { return start->isEnabled() && !results->points().empty(); }, 60000));
+
+    // Every peak twice, each reading judged against its own detector's limit.
+    int quasiPeak = 0;
+    int average = 0;
+    for (const auto& point : results->points()) {
+        if (point.detector == Detector::QuasiPeak) {
+            ++quasiPeak;
+            QCOMPARE(point.limitName, std::string{"CISPR 32 Class B conducted (QP)"});
+        } else if (point.detector == Detector::Average) {
+            ++average;
+            QCOMPARE(point.limitName, std::string{"CISPR 32 Class B conducted (AV)"});
+        }
+    }
+    QVERIFY(quasiPeak > 0);
+    QCOMPARE(average, quasiPeak);
+}
+
+void WorkflowTest::sweepSegmentsAreEditedInTheRunSettings()
+{
+    ui::RunConfigDock dock;
+    auto* table = dock.findChild<QTableWidget*>(QStringLiteral("sweepSegments"));
+    QVERIFY(table != nullptr);
+
+    RunConfiguration config;
+    config.span = FrequencyRange{kilohertz(150), megahertz(30)};
+    config.sweepSegments = {
+        SweepSegment{.range = FrequencyRange{kilohertz(150), megahertz(5)},
+                     .rbw = kilohertz(9),
+                     .attenuationDb = 10.0,
+                     .detector = Detector::Average},
+        SweepSegment{.range = FrequencyRange{megahertz(5), megahertz(30)}, .preamp = true}};
+    dock.setConfiguration(config);
+    QCOMPARE(table->rowCount(), 2);
+    QCOMPARE(dock.configuration().sweepSegments, config.sweepSegments);
+
+    // A bandwidth typed into the second band, the attenuation of the first
+    // cleared back to the run's own.
+    table->item(1, 2)->setText(QStringLiteral("120"));
+    table->item(0, 4)->setText(QString{});
+    const auto edited = dock.configuration().sweepSegments;
+    QCOMPARE(edited.at(1).rbw, kilohertz(120));
+    QVERIFY(!edited.at(0).attenuationDb.has_value());
+    QCOMPARE(edited.at(0).detector, Detector::Average);
+    QVERIFY(edited.at(1).preamp);
+}
+
+void WorkflowTest::harmonicsAreDrawnAndTheCalculatorOpens()
+{
+    ui::PainterPlotBackend plot;
+    plot.resize(800, 500);
+    ui::PlotSeries trace;
+    trace.id = QStringLiteral("trace:live");
+    trace.role = ui::PlotRole::Trace;
+    for (int i = 0; i <= 1000; ++i) {
+        trace.points.append(QPointF{30e6 + i * 0.97e6, 20.0});
+    }
+    plot.setSeries(trace);
+    plot.setFrequencyRange(FrequencyRange{megahertz(30), gigahertz(1.0)});
+
+    // 2f to 10f of 100 MHz fall in the span, each read off the trace.
+    plot.setHarmonics(100e6);
+    const auto harmonics = plot.harmonics();
+    QCOMPARE(harmonics.size(), 9);
+    QCOMPARE(harmonics.front().number, 2);
+    QCOMPARE(harmonics.back().frequency, 1000e6);
+    QVERIFY(std::isfinite(harmonics.front().level));
+    QVERIFY(!plot.renderToImage(QSize{800, 500}).isNull());
+    plot.setHarmonics(std::nullopt);
+    QVERIFY(plot.harmonics().isEmpty());
+
+    ui::MainWindow window;
+    auto* calculator = window.findChild<QAction*>(QStringLiteral("actionCalculator"));
+    QVERIFY(calculator != nullptr);
+    calculator->trigger();
+    auto* dialog = window.findChild<ui::CalculatorDialog*>();
+    QVERIFY(dialog != nullptr && dialog->isVisible());
+    auto* levels = dialog->findChild<QTableWidget*>(QStringLiteral("calculatorLevels"));
+    QVERIFY(levels != nullptr);
+    // 0 dBµV is 1 µV: the last row.
+    QVERIFY(levels->item(levels->rowCount() - 1, 0)->text().startsWith(QStringLiteral("1 ")));
+    calculator->trigger();
+    QCOMPARE(window.findChildren<ui::CalculatorDialog*>().size(), 1);
 }
 
 QTEST_MAIN(WorkflowTest)

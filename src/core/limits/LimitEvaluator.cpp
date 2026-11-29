@@ -1,5 +1,6 @@
 #include <peakemi/core/LimitEvaluator.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
@@ -35,6 +36,24 @@ Verdict LimitEvaluator::classify(double marginDb, bool hasLimit) const
 
 MarginResult LimitEvaluator::evaluate(Hertz frequency, double amplitude) const
 {
+    return evaluateWith(frequency, amplitude, [](const LimitLine&) { return true; });
+}
+
+MarginResult LimitEvaluator::evaluate(Hertz frequency, double amplitude, Detector detector) const
+{
+    const bool forDetector = std::ranges::any_of(
+        m_lines, [detector](const LimitLine& line) { return line.detector == detector; });
+    if (!forDetector) {
+        return evaluate(frequency, amplitude);
+    }
+    return evaluateWith(frequency, amplitude, [detector](const LimitLine& line) {
+        return line.detector == detector;
+    });
+}
+
+MarginResult LimitEvaluator::evaluateWith(
+    Hertz frequency, double amplitude, const std::function<bool(const LimitLine&)>& applies) const
+{
     MarginResult worst{.frequency = frequency,
                        .amplitude = amplitude,
                        .limit = std::numeric_limits<double>::quiet_NaN(),
@@ -43,6 +62,9 @@ MarginResult LimitEvaluator::evaluate(Hertz frequency, double amplitude) const
                        .limitIndex = -1};
 
     for (std::size_t i = 0; i < m_lines.size(); ++i) {
+        if (!applies(m_lines[i])) {
+            continue;
+        }
         const double limit = m_lines[i].evaluateAt(frequency);
         if (!std::isfinite(limit)) {
             continue;

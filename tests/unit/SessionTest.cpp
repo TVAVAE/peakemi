@@ -29,6 +29,15 @@ namespace {
     session.config.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
     session.config.startCommands = {":LISN:LINE L1", ":LISN:CLAMP ON"};
     session.config.stopCommands = {":LISN:LINE OFF"};
+    session.config.sweepSegments = {
+        SweepSegment{.range = FrequencyRange{megahertz(30), megahertz(300)},
+                     .rbw = kilohertz(120),
+                     .sweepTime = std::chrono::milliseconds{50},
+                     .attenuationDb = 10.0,
+                     .preamp = true,
+                     .detector = Detector::Peak},
+        SweepSegment{.range = FrequencyRange{megahertz(300), gigahertz(1.0)},
+                     .detector = Detector::QuasiPeak}};
 
     CorrectionTable antenna;
     antenna.name = "biconilog";
@@ -84,6 +93,7 @@ private slots:
     void savesAtomicallyAndReloads();
     void overallVerdictIsTheWorstOne();
     void segmentPlanningSplitsWideSpans();
+    void sweepSegmentsSetEachBandsSettings();
     void phase2UsesTheMandatedBandwidth();
     void configurationValidationCatchesMistakes();
     void capabilityValidationIsActionable();
@@ -106,6 +116,7 @@ void SessionTest::jsonRoundTripPreservesEverything()
     QCOMPARE(restored->config.startCommands, original.config.startCommands);
     QCOMPARE(restored->config.stopCommands, original.config.stopCommands);
     QCOMPARE(restored->config.commandTimeout, original.config.commandTimeout);
+    QCOMPARE(restored->config.sweepSegments, original.config.sweepSegments);
     QCOMPARE(restored->config.limits.size(), 1U);
     QCOMPARE(restored->config.limits.front().name, original.config.limits.front().name);
     QCOMPARE(restored->config.corrections.front().points,
@@ -227,6 +238,62 @@ void SessionTest::segmentPlanningSplitsWideSpans()
 
     config.span = FrequencyRange{megahertz(60), megahertz(30)};
     QVERIFY(config.planSegments().empty());
+}
+
+void SessionTest::sweepSegmentsSetEachBandsSettings()
+{
+    RunConfiguration config;
+    config.span = FrequencyRange{kilohertz(150), megahertz(30)};
+    config.phase1Points = 1001;
+    config.automaticAttenuation = true;
+    // 150 kHz - 1 MHz at 9 kHz with 10 dB, 1 - 10 MHz with the preamp, and
+    // 10 - 30 MHz left to the run's own settings.
+    config.sweepSegments = {
+        SweepSegment{.range = FrequencyRange{megahertz(1), megahertz(10)},
+                     .rbw = kilohertz(9),
+                     .preamp = true,
+                     .detector = Detector::Peak},
+        SweepSegment{.range = FrequencyRange{kilohertz(150), megahertz(1)},
+                     .rbw = kilohertz(9),
+                     .sweepTime = std::chrono::milliseconds{100},
+                     .attenuationDb = 10.0,
+                     .detector = Detector::Average},
+    };
+    const auto plan = config.phase1Plan();
+    QVERIFY(plan.size() >= 3);
+    // In order, back to back, over the whole span.
+    QCOMPARE(plan.front().span.start, config.span.start);
+    QCOMPARE(plan.back().span.stop, config.span.stop);
+    for (std::size_t i = 1; i < plan.size(); ++i) {
+        QCOMPARE(plan[i].span.start, plan[i - 1].span.stop);
+    }
+    const auto& first = plan.front();
+    QCOMPARE(first.rbw, kilohertz(9));
+    QCOMPARE(first.detector, Detector::Average);
+    QCOMPARE(first.sweepTime, std::chrono::milliseconds{100});
+    QVERIFY(!first.automaticAttenuation);
+    QCOMPARE(first.attenuation.value(), 10.0);
+    // 9 MHz at 9 kHz is just what 1000 bins resolve: one sweep for that band.
+    const auto preamped =
+        std::ranges::count_if(plan, [](const SweepParams& params) { return params.preamp; });
+    QCOMPARE(preamped, 1);
+    QVERIFY(plan.back().automaticAttenuation);
+    QVERIFY(!plan.back().preamp);
+    QCOMPARE(plan.back().detector, config.phase1Detector);
+
+    // A peak is verified with its band's settings.
+    const auto verify = config.phase2SweepParams(megahertz(5), Detector::QuasiPeak);
+    QVERIFY(verify.preamp);
+    QCOMPARE(verify.rbw, kilohertz(9));
+    QCOMPARE(verify.detector, Detector::QuasiPeak);
+    QVERIFY(!config.phase2SweepParams(megahertz(20), Detector::QuasiPeak).preamp);
+
+    // Without segments the plan is the plain one.
+    config.sweepSegments.clear();
+    QCOMPARE(config.phase1Plan().size(), config.planSegments().size());
+
+    config.sweepSegments = {SweepSegment{.range = FrequencyRange{megahertz(2), megahertz(1)}}};
+    QVERIFY(!config.validate().has_value());
 }
 
 void SessionTest::phase2UsesTheMandatedBandwidth()

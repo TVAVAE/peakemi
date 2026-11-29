@@ -6,10 +6,26 @@
 #include <peakemi/core/SweepParams.h>
 
 #include <chrono>
+#include <optional>
 #include <string>
 #include <vector>
 
 namespace peakemi {
+
+/// One band of a scan with its own receiver settings.
+struct SweepSegment
+{
+    FrequencyRange range;
+    Hertz rbw{0};                           ///< 0: the bandwidth CISPR 16 sets for the band
+    std::chrono::milliseconds sweepTime{0}; ///< 0: the instrument chooses
+    std::optional<double> attenuationDb;    ///< none: the run's attenuation
+    bool preamp{false};
+    Detector detector{Detector::Peak}; ///< for the scan over this band
+
+    [[nodiscard]] Status validate() const;
+
+    friend bool operator==(const SweepSegment&, const SweepSegment&) = default;
+};
 
 /// Everything needed to reproduce a run (FR-RUN-6). Stored inside the session,
 /// so re-running a saved configuration needs no manual reconfiguration.
@@ -28,6 +44,12 @@ struct RunConfiguration
     /// Maximum points the instrument delivers per sweep; wider spans are split
     /// into that many segments and stitched (architecture.md 5.2).
     int maximumPointsPerSweep{1001};
+
+    /// Bands of the scan with settings of their own, as a receiver is set up
+    /// for a standard: 9 kHz bandwidth from 150 kHz to 30 MHz, 120 kHz above.
+    /// The scan steps through them in order; any part of the span they leave
+    /// out is scanned with the settings above. Empty: one set of settings.
+    std::vector<SweepSegment> sweepSegments;
 
     // --- Peak selection -----------------------------------------------------
     PeakDetectionSettings peaks{};
@@ -76,10 +98,25 @@ struct RunConfiguration
     /// Sweep parameters for the dwell on @p frequency, with the CISPR band's
     /// mandated RBW unless `verificationRbw` overrides it.
     [[nodiscard]] SweepParams phase2SweepParams(Hertz frequency) const;
+    /// The same, measured with @p detector.
+    [[nodiscard]] SweepParams phase2SweepParams(Hertz frequency, Detector detector) const;
+
+    /// The detectors each peak is verified with: `verificationDetector`, and
+    /// every other one a limit line asks for -- quasi-peak and average for a
+    /// CISPR pair of limits, both measured in the one run.
+    [[nodiscard]] std::vector<Detector> verificationDetectors() const;
 
     /// Split `span` into segments no wider than the instrument's point budget
     /// can resolve at the required RBW.
     [[nodiscard]] std::vector<FrequencyRange> planSegments() const;
+
+    /// Every sweep of the Phase 1 scan, in order, with its settings: the span
+    /// band by band as `sweepSegments` set it out, each split to what the
+    /// instrument's point budget resolves at that band's bandwidth.
+    [[nodiscard]] std::vector<SweepParams> phase1Plan() const;
+
+    /// The sweep segment that covers @p frequency, or none.
+    [[nodiscard]] const SweepSegment* segmentAt(Hertz frequency) const;
 
     [[nodiscard]] Status validate() const;
 

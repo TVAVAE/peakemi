@@ -15,6 +15,7 @@
 #include <peakemi/reporting/PdfReportRenderer.h>
 #include <peakemi/reporting/ReportTemplateIo.h>
 #include <peakemi/ui/AboutDialog.h>
+#include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/CampaignPlot.h>
 #include <peakemi/ui/InstrumentDock.h>
@@ -60,10 +61,25 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstring>
 #include <utility>
 
 namespace peakemi::ui {
 namespace {
+
+/// The item data of a quasi-peak and average pair, before the QP name.
+constexpr const char* PairChoice = "pair:";
+
+/// "CISPR 32 Class B conducted (AV)" for "... (QP)"; empty for any other.
+[[nodiscard]] QString averageCounterpart(const QString& quasiPeak)
+{
+    if (!quasiPeak.endsWith(QLatin1String("(QP)"))) {
+        return {};
+    }
+    QString average = quasiPeak;
+    average.chop(4);
+    return average + QStringLiteral("(AV)");
+}
 
 [[nodiscard]] QString qs(std::string_view text)
 {
@@ -341,6 +357,22 @@ void MainWindow::createMenus()
     viewMenu->addAction(m_autoScaleAction);
     viewMenu->addSeparator();
 
+    auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));
+    auto* calculator = toolsMenu->addAction(tr("EMC &calculator…"));
+    calculator->setObjectName(QStringLiteral("actionCalculator"));
+    calculator->setStatusTip(tr("Levels in every unit, another measurement distance, a reading "
+                                "through an antenna or a current probe"));
+    connect(calculator, &QAction::triggered, this, [this] {
+        // One, kept open beside the plot while measuring.
+        auto* dialog = findChild<CalculatorDialog*>();
+        if (dialog == nullptr) {
+            dialog = new CalculatorDialog{this};
+        }
+        dialog->show();
+        dialog->raise();
+        dialog->activateWindow();
+    });
+
     auto* helpMenu = menuBar()->addMenu(tr("&Help"));
     helpMenu->addAction(m_aboutAction);
     helpMenu->addAction(m_aboutQtAction);
@@ -385,40 +417,19 @@ void MainWindow::createToolBar()
     toolBar->addWidget(m_benchLimit);
     connect(m_benchLimit, &QComboBox::activated, this, [this](int index) {
         const auto name = m_benchLimit->itemData(index).toString();
-        const auto limit = builtInLimitLine(name.toStdString());
-        if (!limit) {
+        if (name.startsWith(QLatin1String(PairChoice))) {
+            // The quasi-peak and the average limit together, both judged.
+            const auto quasiPeak = name.mid(static_cast<qsizetype>(std::strlen(PairChoice)));
+            const auto average = builtInLimitLine(averageCounterpart(quasiPeak).toStdString());
+            const auto first = builtInLimitLine(quasiPeak.toStdString());
+            if (first && average) {
+                chooseLimits({*first, *average});
+            }
             return;
         }
-        auto config = m_configDock->configuration();
-        config.limits = {*limit};
-        // A limit is drawn, and judges, only over its own band: a conducted
-        // limit with a radiated span would show nothing and flag nothing. A
-        // span outside the limit's band moves to it; one inside it is kept.
-        // An average limit is judged on average readings, a quasi-peak one on
-        // quasi-peak readings: Phase 2 measures with the limit's detector.
-        if (limit->detector == Detector::QuasiPeak || limit->detector == Detector::Average) {
-            config.verificationDetector = limit->detector;
+        if (const auto limit = builtInLimitLine(name.toStdString())) {
+            chooseLimits({*limit});
         }
-        const auto band = limit->coverage();
-        const bool spanChanged = config.span.start < band.start || config.span.stop > band.stop;
-        if (spanChanged) {
-            config.span = band;
-            log(tr("Span set to %1 – %2 MHz, the band of %3.")
-                    .arg(toMegahertz(band.start), 0, 'g', 6)
-                    .arg(toMegahertz(band.stop), 0, 'g', 6)
-                    .arg(QString::fromStdString(limit->name)));
-        }
-        m_configDock->setConfiguration(config);
-        m_session.config = m_configDock->configuration();
-        m_controller->setConfiguration(m_session.config);
-        showLimitOverlays();
-        updatePlotSettings();
-        rejudgeMeasurement();
-        // Every time, not only when the band changes: a limit of another
-        // level in the same band would otherwise be drawn off the display.
-        fitView();
-        m_dirty = true;
-        updateWindowTitle();
     });
 
     auto* spacer = new QWidget{toolBar};
@@ -932,6 +943,50 @@ void MainWindow::fitView()
     m_plot->setFrequencyRange(m_session.config.span);
 }
 
+void MainWindow::chooseLimits(std::vector<LimitLine> limits)
+{
+    auto config = m_configDock->configuration();
+    // A limit is drawn, and judges, only over its own band: a conducted
+    // limit with a radiated span would show nothing and flag nothing. A
+    // span outside the limits' band moves to it; one inside it is kept.
+    // An average limit is judged on average readings, a quasi-peak one on
+    // quasi-peak readings: Phase 2 measures with the limit's detector, and
+    // with quasi-peak when one of several limits asks for it.
+    const bool quasiPeak = std::ranges::any_of(
+        limits, [](const LimitLine& limit) { return limit.detector == Detector::QuasiPeak; });
+    if (quasiPeak) {
+        config.verificationDetector = Detector::QuasiPeak;
+    } else if (limits.front().detector == Detector::Average) {
+        config.verificationDetector = Detector::Average;
+    }
+    auto band = limits.front().coverage();
+    for (const auto& limit : limits) {
+        band.start = std::min(band.start, limit.coverage().start);
+        band.stop = std::max(band.stop, limit.coverage().stop);
+    }
+    const bool spanChanged = config.span.start < band.start || config.span.stop > band.stop;
+    if (spanChanged) {
+        config.span = band;
+        log(tr("Span set to %1 – %2 MHz, the band of %3.")
+                .arg(toMegahertz(band.start), 0, 'g', 6)
+                .arg(toMegahertz(band.stop), 0, 'g', 6)
+                .arg(limits.size() == 1 ? QString::fromStdString(limits.front().name)
+                                        : tr("the limit lines")));
+    }
+    config.limits = std::move(limits);
+    m_configDock->setConfiguration(config);
+    m_session.config = m_configDock->configuration();
+    m_controller->setConfiguration(m_session.config);
+    showLimitOverlays();
+    updatePlotSettings();
+    rejudgeMeasurement();
+    // Every time, not only when the band changes: a limit of another
+    // level in the same band would otherwise be drawn off the display.
+    fitView();
+    m_dirty = true;
+    updateWindowTitle();
+}
+
 bool MainWindow::rejudgeMeasurement()
 {
     std::vector<std::string> names;
@@ -949,7 +1004,8 @@ bool MainWindow::rejudgeMeasurement()
     }
     const LimitEvaluator evaluator{m_session.config.limits, m_session.config.marginalThresholdDb};
     for (auto& point : m_session.results) {
-        const auto judged = evaluator.evaluate(point.frequency, point.correctedAmplitude);
+        const auto judged =
+            evaluator.evaluate(point.frequency, point.correctedAmplitude, point.detector);
         point.limitValue = judged.limit;
         point.marginDb = judged.marginDb;
         point.verdict = judged.verdict;
@@ -1363,11 +1419,35 @@ void MainWindow::refreshLimitChoice()
     // From the settings themselves: they are what the next run uses.
     const auto limits = m_configDock->configuration().limits;
     int select = -1;
-    for (const auto& name : builtInLimitLineNames()) {
+    const auto names = builtInLimitLineNames();
+    const auto inCatalogue = [&names](const QString& name) {
+        return std::ranges::find(names, name.toStdString()) != names.end();
+    };
+    const auto chosen = [&limits](const QString& name) {
+        return std::ranges::any_of(
+            limits, [&name](const LimitLine& limit) { return limit.name == name.toStdString(); });
+    };
+    for (const auto& name : names) {
         const QString text = QString::fromStdString(name);
         m_benchLimit->addItem(text, text);
         if (limits.size() == 1 && limits.front().name == name) {
             select = m_benchLimit->count() - 1;
+        }
+        // After a quasi-peak limit with an average one, the two of them at once.
+        const auto average = averageCounterpart(text);
+        if (!average.isEmpty() && inCatalogue(average)) {
+            QString both = text;
+            both.chop(4);
+            both += QStringLiteral("(QP + AV)");
+            const QString pair = QLatin1String(PairChoice) + text;
+            m_benchLimit->addItem(both, pair);
+            m_benchLimit->setItemData(
+                m_benchLimit->count() - 1,
+                tr("Each peak is measured with both detectors and judged against both limits"),
+                Qt::ToolTipRole);
+            if (limits.size() == 2 && chosen(text) && chosen(average)) {
+                select = m_benchLimit->count() - 1;
+            }
         }
     }
     if (select < 0) {

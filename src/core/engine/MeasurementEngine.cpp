@@ -245,7 +245,7 @@ Result<Trace> MeasurementEngine::runPhase1()
 {
     setPhase(Phase::Phase1Sweep);
 
-    const auto segments = m_config.planSegments();
+    const auto segments = m_config.phase1Plan();
     emitLog(tr("Phase 1: scanning %1 MHz to %2 MHz in %3 segment(s).")
                 .arg(toMegahertz(m_config.span.start), 0, 'f', 3)
                 .arg(toMegahertz(m_config.span.stop), 0, 'f', 3)
@@ -257,7 +257,7 @@ Result<Trace> MeasurementEngine::runPhase1()
         if (!waitWhilePaused()) {
             return fail(ErrorCode::Cancelled, "run aborted");
         }
-        auto trace = acquireSegment(m_config.phase1SweepParams(segments[i]));
+        auto trace = acquireSegment(segments[i]);
         if (!trace) {
             return trace;
         }
@@ -270,9 +270,10 @@ Result<Trace> MeasurementEngine::runPhase1()
     return stitched;
 }
 
-Result<MeasurementPoint> MeasurementEngine::verifyPeak(const PeakCandidate& candidate, int pass)
+Result<MeasurementPoint>
+MeasurementEngine::verifyPeak(const PeakCandidate& candidate, int pass, Detector detector)
 {
-    const SweepParams params = m_config.phase2SweepParams(candidate.frequency);
+    const SweepParams params = m_config.phase2SweepParams(candidate.frequency, detector);
     auto trace = acquireSegment(params);
     if (!trace) {
         return std::unexpected(trace.error());
@@ -282,7 +283,9 @@ Result<MeasurementPoint> MeasurementEngine::verifyPeak(const PeakCandidate& cand
     const auto applied = correctionsAt(candidate.frequency, m_config.corrections);
     const double correction = totalCorrectionAt(candidate.frequency, m_config.corrections);
     const double corrected = rawAmplitude + correction;
-    const auto margin = m_evaluator.evaluate(candidate.frequency, corrected);
+    // Judged against the limits for the detector it was measured with.
+    const SweepParams measured = m_capabilities.coerce(params);
+    const auto margin = m_evaluator.evaluate(candidate.frequency, corrected, measured.detector);
 
     MeasurementPoint point;
     point.frequency = candidate.frequency;
@@ -298,7 +301,6 @@ Result<MeasurementPoint> MeasurementEngine::verifyPeak(const PeakCandidate& cand
     // point labelled with a detector the instrument never used would be wrong
     // about the one thing the report exists to record. The bandwidth was already
     // taken from here; the detector and video bandwidth were not.
-    const SweepParams measured = m_capabilities.coerce(params);
     point.detector = measured.detector;
     point.rbw = measured.rbw;
     point.vbw = measured.vbw;
@@ -439,7 +441,20 @@ void MeasurementEngine::start()
         }
 
         setPhase(Phase::Phase2Dwell);
-        const int total = static_cast<int>(candidates.size());
+        // Every peak with every detector the limits ask for: quasi-peak and
+        // average for a CISPR pair, in one run.
+        const auto detectors = m_config.verificationDetectors();
+        if (detectors.size() > 1 && pass == 1) {
+            QStringList names;
+            for (const auto detector : detectors) {
+                names << QString::fromUtf8(detectorKey(detector).data(),
+                                           static_cast<qsizetype>(detectorKey(detector).size()));
+            }
+            const auto last = names.takeLast();
+            emitLog(tr("Each peak is verified with the %1 and %2 detectors.")
+                        .arg(names.join(u", "), last));
+        }
+        const int total = static_cast<int>(candidates.size() * detectors.size());
         for (int i = 0; i < total; ++i) {
             if (!waitWhilePaused()) {
                 autosave(session);
@@ -448,8 +463,9 @@ void MeasurementEngine::start()
                 finish(Phase::Aborted);
                 return;
             }
-            const auto& candidate = candidates[static_cast<std::size_t>(i)];
-            auto point = verifyPeak(candidate, pass);
+            const auto step = static_cast<std::size_t>(i);
+            const auto& candidate = candidates[step / detectors.size()];
+            auto point = verifyPeak(candidate, pass, detectors[step % detectors.size()]);
             if (!point) {
                 const Error& error = point.error();
                 autosave(session);
@@ -465,11 +481,12 @@ void MeasurementEngine::start()
                 return;
             }
 
-            // Multi-pass keeps the worst case per frequency (FR-RUN-8).
+            // Multi-pass keeps the worst case per frequency and detector (FR-RUN-8).
             const auto existing = std::find_if(session.results.begin(),
                                                session.results.end(),
                                                [&](const MeasurementPoint& stored) {
-                                                   return stored.frequency == point->frequency;
+                                                   return stored.frequency == point->frequency &&
+                                                          stored.detector == point->detector;
                                                });
             if (existing != session.results.end()) {
                 if (point->correctedAmplitude > existing->correctedAmplitude) {
@@ -480,12 +497,15 @@ void MeasurementEngine::start()
             }
 
             emit pointMeasured(*point);
-            emitLog(tr("%1 MHz: %2 dB margin (%3)")
+            const auto detectorText = detectorKey(point->detector);
+            emitLog(tr("%1 MHz, %4: %2 dB margin (%3)")
                         .arg(toMegahertz(point->frequency), 0, 'f', 4)
                         .arg(point->marginDb, 0, 'f', 1)
                         .arg(QString::fromUtf8(
-                            verdictKey(point->verdict).data(),
-                            static_cast<qsizetype>(verdictKey(point->verdict).size()))));
+                                 verdictKey(point->verdict).data(),
+                                 static_cast<qsizetype>(verdictKey(point->verdict).size())),
+                             QString::fromUtf8(detectorText.data(),
+                                               static_cast<qsizetype>(detectorText.size()))));
 
             const qint64 elapsed = timer.elapsed();
             const qint64 remaining = i + 1 > 0 ? (elapsed / (i + 1)) * (total - i - 1) : -1;

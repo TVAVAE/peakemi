@@ -105,7 +105,8 @@ private:
 
     [[nodiscard]] Result<Trace> acquireSegment(const SweepParams& params);
     [[nodiscard]] Result<Trace> runPhase1();
-    [[nodiscard]] Result<MeasurementPoint> verifyPeak(const PeakCandidate& candidate, int pass);
+    [[nodiscard]] Result<MeasurementPoint>
+    verifyPeak(const PeakCandidate& candidate, int pass, Detector detector);
     void autosave(const Session& session);
 
     DriverPtr m_driver;

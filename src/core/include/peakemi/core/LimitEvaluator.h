@@ -3,6 +3,7 @@
 #include <peakemi/core/LimitLine.h>
 #include <peakemi/core/Trace.h>
 
+#include <functional>
 #include <span>
 #include <vector>
 
@@ -48,6 +49,13 @@ public:
     /// Worst-case margin of one measured point across all active limits.
     [[nodiscard]] MarginResult evaluate(Hertz frequency, double amplitude) const;
 
+    /// Worst-case margin of a reading taken with @p detector, against the
+    /// limits for that detector only: an average reading against the average
+    /// limit, a quasi-peak one against the quasi-peak limit. When no limit is
+    /// for that detector, every limit judges it -- a peak reading, say, which
+    /// is never below the quasi-peak or average value it stands in for.
+    [[nodiscard]] MarginResult evaluate(Hertz frequency, double amplitude, Detector detector) const;
+
     /// Per-point margins for a whole trace; the trace must already be corrected.
     [[nodiscard]] std::vector<MarginResult> evaluateTrace(const Trace& trace) const;
 
@@ -55,6 +63,11 @@ public:
     [[nodiscard]] Verdict classify(double marginDb, bool hasLimit) const;
 
 private:
+    [[nodiscard]] MarginResult
+    evaluateWith(Hertz frequency,
+                 double amplitude,
+                 const std::function<bool(const LimitLine&)>& applies) const;
+
     std::vector<LimitLine> m_lines;
     double m_marginalThresholdDb{6.0};
 };

@@ -4,6 +4,7 @@
 #include <peakemi/core/LimitEvaluator.h>
 #include <peakemi/core/LimitLine.h>
 #include <peakemi/core/LimitLineIo.h>
+#include <peakemi/core/RunConfiguration.h>
 
 #include <QTest>
 
@@ -42,6 +43,8 @@ private slots:
     void catalogueIsSelfConsistent();
     void evaluatorPicksTheWorstLimit();
     void evaluatorClassifiesVerdicts();
+    void eachDetectorIsJudgedAgainstItsOwnLimit();
+    void bothDetectorsAreVerifiedForAPairOfLimits();
     void worstCasePerBand();
     void csvRoundTrip();
     void jsonRoundTrip();
@@ -166,6 +169,52 @@ void LimitsTest::evaluatorClassifiesVerdicts()
     QCOMPARE(evaluator.evaluate(megahertz(100), 36.0).verdict, Verdict::Marginal);
     QCOMPARE(evaluator.evaluate(megahertz(100), 41.0).verdict, Verdict::Fail);
     QCOMPARE(evaluator.evaluate(megahertz(10), 41.0).verdict, Verdict::Unknown);
+}
+
+void LimitsTest::eachDetectorIsJudgedAgainstItsOwnLimit()
+{
+    LimitLine quasiPeak;
+    quasiPeak.name = "QP";
+    quasiPeak.detector = Detector::QuasiPeak;
+    quasiPeak.points = {LimitPoint{kilohertz(150), 66.0, Interpolation::Step},
+                        LimitPoint{megahertz(30), 66.0}};
+    LimitLine average = quasiPeak;
+    average.name = "AV";
+    average.detector = Detector::Average;
+    average.points = {LimitPoint{kilohertz(150), 56.0, Interpolation::Step},
+                      LimitPoint{megahertz(30), 56.0}};
+    const LimitEvaluator evaluator{{quasiPeak, average}, 6.0};
+
+    // A quasi-peak reading of 60 dB passes its 66 dB limit, though it is
+    // above the average one; an average reading of 58 dB fails 56 dB.
+    const auto qp = evaluator.evaluate(megahertz(1), 60.0, Detector::QuasiPeak);
+    QCOMPARE(qp.limitIndex, 0);
+    QCOMPARE(qp.marginDb, 6.0);
+    QCOMPARE(qp.verdict, Verdict::Pass);
+    const auto av = evaluator.evaluate(megahertz(1), 58.0, Detector::Average);
+    QCOMPARE(av.limitIndex, 1);
+    QCOMPARE(av.verdict, Verdict::Fail);
+
+    // A peak reading has no limit of its own: the strictest one judges it.
+    const auto peak = evaluator.evaluate(megahertz(1), 60.0, Detector::Peak);
+    QCOMPARE(peak.limitIndex, 1);
+    QCOMPARE(peak.verdict, Verdict::Fail);
+}
+
+void LimitsTest::bothDetectorsAreVerifiedForAPairOfLimits()
+{
+    RunConfiguration config;
+    config.verificationDetector = Detector::QuasiPeak;
+    QCOMPARE(config.verificationDetectors(), std::vector<Detector>{Detector::QuasiPeak});
+
+    LimitLine average;
+    average.detector = Detector::Average;
+    LimitLine peak;
+    peak.detector = Detector::Peak;
+    config.limits = {peak, average};
+    QCOMPARE(config.verificationDetectors(),
+             (std::vector<Detector>{Detector::QuasiPeak, Detector::Average}));
+    QCOMPARE(config.phase2SweepParams(megahertz(1), Detector::Average).detector, Detector::Average);
 }
 
 void LimitsTest::worstCasePerBand()

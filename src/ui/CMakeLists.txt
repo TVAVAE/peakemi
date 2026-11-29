@@ -7,6 +7,7 @@ peakemi_add_module(ui
         dialogs/CurveEditorDialog.cpp
         dialogs/PluginManagerDialog.cpp
         dialogs/ReportTemplateDialog.cpp
+        dialogs/CalculatorDialog.cpp
         dialogs/SessionSetupDialog.cpp
         dialogs/SetupLibraryDialog.cpp
         docks/CampaignDock.cpp
@@ -40,6 +41,7 @@ peakemi_add_module(ui
         include/peakemi/ui/RunConfigDock.h
         include/peakemi/ui/RunController.h
         include/peakemi/ui/SessionPlot.h
+        include/peakemi/ui/CalculatorDialog.h
         include/peakemi/ui/SessionSetupDialog.h
         include/peakemi/ui/SetupDiagramView.h
         include/peakemi/ui/SetupLibraryDialog.h
