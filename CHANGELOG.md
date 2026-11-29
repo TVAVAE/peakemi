@@ -32,6 +32,11 @@ around each band.
 - **Commands around each band**: a sweep segment can carry a command for before its band and
   one for after, to switch a relay to the band's antenna or attenuator. They are sent around the
   scan of the band and around a Phase 2 dwell on a peak in it, never two bands at once.
+- **Cable current to field strength**: the field a cable's common-mode current may radiate,
+  taken as a short dipole seen broadside (E = 1.257e-6 x f x I x L / d, a cable longer than half
+  a wavelength counted as half a wavelength, +6 dB over a ground plane). In the EMC calculator,
+  and in the traces panel as *Current → field…*, which turns a current-probe trace in dBµA into
+  a reference trace in dBµV/m to lay against a radiated limit. An estimate, not a measurement.
 - **A command device of its own**: the run's commands -- start, end and per band -- can go to a
   serial port or a TCP socket, with its baud rate or port and line ending, instead of over the
   instrument's connection. In the app and the command-line runner.

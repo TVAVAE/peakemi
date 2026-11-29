@@ -1,13 +1,16 @@
+#include <peakemi/core/EmcCalculator.h>
 #include <peakemi/core/Session.h>
 #include <peakemi/core/TraceMath.h>
 #include <peakemi/reporting/CsvExporter.h>
 #include <peakemi/ui/SessionPlot.h>
 #include <peakemi/ui/TracesDock.h>
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -108,11 +111,16 @@ TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
     m_keep->setToolTip(tr("Keep the measurement on screen as a reference, e.g. before a fix"));
     m_math = new QPushButton{tr("Math…"), content};
     m_math->setToolTip(tr("Combine two traces: worst case, minimum, average or difference"));
+    m_field = new QPushButton{tr("Current → field…"), content};
+    m_field->setObjectName(QStringLiteral("currentToField"));
+    m_field->setToolTip(tr("A current-probe measurement in dBµA as the field strength the cable "
+                           "would radiate, to lay against a radiated limit"));
     m_export = new QPushButton{tr("Export CSV…"), content};
     m_remove = new QPushButton{tr("Remove"), content};
     buttons->addWidget(load);
     buttons->addWidget(m_keep);
     buttons->addWidget(m_math);
+    buttons->addWidget(m_field);
     buttons->addStretch(1);
     buttons->addWidget(m_export);
     buttons->addWidget(m_remove);
@@ -120,6 +128,7 @@ TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
     connect(load, &QPushButton::clicked, this, &TracesDock::loadReferences);
     connect(m_keep, &QPushButton::clicked, this, &TracesDock::keepCurrent);
     connect(m_math, &QPushButton::clicked, this, &TracesDock::combine);
+    connect(m_field, &QPushButton::clicked, this, &TracesDock::currentToField);
     connect(m_export, &QPushButton::clicked, this, &TracesDock::exportSelected);
     connect(m_remove, &QPushButton::clicked, this, &TracesDock::removeSelected);
 
@@ -182,6 +191,7 @@ void TracesDock::updateEnabledState()
 {
     const int selected = static_cast<int>(m_list->selectedItems().size());
     m_keep->setEnabled(m_current.has_value() && !m_current->isEmpty());
+    m_field->setEnabled(referenceCount() > 0 || (m_current && !m_current->isEmpty()));
     m_math->setEnabled(m_entries.size() + (m_current ? 1 : 0) >= 2);
     m_export->setEnabled(selected == 1);
     m_remove->setEnabled(selected > 0);
@@ -292,6 +302,70 @@ void TracesDock::combine()
     addReference(std::move(*result),
                  tr("%1 of '%2' and '%3'")
                      .arg(operation->currentText(), first->currentText(), second->currentText()));
+}
+
+void TracesDock::currentToField()
+{
+    std::vector<const Trace*> sources;
+    QStringList names;
+    if (m_current && !m_current->isEmpty()) {
+        sources.push_back(&*m_current);
+        names << tr("Measurement on screen");
+    }
+    for (const auto& entry : m_entries) {
+        sources.push_back(&entry.trace);
+        names << qs(entry.trace.label);
+    }
+    if (sources.empty()) {
+        return;
+    }
+
+    QDialog dialog{this};
+    dialog.setObjectName(QStringLiteral("currentToFieldDialog"));
+    dialog.setWindowTitle(tr("Cable current to field strength"));
+    auto* form = new QFormLayout{&dialog};
+    auto* source = new QComboBox{&dialog};
+    source->addItems(names);
+    const auto box =
+        [&dialog](double minimum, double maximum, double value, const QString& suffix) {
+            auto* spin = new QDoubleSpinBox{&dialog};
+            spin->setRange(minimum, maximum);
+            spin->setValue(value);
+            spin->setSuffix(suffix);
+            return spin;
+        };
+    auto* length = box(0.01, 100.0, 1.0, tr(" m"));
+    auto* distance = box(0.1, 100.0, 3.0, tr(" m"));
+    auto* ground = new QCheckBox{tr("Over a ground plane (+6 dB)"), &dialog};
+    form->addRow(tr("Current, in dBµA"), source);
+    form->addRow(tr("Cable length"), length);
+    form->addRow(tr("Distance"), distance);
+    form->addRow(QString{}, ground);
+    auto* hint = new QLabel{tr("The cable is taken as a short dipole seen broadside, E = 1.257e-6 "
+                               "x f x I x L / d, and as half a wavelength where it is longer. "
+                               "An estimate of what the current may radiate, not a radiated "
+                               "measurement."),
+                            &dialog};
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    auto* buttons = new QDialogButtonBox{QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog};
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    const auto& current = *sources[static_cast<std::size_t>(source->currentIndex())];
+    auto field = calc::commonModeFieldTrace(
+        current, length->value(), distance->value(), ground->isChecked());
+    field.label = tr("Field from '%1' at %2 m")
+                      .arg(source->currentText())
+                      .arg(distance->value())
+                      .toStdString();
+    addReference(
+        std::move(field),
+        tr("Estimated from '%1', %2 m of cable").arg(source->currentText()).arg(length->value()));
 }
 
 void TracesDock::exportSelected()

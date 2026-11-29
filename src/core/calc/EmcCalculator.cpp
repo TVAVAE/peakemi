@@ -1,5 +1,6 @@
 #include <peakemi/core/EmcCalculator.h>
 
+#include <algorithm>
 #include <cmath>
 #include <limits>
 
@@ -111,6 +112,42 @@ double fieldStrength(double readingDbuV, double antennaFactor, double cableLossD
 double probeCurrent(double readingDbuV, double transferImpedanceDbOhm, double cableLossDb)
 {
     return readingDbuV + cableLossDb - transferImpedanceDbOhm;
+}
+
+double commonModeField(double currentDbuA,
+                       double frequencyHz,
+                       double lengthMetres,
+                       double distanceMetres,
+                       bool groundPlane)
+{
+    if (frequencyHz <= 0.0 || lengthMetres <= 0.0 || distanceMetres <= 0.0) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    constexpr double SpeedOfLight = 299792458.0;
+    const double halfWavelength = SpeedOfLight / frequencyHz / 2.0;
+    const double length = std::min(lengthMetres, halfWavelength);
+    // dBuA in, dBuV/m out: the factor between them in dB.
+    const double factor = 1.257e-6 * frequencyHz * length / distanceMetres;
+    return currentDbuA + db20(factor) + (groundPlane ? 6.0 : 0.0);
+}
+
+Trace commonModeFieldTrace(const Trace& current,
+                           double lengthMetres,
+                           double distanceMetres,
+                           bool groundPlane)
+{
+    Trace field = current;
+    for (int i = 0; i < current.size(); ++i) {
+        const auto frequency = static_cast<double>(current.axis.frequencyAt(i).value());
+        field.amplitudes[static_cast<std::size_t>(i)] =
+            commonModeField(current.amplitudes[static_cast<std::size_t>(i)],
+                            frequency,
+                            lengthMetres,
+                            distanceMetres,
+                            groundPlane);
+    }
+    field.unit = AmplitudeUnit::dBuV_per_m;
+    return field;
 }
 
 } // namespace peakemi::calc

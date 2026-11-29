@@ -2,6 +2,7 @@
 
 #include <QDialog>
 
+class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
@@ -23,6 +24,7 @@ private:
     void updateLevels();
     void updateDistance();
     void updateTransducer();
+    void updateCableField();
 
     QDoubleSpinBox* m_level{nullptr};
     QComboBox* m_unit{nullptr};
@@ -39,6 +41,13 @@ private:
     QDoubleSpinBox* m_transferImpedance{nullptr};
     QDoubleSpinBox* m_cableLoss{nullptr};
     QLabel* m_transducerResult{nullptr};
+
+    QDoubleSpinBox* m_cableCurrent{nullptr};
+    QDoubleSpinBox* m_cableFrequency{nullptr};
+    QDoubleSpinBox* m_cableLength{nullptr};
+    QDoubleSpinBox* m_cableDistance{nullptr};
+    QCheckBox* m_cableGround{nullptr};
+    QLabel* m_cableResult{nullptr};
 };
 
 } // namespace peakemi::ui

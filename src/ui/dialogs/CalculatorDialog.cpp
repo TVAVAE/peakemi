@@ -1,6 +1,7 @@
 #include <peakemi/core/EmcCalculator.h>
 #include <peakemi/ui/CalculatorDialog.h>
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
@@ -130,6 +131,30 @@ CalculatorDialog::CalculatorDialog(QWidget* parent) : QDialog{parent}
     transducerForm->addRow(tr("Result"), m_transducerResult);
     layout->addWidget(transducerGroup);
 
+    // --- A cable's common-mode current as a field ------------------------------
+    auto* cableGroup = new QGroupBox{tr("Cable current to field strength"), this};
+    cableGroup->setToolTip(
+        tr("The field a cable radiates from its common-mode current, taken as a short dipole "
+           "seen broadside: E = 1.257e-6 x f x I x L / d. A cable longer than half a "
+           "wavelength counts as half a wavelength. An estimate, not a measurement."));
+    auto* cableForm = new QFormLayout{cableGroup};
+    m_cableCurrent = spin(cableGroup, -100.0, 200.0, 20.0, tr(" dBµA"));
+    m_cableFrequency = spin(cableGroup, 0.001, 10000.0, 100.0, tr(" MHz"), 3);
+    m_cableLength = spin(cableGroup, 0.01, 100.0, 1.0, tr(" m"));
+    m_cableDistance = spin(cableGroup, 0.1, 100.0, 3.0, tr(" m"));
+    m_cableGround = new QCheckBox{tr("Over a ground plane (+6 dB)"), cableGroup};
+    m_cableResult = new QLabel{cableGroup};
+    m_cableResult->setObjectName(QStringLiteral("calculatorCableField"));
+    m_cableResult->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_cableResult->setWordWrap(true);
+    cableForm->addRow(tr("Common-mode current"), m_cableCurrent);
+    cableForm->addRow(tr("Frequency"), m_cableFrequency);
+    cableForm->addRow(tr("Cable length"), m_cableLength);
+    cableForm->addRow(tr("Distance"), m_cableDistance);
+    cableForm->addRow(QString{}, m_cableGround);
+    cableForm->addRow(tr("Result"), m_cableResult);
+    layout->addWidget(cableGroup);
+
     auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, this};
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     layout->addWidget(buttons);
@@ -148,6 +173,28 @@ CalculatorDialog::CalculatorDialog(QWidget* parent) : QDialog{parent}
     updateLevels();
     updateDistance();
     updateTransducer();
+    for (auto* box : {m_cableCurrent, m_cableFrequency, m_cableLength, m_cableDistance}) {
+        connect(box, &QDoubleSpinBox::valueChanged, this, &CalculatorDialog::updateCableField);
+    }
+    connect(m_cableGround, &QCheckBox::toggled, this, &CalculatorDialog::updateCableField);
+    updateCableField();
+}
+
+void CalculatorDialog::updateCableField()
+{
+    const double frequency = m_cableFrequency->value() * 1e6;
+    const double field = calc::commonModeField(m_cableCurrent->value(),
+                                               frequency,
+                                               m_cableLength->value(),
+                                               m_cableDistance->value(),
+                                               m_cableGround->isChecked());
+    const double halfWavelength = 299792458.0 / frequency / 2.0;
+    QString text = tr("%1 dBµV/m at %2 m").arg(field, 0, 'f', 2).arg(m_cableDistance->value());
+    if (m_cableLength->value() > halfWavelength) {
+        text += tr("\nThe cable is longer than half a wavelength (%1 m) and counted as that.")
+                    .arg(halfWavelength, 0, 'f', 2);
+    }
+    m_cableResult->setText(text);
 }
 
 void CalculatorDialog::updateLevels()

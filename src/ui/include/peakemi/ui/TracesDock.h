@@ -57,6 +57,7 @@ private:
     void loadReferences();
     void keepCurrent();
     void combine();
+    void currentToField();
     void exportSelected();
     void removeSelected();
     void refreshList();
@@ -70,6 +71,7 @@ private:
     QListWidget* m_list{nullptr};
     QPushButton* m_keep{nullptr};
     QPushButton* m_math{nullptr};
+    QPushButton* m_field{nullptr};
     QPushButton* m_export{nullptr};
     QPushButton* m_remove{nullptr};
 };

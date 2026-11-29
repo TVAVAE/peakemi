@@ -108,6 +108,14 @@ it from the session.
   across 50 Ω or any other impedance. 0 dBm into 50 Ω is 107 dBµV.
 * **Measurement distance**: a field strength or a limit at another distance, falling off at
   20 dB a decade as CISPR takes it in the far field. A 10 m limit is 10.5 dB higher at 3 m.
+* **Cable current to field strength**: the field a cable's common-mode current may radiate
+  at a distance, the cable taken as a short dipole seen broadside:
+  E = 1.257·10⁻⁶ · f · I · L / d (V/m, with f in Hz, I in A, L and d in m). A cable longer than
+  half a wavelength radiates no more than one of half a wavelength, and is counted as that;
+  over a ground plane the reflection adds up to 6 dB. **Current → field…** in the traces panel
+  does the same for a whole current-probe trace in dBµA and keeps the result as a reference
+  trace in dBµV/m, to see how close a cable comes to a radiated limit before the radiated test.
+  It is an estimate for finding the cable that matters, not a radiated measurement.
 * **Antenna or current probe**: an analyzer reading in dBµV with the antenna factor and the
   cable loss as a field strength in dBµV/m, and with a probe's transfer impedance in dBΩ as a
   current in dBµA.

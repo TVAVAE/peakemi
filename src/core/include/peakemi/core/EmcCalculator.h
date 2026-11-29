@@ -1,5 +1,7 @@
 #pragma once
 
+#include <peakemi/core/Trace.h>
+
 #include <cstdint>
 #include <string_view>
 
@@ -45,5 +47,29 @@ scaleDistance(double level, double fromMetres, double toMetres, double dbPerDeca
 /// transfer impedance of @p transferImpedanceDbOhm, and the loss after it.
 [[nodiscard]] double
 probeCurrent(double readingDbuV, double transferImpedanceDbOhm, double cableLossDb);
+
+/// The largest field strength, in dBuV/m, at @p distanceMetres from a cable
+/// carrying a common-mode current of @p currentDbuA at @p frequencyHz.
+///
+/// The cable is taken as a short dipole of @p lengthMetres seen broadside,
+/// as C. R. Paul gives it for common-mode radiation:
+///
+///     E = 1.257e-6 * f * I * L / d      (V/m; Hz, A, m, m)
+///
+/// It holds for a cable short against the wavelength; a longer one radiates
+/// no more than one of half a wavelength, so the length is taken as at most
+/// lambda/2. Over a ground plane the reflection adds up to 6 dB. An estimate
+/// to tell whether a cable's current matters, not a measurement.
+[[nodiscard]] double commonModeField(double currentDbuA,
+                                     double frequencyHz,
+                                     double lengthMetres,
+                                     double distanceMetres,
+                                     bool groundPlane = false);
+
+/// A current trace in dBuA as the field strength it would radiate, in dBuV/m.
+[[nodiscard]] Trace commonModeFieldTrace(const Trace& current,
+                                         double lengthMetres,
+                                         double distanceMetres,
+                                         bool groundPlane = false);
 
 } // namespace peakemi::calc
