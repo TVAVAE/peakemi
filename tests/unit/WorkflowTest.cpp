@@ -234,6 +234,15 @@ void WorkflowTest::everyLimitInTheBarIsDrawnOverItsBand()
                  name.c_str());
         QVERIFY(plot->seriesIds().contains(
             QStringLiteral("limit:%1").arg(QString::fromStdString(name))));
+        // The whole line in view, top to bottom, whatever was chosen before:
+        // a limit of another level in the same band is not drawn off the display.
+        const auto line = ui::limitSeries(chosen.limits.front(), chosen.span, 0.0);
+        const auto [lowest, highest] =
+            std::minmax_element(line.points.begin(),
+                                line.points.end(),
+                                [](const QPointF& a, const QPointF& b) { return a.y() < b.y(); });
+        QVERIFY2(plot->view().top() <= lowest->y() && plot->view().bottom() >= highest->y(),
+                 name.c_str());
     }
 }
 

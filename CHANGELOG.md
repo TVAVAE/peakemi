@@ -26,7 +26,9 @@ kept ready to offer upstream; they stay for the history.
 - Changing the limit after a run judges the measurement again against the new limit: the
   verdict on the plot, the margins and verdicts in the results, and the flagged peaks follow
   the limit chosen now instead of the one the run was made with. A run from the other band
-  shows no verdict rather than a pass, and the display keeps to the band chosen.
+  shows no verdict rather than a pass, and the display keeps to the band chosen. Every change
+  of limits fits the display to the chosen span and the whole limit line, so a limit at
+  another level in the same band is no longer drawn above or below the display.
 - Choosing an average limit sets Phase 2 to the average detector, a quasi-peak limit to the
   quasi-peak detector.
 - Only the chosen limit lines are drawn. A limit chosen before and then deselected stayed on

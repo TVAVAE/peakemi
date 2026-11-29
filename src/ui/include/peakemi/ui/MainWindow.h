@@ -114,7 +114,11 @@ private:
     void refreshMarkers();
     /// Judge the measurement on screen again against the limits chosen now:
     /// its verified points, its flagged peaks and the verdict on the plot.
-    void rejudgeMeasurement();
+    /// Returns whether the limits had changed since the last judgement.
+    bool rejudgeMeasurement();
+    /// The chosen span across, the limit lines and the measurement in it up
+    /// and down: what a change of limits should show.
+    void fitView();
     /// The set-up library, with @p unsaved added for editing when given.
     void showSetupLibrary(const std::optional<TestSetup>& unsaved);
     /// To the selected campaign test, or else to the run configuration.

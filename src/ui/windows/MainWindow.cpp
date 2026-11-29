@@ -414,12 +414,9 @@ void MainWindow::createToolBar()
         showLimitOverlays();
         updatePlotSettings();
         rejudgeMeasurement();
-        if (spanChanged) {
-            // The new band only: a measurement from the other band stays in
-            // the session but out of view.
-            m_plot->autoScale();
-            m_plot->setFrequencyRange(m_session.config.span);
-        }
+        // Every time, not only when the band changes: a limit of another
+        // level in the same band would otherwise be drawn off the display.
+        fitView();
         m_dirty = true;
         updateWindowTitle();
     });
@@ -553,7 +550,9 @@ void MainWindow::createDocks()
         showLimitOverlays();
         updatePlotSettings();
         refreshLimitChoice();
-        rejudgeMeasurement();
+        if (rejudgeMeasurement()) {
+            fitView();
+        }
         m_dirty = true;
         updateWindowTitle();
     });
@@ -926,7 +925,14 @@ void MainWindow::onPeaksFlagged(std::vector<PeakCandidate> peaks)
     }
 }
 
-void MainWindow::rejudgeMeasurement()
+void MainWindow::fitView()
+{
+    // A measurement from the other band stays in the session but out of view.
+    m_plot->autoScale();
+    m_plot->setFrequencyRange(m_session.config.span);
+}
+
+bool MainWindow::rejudgeMeasurement()
 {
     std::vector<std::string> names;
     for (const auto& limit : m_session.config.limits) {
@@ -934,11 +940,11 @@ void MainWindow::rejudgeMeasurement()
     }
     // Only when the limits changed: a run in progress judges its own points.
     if (names == m_judgedLimits || m_controller->isRunning()) {
-        return;
+        return false;
     }
     m_judgedLimits = names;
     if (m_session.results.empty() && m_peaks.empty()) {
-        return;
+        return true;
     }
     const LimitEvaluator evaluator{m_session.config.limits, m_session.config.marginalThresholdDb};
     for (auto& point : m_session.results) {
@@ -966,6 +972,7 @@ void MainWindow::rejudgeMeasurement()
                nullptr,
                static_cast<int>(names.size())));
     }
+    return true;
 }
 
 void MainWindow::refreshMarkers()
