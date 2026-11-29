@@ -9,6 +9,34 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [0.6.1] – 2026-11-29
+
+0.6.0 was withdrawn on the day it was published; this version replaces it.
+
+Quasi-peak and average in one run, sweep segments, harmonic markers and an EMC calculator.
+
+### Added
+
+- **Quasi-peak and average in one run.** Phase 2 verifies each flagged peak with every detector
+  the chosen limits ask for, and judges each reading only against the limits of its detector.
+  The limit list in the top bar offers each CISPR quasi-peak limit with its average one,
+  "(QP + AV)".
+- **Sweep segments**: bands of the scan with their own resolution bandwidth, sweep time,
+  attenuation, preamplifier and scan detector, as a receiver is set up for a standard. Run
+  settings edit them in a table, or fill them with the CISPR 16 bands over the span. A peak is verified with its band's bandwidth,
+  attenuation and preamplifier. Saved with sessions and set-ups.
+- **Harmonic markers**: right-click a peak, *Harmonics of …*, for lines at 2f, 3f, … up to the
+  end of the view.
+- **EMC calculator** (*Tools ▸ EMC calculator*): a level in dBm, dBµV, dBµA, W, mW, V, mV and µV
+  across any impedance; a field strength or a limit at another distance, at 20 dB a decade;
+  a reading through an antenna factor as a field strength, or through a current probe's
+  transfer impedance as a current.
+
+### Fixed
+
+- A quasi-peak reading is no longer judged against an average limit of the same band, which
+  failed points that passed the limit they were measured for.
+
 ## [0.5.0] – 2026-11-29
 
 Zooming with a box, and limit lines that stay right when switching between them.
