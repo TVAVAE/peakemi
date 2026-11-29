@@ -18,6 +18,7 @@
 #include <peakemi/ui/SetupLibraryDialog.h>
 #include <peakemi/ui/WaterfallView.h>
 
+#include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
@@ -82,6 +83,7 @@ private slots:
     void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
     void theWaterfallStacksSweeps();
     void markerKeysStepFromPeakToPeak();
+    void theWholeTestPlanRunsTestByTest();
 };
 
 void WorkflowTest::initTestCase()
@@ -701,6 +703,72 @@ void WorkflowTest::markerKeysStepFromPeakToPeak()
     plot.setFrequencyRange(FrequencyRange{megahertz(150), megahertz(430)});
     plot.peakSearch();
     QCOMPARE(marker(), 300e6);
+}
+
+void WorkflowTest::theWholeTestPlanRunsTestByTest()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* campaigns = window.findChild<ui::CampaignDock*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    auto* plan = window.findChild<QAction*>(QStringLiteral("actionRunWholePlan"));
+    QVERIFY(instruments != nullptr && campaigns != nullptr && start != nullptr && plan != nullptr);
+
+    // A plan of three quick tests.
+    auto campaign = campaignFromTemplate("cispr32-b", "workflow");
+    QVERIFY(campaign.has_value());
+    campaign->tests.resize(3);
+    for (auto& test : campaign->tests) {
+        test.config.dwellTime = std::chrono::milliseconds{20};
+        test.config.phase1Points = 1001;
+        test.session.reset();
+    }
+    campaigns->setCampaign(std::move(*campaign));
+
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled() && plan->isEnabled(); }, 10000));
+
+    // The operator measures the first, skips the second, measures the third,
+    // and closes the summary.
+    QStringList answers{QStringLiteral("Measure"),
+                        QStringLiteral("Skip"),
+                        QStringLiteral("Measure"),
+                        QStringLiteral("OK")};
+    int prompts = 0;
+    QTimer answer;
+    connect(&answer, &QTimer::timeout, &window, [&] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (box == nullptr || answers.isEmpty()) {
+            return;
+        }
+        const auto wanted = answers.front();
+        for (auto* button : box->buttons()) {
+            if (button->text().remove(QLatin1Char('&')) == wanted) {
+                answers.removeFirst();
+                ++prompts;
+                button->click();
+                return;
+            }
+        }
+    });
+    answer.start(30);
+    plan->trigger();
+    QVERIFY(waitUntil([&] { return answers.isEmpty() && start->isEnabled(); }, 120000));
+    answer.stop();
+
+    const auto* filed = campaigns->campaign();
+    QVERIFY(filed != nullptr);
+    QVERIFY(filed->tests[0].session.has_value());
+    QVERIFY(!filed->tests[1].session.has_value());
+    QVERIFY(filed->tests[2].session.has_value());
+    QCOMPARE(prompts, 4);
 }
 
 QTEST_MAIN(WorkflowTest)

@@ -125,6 +125,11 @@ private:
     /// Live sweeping, started and stopped by the Live action.
     void toggleLive(bool on);
     void runNoiseFloorCheck();
+    /// Every test of the campaign in turn, each prepared with a prompt.
+    void runWholePlan();
+    /// The next test of the plan, or the end of it.
+    void runNextPlanTest();
+    void stopPlan(const QString& why);
     /// Compare this run with an earlier session's, peak by peak.
     void compareWithSession();
     void showComparison();
@@ -219,6 +224,12 @@ private:
         NoiseFloor
     };
     CampaignRun m_campaignRun{CampaignRun::None};
+    /// The tests (rows) of a whole-plan run still to come, and how it went.
+    std::vector<int> m_planQueue;
+    bool m_planActive{false};
+    int m_planMeasured{0};
+    int m_planSkipped{0};
+    int m_planTotal{0};
     QAction* m_liveAction{nullptr};
     QDockWidget* m_waterfallDock{nullptr};
     WaterfallView* m_waterfall{nullptr};

@@ -67,6 +67,7 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTableWidget>
+#include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -420,6 +421,16 @@ void MainWindow::createMenus()
     runMenu->addAction(m_averageAction);
     runMenu->addAction(m_pauseAction);
     runMenu->addAction(m_abortAction);
+    runMenu->addSeparator();
+    auto* wholePlan =
+        runMenu->addAction(tr("Run the whole test &plan…"), this, &MainWindow::runWholePlan);
+    wholePlan->setObjectName(QStringLiteral("actionRunWholePlan"));
+    wholePlan->setStatusTip(tr("Every test of the campaign in turn, each prepared with a prompt "
+                               "-- switch the LISN line, turn the antenna -- and filed under it"));
+    wholePlan->setEnabled(m_startAction->isEnabled());
+    connect(m_startAction, &QAction::changed, wholePlan, [this, wholePlan] {
+        wholePlan->setEnabled(m_startAction->isEnabled());
+    });
     runMenu->addSeparator();
     // Where the next run is made from, carried by its points.
     auto* positionMenu = runMenu->addMenu(tr("&Position"));
@@ -1220,6 +1231,132 @@ void MainWindow::toggleLive(bool on)
     updateActionStates();
 }
 
+void MainWindow::runWholePlan()
+{
+    const auto* campaign = m_campaignDock->campaign();
+    if (campaign == nullptr || campaign->tests.empty()) {
+        QMessageBox::information(this,
+                                 tr("Run the whole test plan"),
+                                 tr("Open or start a campaign first: its tests are the plan."));
+        return;
+    }
+    if (m_campaignDock->isLocked()) {
+        QMessageBox::information(
+            this,
+            tr("Run the whole test plan"),
+            tr("The campaign is locked, so its measurements stay as they are."));
+        return;
+    }
+    // All of them, or only those without a measurement yet.
+    int measured = 0;
+    for (const auto& test : campaign->tests) {
+        measured += test.session ? 1 : 0;
+    }
+    bool onlyNew = false;
+    if (measured > 0) {
+        QMessageBox ask{QMessageBox::Question,
+                        tr("Run the whole test plan"),
+                        tr("%n of the tests have a measurement already.", nullptr, measured),
+                        QMessageBox::NoButton,
+                        this};
+        auto* remaining = ask.addButton(tr("Only the others"), QMessageBox::AcceptRole);
+        auto* all = ask.addButton(tr("All again"), QMessageBox::DestructiveRole);
+        ask.addButton(QMessageBox::Cancel);
+        ask.setDefaultButton(remaining);
+        ask.exec();
+        if (ask.clickedButton() != remaining && ask.clickedButton() != all) {
+            return;
+        }
+        onlyNew = ask.clickedButton() == remaining;
+    }
+    m_planQueue.clear();
+    for (int row = 0; row < static_cast<int>(campaign->tests.size()); ++row) {
+        if (!onlyNew || !campaign->tests[static_cast<std::size_t>(row)].session) {
+            m_planQueue.push_back(row);
+        }
+    }
+    if (m_planQueue.empty()) {
+        QMessageBox::information(
+            this, tr("Run the whole test plan"), tr("Every test has its measurement."));
+        return;
+    }
+    m_planActive = true;
+    m_planMeasured = 0;
+    m_planSkipped = 0;
+    m_planTotal = static_cast<int>(m_planQueue.size());
+    log(tr("Test plan started: %n test(s).", nullptr, m_planTotal));
+    runNextPlanTest();
+}
+
+void MainWindow::runNextPlanTest()
+{
+    if (!m_planActive) {
+        return;
+    }
+    const auto* campaign = m_campaignDock->campaign();
+    if (m_planQueue.empty() || campaign == nullptr) {
+        m_planActive = false;
+        const auto summary =
+            tr("Test plan done: %1 measured, %2 skipped.").arg(m_planMeasured).arg(m_planSkipped);
+        log(summary);
+        QMessageBox::information(this, tr("Run the whole test plan"), summary);
+        return;
+    }
+    const int row = m_planQueue.front();
+    m_planQueue.erase(m_planQueue.begin());
+    if (row >= static_cast<int>(campaign->tests.size())) {
+        runNextPlanTest();
+        return;
+    }
+    m_campaignDock->selectTest(row);
+    const auto& test = campaign->tests[static_cast<std::size_t>(row)];
+
+    // What to set up for it, as the plan describes the test.
+    const int number = m_planTotal - static_cast<int>(m_planQueue.size());
+    QStringList details;
+    if (!test.port.empty()) {
+        details << tr("Port: %1").arg(QString::fromStdString(test.port));
+    }
+    if (!test.procedure.empty()) {
+        details << QString::fromStdString(test.procedure);
+    }
+    details << tr("Prepare the bench for it, then measure.");
+    QMessageBox prompt{QMessageBox::Information,
+                       tr("Test %1 of %2").arg(number).arg(m_planTotal),
+                       tr("<b>%1</b>").arg(QString::fromStdString(test.name).toHtmlEscaped()),
+                       QMessageBox::NoButton,
+                       this};
+    prompt.setObjectName(QStringLiteral("planPrompt"));
+    prompt.setInformativeText(details.join(QStringLiteral("\n\n")));
+    auto* measure = prompt.addButton(tr("Measure"), QMessageBox::AcceptRole);
+    auto* skip = prompt.addButton(tr("Skip"), QMessageBox::RejectRole);
+    auto* stop = prompt.addButton(tr("Stop the plan"), QMessageBox::DestructiveRole);
+    prompt.setDefaultButton(measure);
+    prompt.exec();
+    if (prompt.clickedButton() == stop || prompt.clickedButton() == nullptr) {
+        stopPlan(tr("stopped"));
+        return;
+    }
+    if (prompt.clickedButton() == skip) {
+        ++m_planSkipped;
+        log(tr("Skipped '%1'.").arg(QString::fromStdString(test.name)));
+        QTimer::singleShot(0, this, &MainWindow::runNextPlanTest);
+        return;
+    }
+    Q_UNUSED(skip)
+    runCampaignTest();
+}
+
+void MainWindow::stopPlan(const QString& why)
+{
+    if (!m_planActive) {
+        return;
+    }
+    m_planActive = false;
+    m_planQueue.clear();
+    log(tr("Test plan %1: %2 of %3 measured.").arg(why).arg(m_planMeasured).arg(m_planTotal));
+}
+
 void MainWindow::runNoiseFloorCheck()
 {
     if (QMessageBox::question(
@@ -1666,6 +1803,7 @@ void MainWindow::onRunFailed(const Error& error)
     m_progress->setVisible(false);
     m_campaignRun = CampaignRun::None;
     m_verifyOnly = false;
+    stopPlan(tr("stopped by a failed run"));
     if (std::exchange(m_live, false)) {
         const QSignalBlocker blocker{m_liveAction};
         m_liveAction->setChecked(false);
@@ -1742,6 +1880,10 @@ void MainWindow::onRunFinished(const Session& session)
         m_plot->setSeries(ambientSeries(*m_session.ambient));
         log(tr("Ambient scan kept; the next run's points are compared with it."));
     } else if (campaignRun == CampaignRun::Test) {
+        if (m_planActive) {
+            ++m_planMeasured;
+            QTimer::singleShot(0, this, &MainWindow::runNextPlanTest);
+        }
         Session measured = m_session;
         const auto first = std::min(m_runFirstTrace, measured.traces.size());
         measured.traces.erase(measured.traces.begin(),
@@ -2235,6 +2377,8 @@ void MainWindow::abortRun()
     {
         return;
     }
+    // An aborted test ends a whole-plan run too, rather than going on.
+    stopPlan(tr("stopped by aborting the run"));
     m_controller->abort();
     log(tr("Abort requested."));
 }
