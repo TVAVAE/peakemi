@@ -391,11 +391,26 @@ void MainWindow::createToolBar()
         }
         auto config = m_configDock->configuration();
         config.limits = {*limit};
+        // A limit is drawn, and judges, only over its own band: a conducted
+        // limit with a radiated span would show nothing and flag nothing. A
+        // span outside the limit's band moves to it; one inside it is kept.
+        const auto band = limit->coverage();
+        const bool spanChanged = config.span.start < band.start || config.span.stop > band.stop;
+        if (spanChanged) {
+            config.span = band;
+            log(tr("Span set to %1 – %2 MHz, the band of %3.")
+                    .arg(toMegahertz(band.start), 0, 'g', 6)
+                    .arg(toMegahertz(band.stop), 0, 'g', 6)
+                    .arg(QString::fromStdString(limit->name)));
+        }
         m_configDock->setConfiguration(config);
         m_session.config = m_configDock->configuration();
         m_controller->setConfiguration(m_session.config);
         showLimitOverlays();
         updatePlotSettings();
+        if (spanChanged) {
+            m_plot->autoScale();
+        }
         m_dirty = true;
         updateWindowTitle();
     });

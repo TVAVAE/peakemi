@@ -19,6 +19,10 @@ kept ready to offer upstream; they stay for the history.
 
 ### Fixed
 
+- Choosing a limit in the top bar moves the span to that limit's band when the span lies
+  outside it, so switching between a conducted and a radiated limit no longer leaves a line
+  with nothing to draw and a scan with nothing to judge. A narrower span inside the band is
+  kept.
 - Only the chosen limit lines are drawn. A limit chosen before and then deselected stayed on
   the plot and in its legend, so lines from earlier choices piled up.
 

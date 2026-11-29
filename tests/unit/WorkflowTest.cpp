@@ -13,6 +13,7 @@
 #include <peakemi/ui/PainterPlotBackend.h>
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/RunConfigDock.h>
+#include <peakemi/ui/SessionPlot.h>
 #include <peakemi/ui/SetupLibraryDialog.h>
 
 #include <QAction>
@@ -57,6 +58,7 @@ private slots:
     void initTestCase();
     void remeasuredPeaksAreFiledUnderTheirCampaignTest();
     void choosingASetupPreparesTheWholeMeasurement();
+    void everyLimitInTheBarIsDrawnOverItsBand();
 };
 
 void WorkflowTest::initTestCase()
@@ -203,6 +205,34 @@ void WorkflowTest::choosingASetupPreparesTheWholeMeasurement()
         }
     }
     QCOMPARE(limits, QStringList{QStringLiteral("limit:CISPR 32 Class B radiated 10 m (QP)")});
+}
+
+void WorkflowTest::everyLimitInTheBarIsDrawnOverItsBand()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* limit = window.findChild<QComboBox*>(QStringLiteral("benchLimit"));
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    QVERIFY(limit != nullptr && config != nullptr && plot != nullptr);
+
+    // Conducted and radiated in turn: each choice must move a span that lies
+    // outside its band into it, or its line has nothing to draw.
+    for (const auto& name : builtInLimitLineNames()) {
+        const int index = limit->findText(QString::fromStdString(name));
+        QVERIFY2(index >= 0, name.c_str());
+        limit->setCurrentIndex(index);
+        emit limit->activated(index);
+
+        const auto chosen = config->configuration();
+        QCOMPARE(chosen.limits.size(), std::size_t{1});
+        const auto band = chosen.limits.front().coverage();
+        QVERIFY2(chosen.span.start >= band.start && chosen.span.stop <= band.stop, name.c_str());
+        QVERIFY2(!ui::limitSeries(chosen.limits.front(), chosen.span, 0.0).points.isEmpty(),
+                 name.c_str());
+        QVERIFY(plot->seriesIds().contains(
+            QStringLiteral("limit:%1").arg(QString::fromStdString(name))));
+    }
 }
 
 QTEST_MAIN(WorkflowTest)
