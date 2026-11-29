@@ -343,7 +343,7 @@ Result<std::vector<std::byte>> SimulatedDriver::captureScreen(const CancelToken&
     constexpr int Width = 160;
     constexpr int Height = 100;
     QByteArray raw;
-    raw.reserve((Width * 3 + 1) * Height);
+    raw.reserve(static_cast<qsizetype>(Width * 3 + 1) * Height);
     for (int y = 0; y < Height; ++y) {
         raw.append('\0');
         for (int x = 0; x < Width; ++x) {

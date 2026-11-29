@@ -403,7 +403,8 @@ Result<std::vector<std::byte>> RohdeSchwarzFslDriver::captureScreen(const Cancel
         return std::unexpected(done.error());
     }
     auto image = queryBinary("MMEM:DATA? " + file, cancel);
-    (void)send("MMEM:DEL " + file);
+    // A file left behind is harmless; the image is what was asked for.
+    [[maybe_unused]] const auto removed = send("MMEM:DEL " + file);
     if (!image) {
         return std::unexpected(image.error());
     }
