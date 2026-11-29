@@ -1,4 +1,5 @@
 #include <peakemi/core/CisprBands.h>
+#include <peakemi/core/Comparison.h>
 #include <peakemi/core/Disclaimer.h>
 #include <peakemi/core/Logging.h>
 #include <peakemi/core/NoiseFloor.h>
@@ -473,6 +474,38 @@ Status PdfReportRenderer::render(const Session& session,
                      : qs(verdictKey(point.verdict)).toUpper()},
                 verdictColour(point.verdict),
                 tableFont);
+    }
+
+    // --- Before and after ---------------------------------------------------
+    if (session.before && !session.results.empty()) {
+        cursor.advance(3.0);
+        cursor.text(
+            QObject::tr("Compared with %1").arg(QString::fromStdString(session.before->name)),
+            headingFont);
+        const std::array<QString, 7> compareHeaders{QObject::tr("Frequency [MHz]"),
+                                                    QObject::tr("Detector"),
+                                                    QObject::tr("Before"),
+                                                    QObject::tr("After"),
+                                                    QObject::tr("Change [dB]"),
+                                                    QObject::tr("Margin after"),
+                                                    QObject::tr("Verdict after")};
+        drawRow(compareHeaders, QColor{0xEE, 0xEE, 0xEE}, keyFont);
+        for (const auto& entry : compareResults(session.before->results, session.results)) {
+            const auto change = entry.changeDb();
+            drawRow({number(toMegahertz(entry.frequency), 4),
+                     qs(detectorKey(entry.detector)),
+                     entry.before ? number(entry.before->correctedAmplitude) : QStringLiteral("—"),
+                     entry.after ? number(entry.after->correctedAmplitude) : QStringLiteral("—"),
+                     change ? QStringLiteral("%1%2")
+                                  .arg(*change > 0.0 ? QStringLiteral("+") : QString{})
+                                  .arg(*change, 0, 'f', 1)
+                            : (entry.after ? QObject::tr("new") : QObject::tr("gone")),
+                     entry.after ? number(entry.after->marginDb, 1) : QStringLiteral("—"),
+                     entry.after ? qs(verdictKey(entry.after->verdict)).toUpper()
+                                 : QStringLiteral("—")},
+                    entry.after ? verdictColour(entry.after->verdict) : QColor{Qt::white},
+                    tableFont);
+        }
     }
 
     // --- Corrections --------------------------------------------------------

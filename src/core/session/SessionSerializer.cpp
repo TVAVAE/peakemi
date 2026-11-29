@@ -25,6 +25,14 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
     for (const auto& result : session.results) {
         results.push_back(json_io::toJson(result));
     }
+    Json before = nullptr;
+    if (session.before) {
+        Json points = Json::array();
+        for (const auto& point : session.before->results) {
+            points.push_back(json_io::toJson(point));
+        }
+        before = Json{{"name", session.before->name}, {"results", std::move(points)}};
+    }
     Json labels = Json::array();
     for (const auto& label : session.labels) {
         labels.push_back(Json{{"frequency_hz", label.frequency.value()},
@@ -41,6 +49,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"results", std::move(results)},
         {"labels", std::move(labels)},
         {"ambient", session.ambient ? json_io::toJson(*session.ambient) : Json(nullptr)},
+        {"before", std::move(before)},
         {"noise_floor", session.noiseFloor ? json_io::toJson(*session.noiseFloor) : Json(nullptr)},
         {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
@@ -113,6 +122,21 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
             return std::unexpected(ambient.error());
         }
         session.ambient = std::move(*ambient);
+    }
+    if (document.contains("before") && document.at("before").is_object()) {
+        const auto& before = document.at("before");
+        Baseline baseline;
+        baseline.name = before.value("name", std::string{});
+        if (before.contains("results") && before.at("results").is_array()) {
+            for (const auto& result : before.at("results")) {
+                auto parsed = json_io::measurementPointFromJson(result);
+                if (!parsed) {
+                    return std::unexpected(parsed.error());
+                }
+                baseline.results.push_back(std::move(*parsed));
+            }
+        }
+        session.before = std::move(baseline);
     }
     if (document.contains("noise_floor") && document.at("noise_floor").is_object()) {
         auto floor = json_io::traceFromJson(document.at("noise_floor"));

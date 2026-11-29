@@ -41,6 +41,16 @@ struct GraphLabel
 };
 
 /// A complete measurement session: configuration, traces and results (FR-DAT-1).
+/// An earlier run's verified points, kept to compare this one with: before
+/// a fix, say.
+struct Baseline
+{
+    std::string name; ///< what it is called in the comparison and the report
+    std::vector<MeasurementPoint> results;
+
+    friend bool operator==(const Baseline&, const Baseline&) = default;
+};
+
 struct Session
 {
     SessionMeta meta;
@@ -53,6 +63,8 @@ struct Session
     std::optional<Trace> ambient;
     /// A scan of the bench's own noise floor, to show it sees what it judges.
     std::optional<Trace> noiseFloor;
+    /// The run this one is compared with.
+    std::optional<Baseline> before;
     /// The bench it was measured on, as it was when chosen: a copy, so the
     /// session documents the set-up even after the library's entry changes.
     std::optional<TestSetup> setup;

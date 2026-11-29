@@ -11,6 +11,7 @@ peakemi_add_module(core
         calc/EmcCalculator.cpp
         corrections/CorrectionTable.cpp
         engine/Ambient.cpp
+        engine/Comparison.cpp
         engine/NoiseFloor.cpp
         domain/Capabilities.cpp
         domain/InstrumentId.cpp
@@ -40,6 +41,7 @@ peakemi_add_module(core
         "${CMAKE_CURRENT_BINARY_DIR}/include/peakemi/core/Version.h"
         include/peakemi/core/AbstractAnalyzerDriver.h
         include/peakemi/core/Ambient.h
+        include/peakemi/core/Comparison.h
         include/peakemi/core/NoiseFloor.h
         include/peakemi/core/AtomicFileWriter.h
         include/peakemi/core/Campaign.h

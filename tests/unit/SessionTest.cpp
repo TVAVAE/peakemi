@@ -2,6 +2,7 @@
 
 #include <peakemi/core/Ambient.h>
 #include <peakemi/core/Capabilities.h>
+#include <peakemi/core/Comparison.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/RunConfiguration.h>
 #include <peakemi/core/SessionSerializer.h>
@@ -106,6 +107,7 @@ private slots:
     void segmentPlanningSplitsWideSpans();
     void sweepSegmentsSetEachBandsSettings();
     void pointsNearTheAmbientAreMarked();
+    void runsAreComparedPeakByPeak();
     void phase2UsesTheMandatedBandwidth();
     void configurationValidationCatchesMistakes();
     void capabilityValidationIsActionable();
@@ -252,6 +254,54 @@ void SessionTest::segmentPlanningSplitsWideSpans()
 
     config.span = FrequencyRange{megahertz(60), megahertz(30)};
     QVERIFY(config.planSegments().empty());
+}
+
+void SessionTest::runsAreComparedPeakByPeak()
+{
+    const auto point = [](Hertz frequency, double level, Detector detector) {
+        MeasurementPoint measured;
+        measured.frequency = frequency;
+        measured.correctedAmplitude = level;
+        measured.detector = detector;
+        measured.rbw = kilohertz(120);
+        return measured;
+    };
+    const std::vector<MeasurementPoint> before{
+        point(megahertz(48), 45.0, Detector::QuasiPeak),
+        point(megahertz(96), 40.0, Detector::QuasiPeak),
+        point(megahertz(96), 30.0, Detector::Average),
+        point(megahertz(144), 38.0, Detector::QuasiPeak)}; // gone after the fix
+    const std::vector<MeasurementPoint> after{
+        point(Hertz{48'100'000}, 37.5, Detector::QuasiPeak), // drifted 100 kHz, 7.5 dB lower
+        point(megahertz(96), 41.0, Detector::QuasiPeak),
+        point(megahertz(96), 30.0, Detector::Average),
+        point(megahertz(300), 33.0, Detector::QuasiPeak)}; // new
+    const auto compared = compareResults(before, after);
+    QCOMPARE(compared.size(), std::size_t{5});
+    QCOMPARE(compared[0].frequency, Hertz{48'100'000});
+    QVERIFY(std::abs(*compared[0].changeDb() + 7.5) < 1e-9);
+    // Each detector against its own.
+    int at96 = 0;
+    for (const auto& entry : compared) {
+        if (entry.frequency == megahertz(96)) {
+            ++at96;
+            QVERIFY(entry.before && entry.after);
+            QCOMPARE(entry.before->detector, entry.after->detector);
+        }
+    }
+    QCOMPARE(at96, 2);
+    QVERIFY(compared[3].before && !compared[3].after); // 144 MHz, gone
+    QVERIFY(!compared[3].changeDb());
+    QVERIFY(!compared[4].before && compared[4].after); // 300 MHz, new
+
+    // Kept with the session.
+    auto session = makeSession();
+    session.before = Baseline{.name = "Before the ferrite", .results = before};
+    const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
+    QVERIFY(restored.has_value());
+    QVERIFY(restored->before.has_value());
+    QCOMPARE(restored->before->name, std::string{"Before the ferrite"});
+    QCOMPARE(restored->before->results.size(), before.size());
 }
 
 void SessionTest::pointsNearTheAmbientAreMarked()

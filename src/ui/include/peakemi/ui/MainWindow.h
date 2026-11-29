@@ -123,6 +123,9 @@ private:
     /// Live sweeping, started and stopped by the Live action.
     void toggleLive(bool on);
     void runNoiseFloorCheck();
+    /// Compare this run with an earlier session's, peak by peak.
+    void compareWithSession();
+    void showComparison();
     /// The noise floor against the limits: a line in the log, and a word
     /// when it comes too close.
     void reportNoiseFloor(bool tell);

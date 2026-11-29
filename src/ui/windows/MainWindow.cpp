@@ -1,4 +1,5 @@
 #include <peakemi/core/Ambient.h>
+#include <peakemi/core/Comparison.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/LimitEvaluator.h>
 #include <peakemi/core/Logging.h>
@@ -38,14 +39,17 @@
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QHeaderView>
 #include <QLabel>
 #include <QLineEdit>
+#include <QLocale>
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -56,6 +60,7 @@
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTableWidget>
 #include <QToolBar>
 #include <QToolButton>
 #include <QVBoxLayout>
@@ -359,6 +364,18 @@ void MainWindow::createMenus()
     fileMenu->addAction(m_saveAsAction);
     fileMenu->addSeparator();
     fileMenu->addAction(m_metadataAction);
+    fileMenu->addSeparator();
+    auto* compare = fileMenu->addAction(
+        tr("Compare with an earlier session…"), this, &MainWindow::compareWithSession);
+    compare->setObjectName(QStringLiteral("actionCompare"));
+    compare->setStatusTip(tr("Each verified peak before and after a fix, and how much it changed; "
+                             "also in the report"));
+    auto* showCompared =
+        fileMenu->addAction(tr("Show the comparison"), this, &MainWindow::showComparison);
+    showCompared->setObjectName(QStringLiteral("actionShowComparison"));
+    connect(fileMenu, &QMenu::aboutToShow, showCompared, [this, showCompared] {
+        showCompared->setEnabled(m_session.before.has_value());
+    });
     fileMenu->addSeparator();
     fileMenu->addAction(m_exportResultsAction);
     fileMenu->addAction(m_exportResultsJsonAction);
@@ -1128,6 +1145,119 @@ void MainWindow::reportNoiseFloor(bool tell)
             .arg(summary)
             .arg(RequiredNoiseMarginDb, 0, 'f', 0)
             .arg(bands.mid(0, 8).join(QLatin1Char('\n'))));
+}
+
+void MainWindow::compareWithSession()
+{
+    const auto path = QFileDialog::getOpenFileName(this,
+                                                   tr("Compare with an earlier session"),
+                                                   {},
+                                                   tr("PeakEmi sessions (*.json);;All files (*)"));
+    if (path.isEmpty()) {
+        return;
+    }
+    auto earlier = SessionSerializer::load(path);
+    if (!earlier) {
+        QMessageBox::warning(
+            this, tr("Cannot open session"), QString::fromStdString(earlier.error().message()));
+        return;
+    }
+    if (earlier->results.empty()) {
+        QMessageBox::information(this,
+                                 tr("Compare with an earlier session"),
+                                 tr("That session has no verified points to compare with."));
+        return;
+    }
+    // Named as the operator would: the file, and when it was measured.
+    const auto when = QDateTime::fromSecsSinceEpoch(
+        std::chrono::duration_cast<std::chrono::seconds>(earlier->meta.createdAt.time_since_epoch())
+            .count());
+    m_session.before = Baseline{.name = tr("%1 (%2)")
+                                            .arg(QFileInfo{path}.completeBaseName(),
+                                                 QLocale{}.toString(when, QLocale::ShortFormat))
+                                            .toStdString(),
+                                .results = std::move(earlier->results)};
+    m_dirty = true;
+    updateWindowTitle();
+    log(tr("Compared with %1.").arg(QString::fromStdString(m_session.before->name)));
+    showComparison();
+}
+
+void MainWindow::showComparison()
+{
+    if (!m_session.before) {
+        return;
+    }
+    const auto compared = compareResults(m_session.before->results, m_session.results);
+    QDialog dialog{this};
+    dialog.setObjectName(QStringLiteral("comparisonDialog"));
+    dialog.setWindowTitle(
+        tr("Compared with %1").arg(QString::fromStdString(m_session.before->name)));
+    dialog.resize(720, 460);
+    auto* layout = new QVBoxLayout{&dialog};
+    auto* table = new QTableWidget{static_cast<int>(compared.size()), 7, &dialog};
+    table->setObjectName(QStringLiteral("comparisonTable"));
+    table->setHorizontalHeaderLabels({tr("Frequency MHz"),
+                                      tr("Detector"),
+                                      tr("Before"),
+                                      tr("After"),
+                                      tr("Change dB"),
+                                      tr("Margin after"),
+                                      tr("Verdict after")});
+    table->verticalHeader()->setVisible(false);
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->horizontalHeader()->setSectionResizeMode(QHeaderView::Stretch);
+    int better = 0;
+    int worse = 0;
+    for (int row = 0; row < static_cast<int>(compared.size()); ++row) {
+        const auto& entry = compared[static_cast<std::size_t>(row)];
+        const auto change = entry.changeDb();
+        const auto number = [](double value, int decimals) {
+            return QString::number(value, 'f', decimals);
+        };
+        const QStringList cells{
+            number(toMegahertz(entry.frequency), 4),
+            qs(detectorKey(entry.detector)),
+            entry.before ? number(entry.before->correctedAmplitude, 1) : QStringLiteral("—"),
+            entry.after ? number(entry.after->correctedAmplitude, 1) : QStringLiteral("—"),
+            change ? QStringLiteral("%1%2").arg(*change > 0.0 ? QStringLiteral("+") : QString{},
+                                                number(*change, 1))
+                   : (entry.after ? tr("new") : tr("gone")),
+            entry.after ? number(entry.after->marginDb, 1) : QStringLiteral("—"),
+            entry.after ? qs(verdictKey(entry.after->verdict)) : QStringLiteral("—")};
+        for (int column = 0; column < cells.size(); ++column) {
+            auto* item = new QTableWidgetItem{cells[column]};
+            if (column == 4 && change) {
+                item->setForeground(*change < -0.5  ? QColor{0x1E, 0x8E, 0x3E}
+                                    : *change > 0.5 ? QColor{0xC0, 0x39, 0x2B}
+                                                    : item->foreground().color());
+            }
+            table->setItem(row, column, item);
+        }
+        if (change && *change < -0.5) {
+            ++better;
+        } else if (change && *change > 0.5) {
+            ++worse;
+        }
+    }
+    auto* summary =
+        new QLabel{tr("%1 peak(s) lower now, %2 higher; the comparison is printed in the report.")
+                       .arg(better)
+                       .arg(worse),
+                   &dialog};
+    layout->addWidget(table);
+    layout->addWidget(summary);
+    auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, &dialog};
+    auto* clear = buttons->addButton(tr("Stop comparing"), QDialogButtonBox::ResetRole);
+    connect(clear, &QPushButton::clicked, &dialog, [this, &dialog] {
+        m_session.before.reset();
+        m_dirty = true;
+        updateWindowTitle();
+        dialog.reject();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
 }
 
 void MainWindow::markAmbientPoints()
