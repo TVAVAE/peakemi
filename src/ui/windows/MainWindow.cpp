@@ -935,6 +935,7 @@ void MainWindow::fitView()
 bool MainWindow::rejudgeMeasurement()
 {
     std::vector<std::string> names;
+    names.reserve(m_session.config.limits.size());
     for (const auto& limit : m_session.config.limits) {
         names.push_back(limit.name);
     }
@@ -1077,6 +1078,7 @@ void MainWindow::onRunFinished(const Session& session)
     m_session.meta = session.meta;
     m_resultsDock->setPoints(session.results);
     m_judgedLimits.clear();
+    m_judgedLimits.reserve(m_session.config.limits.size());
     for (const auto& limit : m_session.config.limits) {
         m_judgedLimits.push_back(limit.name);
     }
@@ -1214,6 +1216,7 @@ void MainWindow::onTestSelected(const CampaignTest& test)
     m_resultsDock->setPoints(test.session ? test.session->results
                                           : std::vector<MeasurementPoint>{});
     m_judgedLimits.clear();
+    m_judgedLimits.reserve(m_session.config.limits.size());
     for (const auto& limit : m_session.config.limits) {
         m_judgedLimits.push_back(limit.name);
     }
@@ -1607,6 +1610,7 @@ void MainWindow::openSessionFile(const QString& path)
     m_configDock->setConfiguration(m_session.config);
     m_resultsDock->setPoints(m_session.results);
     m_judgedLimits.clear();
+    m_judgedLimits.reserve(m_session.config.limits.size());
     for (const auto& limit : m_session.config.limits) {
         m_judgedLimits.push_back(limit.name);
     }
