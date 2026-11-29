@@ -61,6 +61,7 @@ signals:
     void phaseChanged(peakemi::MeasurementEngine::Phase phase);
     void traceAcquired(peakemi::TracePtr trace);
     void screenCaptured(const QByteArray& image);
+    void overloadDetected(const QString& message);
     void screenCaptureFailed(const QString& reason);
     void peaksFlagged(std::vector<peakemi::PeakCandidate> peaks);
     void pointMeasured(peakemi::MeasurementPoint point);

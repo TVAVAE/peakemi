@@ -158,6 +158,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     connect(m_controller, &RunController::progress, this, &MainWindow::onProgress);
     connect(m_controller, &RunController::runFailed, this, &MainWindow::onRunFailed);
     connect(m_controller, &RunController::runFinished, this, &MainWindow::onRunFinished);
+    connect(m_controller, &RunController::overloadDetected, this, [this](const QString& message) {
+        // Kept with the measurement it bears on, and in sight.
+        m_session.warnings.push_back(message.toStdString());
+        statusBar()->showMessage(tr("Overload: %1").arg(message), 20000);
+        m_plot->setOverloadWarning(true);
+    });
     connect(m_controller, &RunController::screenCaptured, this, [this](const QByteArray& image) {
         AnalyzerScreen screen;
         screen.takenAt = std::chrono::system_clock::now();
@@ -1985,6 +1991,8 @@ void MainWindow::startRun()
 
     m_resultsDock->clear();
     m_session.results.clear();
+    m_session.warnings.clear();
+    m_plot->setOverloadWarning(false);
     m_peaks.clear();
     m_selectedFrequency = Hertz{0};
     m_plot->setMarkers({});

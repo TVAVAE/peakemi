@@ -63,6 +63,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"ambient", session.ambient ? json_io::toJson(*session.ambient) : Json(nullptr)},
         {"before", std::move(before)},
         {"screens", std::move(screens)},
+        {"warnings", session.warnings},
         {"noise_floor", session.noiseFloor ? json_io::toJson(*session.noiseFloor) : Json(nullptr)},
         {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
@@ -150,6 +151,13 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
             }
         }
         session.before = std::move(baseline);
+    }
+    if (document.contains("warnings") && document.at("warnings").is_array()) {
+        for (const auto& warning : document.at("warnings")) {
+            if (warning.is_string()) {
+                session.warnings.push_back(warning.get<std::string>());
+            }
+        }
     }
     if (document.contains("screens") && document.at("screens").is_array()) {
         for (const auto& entry : document.at("screens")) {

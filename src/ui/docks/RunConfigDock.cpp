@@ -296,6 +296,12 @@ void RunConfigDock::buildWidgets()
            "30 MHz - 1 GHz, 5.2 dB 1 - 6 GHz), every reading is judged raised by the "
            "difference."));
     dwellForm->addRow(tr("Lab uncertainty (k = 2)"), m_labUncertainty);
+
+    m_stopOnOverload =
+        new QCheckBox{tr("Stop when a sweep reaches the reference level"), dwellGroup};
+    m_stopOnOverload->setObjectName(QStringLiteral("stopOnOverload"));
+    m_stopOnOverload->setToolTip(tr("Otherwise PeakEmi warns once and goes on"));
+    dwellForm->addRow(QString{}, m_stopOnOverload);
     outer->addWidget(dwellGroup);
 
     // --- Commands around the run -------------------------------------------
@@ -439,6 +445,7 @@ void RunConfigDock::buildWidgets()
     connect(m_passes, &QSpinBox::valueChanged, this, notify);
     connect(m_marginalThreshold, &QDoubleSpinBox::valueChanged, this, notify);
     connect(m_labUncertainty, &QDoubleSpinBox::valueChanged, this, notify);
+    connect(m_stopOnOverload, &QCheckBox::toggled, this, notify);
     connect(m_startCommands, &QPlainTextEdit::textChanged, this, notify);
     connect(m_stopCommands, &QPlainTextEdit::textChanged, this, notify);
     connect(m_commandAddress, &QLineEdit::textChanged, this, notify);
@@ -572,6 +579,7 @@ RunConfiguration RunConfigDock::configuration() const
     config.verificationSpan = kilohertz(m_verificationSpan->value());
     config.passes = m_passes->value();
     config.marginalThresholdDb = m_marginalThreshold->value();
+    config.stopOnOverload = m_stopOnOverload->isChecked();
     if (m_labUncertainty->value() > 0.0) {
         config.labUncertaintyDb = m_labUncertainty->value();
     }
@@ -630,6 +638,7 @@ void RunConfigDock::setConfiguration(const RunConfiguration& config)
     m_passes->setValue(config.passes);
     m_marginalThreshold->setValue(config.marginalThresholdDb);
     m_labUncertainty->setValue(config.labUncertaintyDb.value_or(0.0));
+    m_stopOnOverload->setChecked(config.stopOnOverload);
     m_startCommands->setPlainText(joinCommands(config.startCommands));
     m_stopCommands->setPlainText(joinCommands(config.stopCommands));
     {

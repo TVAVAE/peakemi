@@ -80,6 +80,9 @@ struct Session
     /// The run this one is compared with.
     std::optional<Baseline> before;
     std::vector<AnalyzerScreen> screens;
+    /// What the run warned of -- a sweep at the reference level, say -- kept
+    /// with the measurement it bears on.
+    std::vector<std::string> warnings;
     /// The bench it was measured on, as it was when chosen: a copy, so the
     /// session documents the set-up even after the library's entry changes.
     std::optional<TestSetup> setup;

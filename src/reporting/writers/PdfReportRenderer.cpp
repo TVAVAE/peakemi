@@ -282,6 +282,14 @@ Status PdfReportRenderer::render(const Session& session,
                      QObject::tr("Overall result"),
                      qs(verdictKey(session.overallVerdict())).toUpper());
     }
+    for (const auto& warning : session.warnings) {
+        drawKeyValue(painter,
+                     cursor,
+                     keyFont,
+                     bodyFont,
+                     QObject::tr("Warning"),
+                     QString::fromStdString(warning));
+    }
     if (session.config.labUncertaintyDb) {
         const bool added = std::ranges::any_of(session.results, [](const MeasurementPoint& point) {
             return point.uncertaintyAllowanceDb > 0.0;

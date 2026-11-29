@@ -470,6 +470,7 @@ Json toJson(const RunConfiguration& value)
         {"max_retries", value.maxRetries},
         {"operation_timeout_ms", value.operationTimeout.count()},
         {"marginal_threshold_db", value.marginalThresholdDb},
+        {"stop_on_overload", value.stopOnOverload},
         {"lab_uncertainty_db",
          value.labUncertaintyDb ? Json(*value.labUncertaintyDb) : Json(nullptr)},
         {"start_commands", value.startCommands},
@@ -527,6 +528,7 @@ Result<RunConfiguration> runConfigurationFromJson(const Json& json)
         get<std::int64_t>(json, "operation_timeout_ms", config.operationTimeout.count())};
     config.marginalThresholdDb =
         get<double>(json, "marginal_threshold_db", config.marginalThresholdDb);
+    config.stopOnOverload = get<bool>(json, "stop_on_overload", false);
     if (json.contains("lab_uncertainty_db") && json.at("lab_uncertainty_db").is_number()) {
         config.labUncertaintyDb = json.at("lab_uncertainty_db").get<double>();
     }

@@ -94,6 +94,10 @@ public:
     /// The broadcast, mobile and ISM bands shaded and named, to tell ambient
     /// transmitters from the equipment.
     void setRadioBandsVisible(bool visible);
+    /// A red "OVLD" in the corner, as an analyzer flags an overload.
+    void setOverloadWarning(bool shown);
+
+    [[nodiscard]] bool overloadWarning() const { return m_overload; }
 
     [[nodiscard]] bool radioBandsVisible() const { return m_radioBands; }
 
@@ -220,6 +224,7 @@ private:
     QVector<UserMarker> m_userMarkers;
     std::optional<double> m_harmonics;
     bool m_radioBands{false};
+    bool m_overload{false};
     QVector<PlotLabel> m_labels;
     /// The label being dragged, and where the drag grabbed it.
     int m_draggedLabel{-1};

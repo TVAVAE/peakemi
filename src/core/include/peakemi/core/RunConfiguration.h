@@ -110,6 +110,10 @@ struct RunConfiguration
     /// larger than CISPR 16-4-2's U_cispr the difference is added to every
     /// reading before it is judged. None: readings judged as measured.
     std::optional<double> labUncertaintyDb;
+    /// Stop the run when a sweep reaches the reference level, rather than
+    /// warn and go on: a reading there may be clipped, and a strong signal
+    /// may be more than the input should take.
+    bool stopOnOverload{false};
     bool autosave{true};
     std::string autosavePath;
 

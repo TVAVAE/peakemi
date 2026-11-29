@@ -1000,6 +1000,12 @@ void PainterPlotBackend::drawMarkers(QPainter& painter, const Layout& layout) co
     painter.setBrush(Qt::NoBrush);
 }
 
+void PainterPlotBackend::setOverloadWarning(bool shown)
+{
+    m_overload = shown;
+    update();
+}
+
 void PainterPlotBackend::setRadioBandsVisible(bool visible)
 {
     m_radioBands = visible;
@@ -1272,6 +1278,24 @@ void PainterPlotBackend::render(QPainter& painter, QSize size) const
     drawUserMarkers(painter, layout, size);
     drawLegend(painter, layout);
     drawVerdict(painter, layout);
+    if (m_overload) {
+        QFont bold = painter.font();
+        bold.setBold(true);
+        painter.save();
+        painter.setFont(bold);
+        const QFontMetricsF metrics{bold};
+        const QString text = tr("OVLD");
+        const QRectF box{layout.plotArea.right() - metrics.horizontalAdvance(text) - 18.0,
+                         layout.plotArea.bottom() - metrics.height() - 14.0,
+                         metrics.horizontalAdvance(text) + 12.0,
+                         metrics.height() + 6.0};
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(QColor{0xC0, 0x39, 0x2B});
+        painter.drawRoundedRect(box, 3.0, 3.0);
+        painter.setPen(Qt::white);
+        painter.drawText(box, Qt::AlignCenter, text);
+        painter.restore();
+    }
     drawFooter(painter, layout);
 }
 

@@ -83,6 +83,7 @@ private:
     std::vector<SweepSegment> m_segments;
     QTableWidget* m_segmentTable{nullptr};
     QDoubleSpinBox* m_labUncertainty{nullptr};
+    QCheckBox* m_stopOnOverload{nullptr};
     QComboBox* m_commandDevice{nullptr};
     QLineEdit* m_commandAddress{nullptr};
     QSpinBox* m_commandSetting{nullptr};

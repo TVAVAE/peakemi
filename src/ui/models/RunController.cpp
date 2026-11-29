@@ -41,6 +41,7 @@ RunController::RunController(QObject* parent)
     connect(m_engine, &MeasurementEngine::runFailed, this, &RunController::runFailed);
     connect(m_engine, &MeasurementEngine::runFinished, this, &RunController::runFinished);
     connect(m_engine, &MeasurementEngine::logMessage, this, &RunController::logMessage);
+    connect(m_engine, &MeasurementEngine::overloadDetected, this, &RunController::overloadDetected);
 
     // Emitted from the worker thread, so this queued self-connection is what
     // keeps the cached identity readable from the GUI thread.

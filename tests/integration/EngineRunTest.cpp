@@ -85,6 +85,7 @@ private slots:
     void startAndStopCommandsBracketTheRun();
     void eachBandSwitchesItsOwnRelays();
     void liveSweepsUntilStopped();
+    void aSweepAtTheReferenceLevelIsReported();
     void stopCommandsRunAfterAnAbort();
     void stopCommandsRunAfterAFailure();
     void aFailingStartCommandStopsTheRun();
@@ -465,6 +466,50 @@ void EngineRunTest::eachBandSwitchesItsOwnRelays()
         } else if (command == "STOP") {
             QVERIFY(!on1 && !on2);
         }
+    }
+}
+
+void EngineRunTest::aSweepAtTheReferenceLevelIsReported()
+{
+    // A run as usual says nothing.
+    {
+        MeasurementEngine engine;
+        engine.setDriver(makeDriver());
+        engine.setConfiguration(makeConfiguration());
+        QSignalSpy overload{&engine, &MeasurementEngine::overloadDetected};
+        engine.start();
+        QCOMPARE(overload.count(), 0);
+    }
+    // A reference level far under the signal: said once, and the run goes on.
+    {
+        MeasurementEngine engine;
+        engine.setDriver(makeDriver());
+        auto config = makeConfiguration();
+        config.refLevel = decibel(-40.0);
+        engine.setConfiguration(config);
+        QSignalSpy overload{&engine, &MeasurementEngine::overloadDetected};
+        QSignalSpy points{&engine, &MeasurementEngine::pointMeasured};
+        QSignalSpy failed{&engine, &MeasurementEngine::runFailed};
+        engine.start();
+        QCOMPARE(overload.count(), 1);
+        QVERIFY(overload.front().front().toString().contains(QStringLiteral("reference level")));
+        QVERIFY(points.count() > 0);
+        QCOMPARE(failed.count(), 0);
+    }
+    // Asked to, it stops instead.
+    {
+        MeasurementEngine engine;
+        engine.setDriver(makeDriver());
+        auto config = makeConfiguration();
+        config.refLevel = decibel(-40.0);
+        config.stopOnOverload = true;
+        config.maxRetries = 0;
+        engine.setConfiguration(config);
+        QSignalSpy failed{&engine, &MeasurementEngine::runFailed};
+        QSignalSpy points{&engine, &MeasurementEngine::pointMeasured};
+        engine.start();
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(points.count(), 0);
     }
 }
 

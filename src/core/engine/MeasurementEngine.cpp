@@ -15,6 +15,9 @@
 namespace peakemi {
 namespace {
 
+/// How close to the reference level counts as reaching it.
+constexpr double OverloadMarginDb = 0.5;
+
 /// Stitch segment traces into one logical trace with an explicit axis, so a
 /// segmented scan behaves exactly like a single wide sweep downstream.
 [[nodiscard]] Trace stitch(const std::vector<Trace>& segments)
@@ -260,6 +263,30 @@ Result<Trace> MeasurementEngine::acquireSegment(const SweepParams& requested)
         }
         auto trace = m_driver->fetchTrace(m_cancel);
         if (trace) {
+            // At the reference level the reading may be clipped, and a
+            // signal that strong may be more than the input should take.
+            const auto top = std::max_element(trace->amplitudes.begin(), trace->amplitudes.end());
+            if (top != trace->amplitudes.end() &&
+                *top >= params.refLevel.value() - OverloadMarginDb)
+            {
+                const auto index = static_cast<int>(top - trace->amplitudes.begin());
+                const auto unit = amplitudeUnitKey(trace->unit);
+                const auto message =
+                    tr("The signal reached the reference level (%1 %2) at %3 MHz: readings "
+                       "there may be clipped. Raise the reference level or the attenuation, "
+                       "or add an external attenuator.")
+                        .arg(params.refLevel.value(), 0, 'f', 1)
+                        .arg(QString::fromUtf8(unit.data(), static_cast<qsizetype>(unit.size())))
+                        .arg(toMegahertz(trace->axis.frequencyAt(index)), 0, 'f', 3);
+                if (!m_overloadReported) {
+                    m_overloadReported = true;
+                    emitLog(message);
+                    emit overloadDetected(message);
+                }
+                if (m_config.stopOnOverload) {
+                    return fail(ErrorCode::InstrumentError, message.toStdString());
+                }
+            }
             return trace;
         }
         lastError = trace.error();
@@ -387,6 +414,7 @@ void MeasurementEngine::start()
     m_abortRequested.store(false);
     m_pauseRequested.store(false);
     m_activeSegment = -1;
+    m_overloadReported = false;
     m_cancel.reset();
 
     const auto finish = [this](Phase phase) {

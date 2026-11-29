@@ -91,6 +91,8 @@ signals:
     void runFailed(peakemi::Error error);
     void runFinished(peakemi::Session session);
     void logMessage(QString message);
+    /// A sweep reached the reference level; said once a run.
+    void overloadDetected(QString message);
 
 private:
     /// Send the start or stop hooks, in order.
@@ -121,6 +123,7 @@ private:
     LimitEvaluator m_evaluator;
     Capabilities m_capabilities;
     int m_activeSegment{-1};
+    bool m_overloadReported{false};
 
     std::atomic<Phase> m_phase{Phase::Idle};
     std::atomic_bool m_running{false};
