@@ -9,6 +9,8 @@
 #include <QTest>
 
 #include <cmath>
+#include <cstdint>
+#include <set>
 
 using namespace peakemi;
 
@@ -44,6 +46,7 @@ private slots:
     void evaluatorPicksTheWorstLimit();
     void evaluatorClassifiesVerdicts();
     void eachDetectorIsJudgedAgainstItsOwnLimit();
+    void theCatalogueCoversMoreStandards();
     void bothDetectorsAreVerifiedForAPairOfLimits();
     void worstCasePerBand();
     void csvRoundTrip();
@@ -169,6 +172,39 @@ void LimitsTest::evaluatorClassifiesVerdicts()
     QCOMPARE(evaluator.evaluate(megahertz(100), 36.0).verdict, Verdict::Marginal);
     QCOMPARE(evaluator.evaluate(megahertz(100), 41.0).verdict, Verdict::Fail);
     QCOMPARE(evaluator.evaluate(megahertz(10), 41.0).verdict, Verdict::Unknown);
+}
+
+void LimitsTest::theCatalogueCoversMoreStandards()
+{
+    // Every entry can be used, and none shares a name.
+    std::set<std::string> names;
+    for (const auto& line : builtInLimitLines()) {
+        QVERIFY2(line.validate().has_value(), line.name.c_str());
+        QVERIFY2(names.insert(line.name).second, line.name.c_str());
+    }
+    const auto at = [](const char* name, Hertz frequency) {
+        const auto line = builtInLimitLine(name);
+        return line ? line->evaluateAt(frequency) : -1.0;
+    };
+    // Spot values from the standards' tables.
+    QCOMPARE(at("CISPR 14-1 conducted (AV)", kilohertz(150)), 59.0);
+    QCOMPARE(at("CISPR 14-1 conducted (QP)", megahertz(10)), 60.0);
+    QCOMPARE(at("CISPR 15 conducted (QP)", kilohertz(20)), 110.0);
+    QCOMPARE(at("CISPR 15 conducted (QP)", kilohertz(50)), 90.0);
+    QVERIFY(std::abs(at("CISPR 15 conducted (QP)", kilohertz(149)) - 80.0) < 0.1);
+    QCOMPARE(at("CISPR 15 conducted (QP)", kilohertz(150)), 66.0);
+    QCOMPARE(at("CISPR 11 Class A conducted (AV)", megahertz(1)), 60.0);
+    QCOMPARE(at("CISPR 11 Class B radiated 10 m (QP)", megahertz(300)), 37.0);
+    QCOMPARE(at("CISPR 32 Class B radiated 3 m (QP)", megahertz(100)), 40.0);
+    QCOMPARE(at("CISPR 32 Class B above 1 GHz 3 m (PK)", gigahertz(4.0)), 74.0);
+    QCOMPARE(at("FCC Part 15B Class B conducted (AV)", megahertz(10)), 50.0);
+    QCOMPARE(at("EN 61000-6-4 radiated 10 m (QP)", megahertz(100)), 40.0);
+    QCOMPARE(at("MIL-STD-461G CE102 28 V (PK)", kilohertz(10)), 94.0);
+    QCOMPARE(at("MIL-STD-461G CE102 28 V (PK)", megahertz(5)), 60.0);
+    // Log-frequency interpolation: halfway in log f is halfway in dB.
+    const double middle = std::sqrt(10e3 * 500e3);
+    QVERIFY(std::abs(at("MIL-STD-461G CE102 28 V (PK)", Hertz{static_cast<std::int64_t>(middle)}) -
+                     77.0) < 0.01);
 }
 
 void LimitsTest::eachDetectorIsJudgedAgainstItsOwnLimit()
