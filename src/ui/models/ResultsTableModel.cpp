@@ -216,7 +216,8 @@ QVariant ResultsTableModel::data(const QModelIndex& index, int role) const
         case MarginColumn:
             return formatted(point->marginDb, 2);
         case VerdictColumn:
-            return translatedVerdict(point->verdict);
+            return point->ambient ? tr("%1 · ambient").arg(translatedVerdict(point->verdict))
+                                  : translatedVerdict(point->verdict);
         case DetectorColumn:
             return translatedDetector(point->detector);
         case BandwidthColumn:

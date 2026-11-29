@@ -54,6 +54,9 @@ namespace peakemi::ui {
 /// Sampled densely enough that a logarithmic frequency axis stays smooth.
 [[nodiscard]] QVector<QPointF> limitPoints(const LimitLine& limit, FrequencyRange span);
 
+/// An ambient scan, in grey, to be drawn under the measurement.
+[[nodiscard]] PlotSeries ambientSeries(const Trace& ambient);
+
 /// A session's graph labels for the plot, and back.
 [[nodiscard]] QVector<PlotLabel> plotLabels(const std::vector<GraphLabel>& labels);
 [[nodiscard]] std::vector<GraphLabel> graphLabels(const QVector<PlotLabel>& labels);

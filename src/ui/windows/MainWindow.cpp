@@ -1,3 +1,4 @@
+#include <peakemi/core/Ambient.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/LimitEvaluator.h>
 #include <peakemi/core/Logging.h>
@@ -351,6 +352,23 @@ void MainWindow::createMenus()
     runMenu->addAction(m_startAction);
     runMenu->addAction(m_pauseAction);
     runMenu->addAction(m_abortAction);
+    runMenu->addSeparator();
+    auto* ambient = runMenu->addAction(tr("&Ambient scan…"), this, &MainWindow::runAmbientScan);
+    ambient->setObjectName(QStringLiteral("actionAmbientScan"));
+    ambient->setStatusTip(tr("Scan with the equipment under test switched off; verified points "
+                             "the ambient comes within 6 dB of are marked \"ambient\""));
+    ambient->setEnabled(m_startAction->isEnabled());
+    connect(m_startAction, &QAction::changed, ambient, [this, ambient] {
+        ambient->setEnabled(m_startAction->isEnabled());
+    });
+    auto* clearAmbient = runMenu->addAction(tr("Clear ambient"), this, [this] {
+        m_session.ambient.reset();
+        m_plot->removeSeries(QStringLiteral("ambient"));
+        markAmbientPoints();
+        m_dirty = true;
+        updateWindowTitle();
+    });
+    clearAmbient->setObjectName(QStringLiteral("actionClearAmbient"));
     runMenu->addSeparator();
     runMenu->addAction(m_disconnectAction);
     runMenu->addSeparator();
@@ -949,6 +967,18 @@ void MainWindow::fitView()
     m_plot->setFrequencyRange(m_session.config.span);
 }
 
+void MainWindow::markAmbientPoints()
+{
+    if (m_session.ambient) {
+        markAmbient(m_session.results, *m_session.ambient);
+    } else {
+        for (auto& point : m_session.results) {
+            point.ambient = false;
+        }
+    }
+    m_resultsDock->setPoints(m_session.results);
+}
+
 void MainWindow::chooseLimits(std::vector<LimitLine> limits)
 {
     auto config = m_configDock->configuration();
@@ -1138,7 +1168,7 @@ void MainWindow::onRunFinished(const Session& session)
     }
     m_session.results = session.results;
     m_session.meta = session.meta;
-    m_resultsDock->setPoints(session.results);
+    markAmbientPoints();
     m_judgedLimits.clear();
     m_judgedLimits.reserve(m_session.config.limits.size());
     for (const auto& limit : m_session.config.limits) {
@@ -1153,7 +1183,12 @@ void MainWindow::onRunFinished(const Session& session)
     // File what was measured under the campaign test it was measured for.
     const auto campaignRun = std::exchange(m_campaignRun, CampaignRun::None);
     if (campaignRun == CampaignRun::Ambient && !m_session.traces.empty()) {
-        m_campaignDock->attachAmbient(m_session.traces.back());
+        if (m_campaignDock->activeTest() != nullptr) {
+            m_campaignDock->attachAmbient(m_session.traces.back());
+        }
+        m_session.ambient = m_session.traces.back();
+        m_plot->setSeries(ambientSeries(*m_session.ambient));
+        log(tr("Ambient scan kept; the next run's points are compared with it."));
     } else if (campaignRun == CampaignRun::Test) {
         Session measured = m_session;
         const auto first = std::min(m_runFirstTrace, measured.traces.size());
@@ -1206,7 +1241,9 @@ void MainWindow::startRun()
     if (campaignRun == CampaignRun::None && test != nullptr && !m_campaignDock->isLocked()) {
         campaignRun = CampaignRun::Test;
     }
-    m_campaignRun = test != nullptr ? campaignRun : CampaignRun::None;
+    // An ambient scan needs no test: on the bench it is the session's own.
+    m_campaignRun =
+        test != nullptr || campaignRun == CampaignRun::Ambient ? campaignRun : CampaignRun::None;
     m_runFirstTrace = m_session.traces.size();
 
     m_controller->setConfiguration(m_session.config);
@@ -1217,8 +1254,12 @@ void MainWindow::startRun()
             log(tr("Run started for test '%1'.").arg(QString::fromStdString(test->name)));
             break;
         case CampaignRun::Ambient:
-            log(tr("Ambient scan started for test '%1'; switch the equipment under test off.")
-                    .arg(QString::fromStdString(test->name)));
+            if (test != nullptr) {
+                log(tr("Ambient scan started for test '%1'; switch the equipment under test off.")
+                        .arg(QString::fromStdString(test->name)));
+            } else {
+                log(tr("Ambient scan started; the equipment under test is switched off."));
+            }
             break;
         case CampaignRun::None:
             log(tr("Run started."));
@@ -1238,15 +1279,16 @@ void MainWindow::runCampaignTest()
 void MainWindow::runAmbientScan()
 {
     const auto* test = m_campaignDock->activeTest();
-    if (test == nullptr) {
-        return;
-    }
-    if (QMessageBox::question(this,
-                              tr("Ambient scan"),
-                              tr("Switch the equipment under test off, then start the ambient "
-                                 "scan for '%1'.")
-                                  .arg(QString::fromStdString(test->name)),
-                              QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+    const auto question = test != nullptr
+                              ? tr("Switch the equipment under test off, then start the ambient "
+                                   "scan for '%1'.")
+                                    .arg(QString::fromStdString(test->name))
+                              : tr("Switch the equipment under test off, then start the ambient "
+                                   "scan. Verified points the ambient comes within 6 dB of are "
+                                   "marked \"ambient\".");
+    if (QMessageBox::question(
+            this, tr("Ambient scan"), question, QMessageBox::Ok | QMessageBox::Cancel) !=
+        QMessageBox::Ok)
     {
         return;
     }
@@ -1275,8 +1317,13 @@ void MainWindow::onTestSelected(const CampaignTest& test)
     m_selectedFrequency = Hertz{0};
     m_plot->setMarkers({});
     showTest(*m_plot, test);
-    m_resultsDock->setPoints(test.session ? test.session->results
-                                          : std::vector<MeasurementPoint>{});
+    // The test's ambient scan is the one its points are compared with.
+    m_session.ambient = test.ambient;
+    auto points = test.session ? test.session->results : std::vector<MeasurementPoint>{};
+    if (test.ambient) {
+        markAmbient(points, *test.ambient);
+    }
+    m_resultsDock->setPoints(points);
     m_judgedLimits.clear();
     m_judgedLimits.reserve(m_session.config.limits.size());
     for (const auto& limit : m_session.config.limits) {
@@ -1703,6 +1750,9 @@ void MainWindow::openSessionFile(const QString& path)
     }
     m_plot->clearSeries();
     m_plot->setLabels(plotLabels(m_session.labels));
+    if (m_session.ambient) {
+        m_plot->setSeries(ambientSeries(*m_session.ambient));
+    }
     m_plot->setVerdict(
         plotVerdict(m_session.results, m_session.config.limits, !m_session.traces.empty()));
     showLimitOverlays();

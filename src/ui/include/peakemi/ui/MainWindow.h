@@ -118,6 +118,8 @@ private:
     /// Judge the run against @p limits from now on: their band, detector and
     /// lines on the plot.
     void chooseLimits(std::vector<LimitLine> limits);
+    /// Compare the verified points with the session's ambient scan, if any.
+    void markAmbientPoints();
     bool rejudgeMeasurement();
     /// The chosen span across, the limit lines and the measurement in it up
     /// and down: what a change of limits should show.

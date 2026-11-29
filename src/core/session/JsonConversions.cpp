@@ -331,7 +331,8 @@ Json toJson(const MeasurementPoint& value)
                 {"verdict", verdictKey(value.verdict)},
                 {"instrument", toJson(value.instrument)},
                 {"measured_at", timeToJson(value.measuredAt)},
-                {"pass", value.pass}};
+                {"pass", value.pass},
+                {"ambient", value.ambient}};
 }
 
 Result<MeasurementPoint> measurementPointFromJson(const Json& json)
@@ -363,6 +364,7 @@ Result<MeasurementPoint> measurementPointFromJson(const Json& json)
     }
     point.measuredAt = timeFromJson(json, "measured_at");
     point.pass = get<int>(json, "pass", 1);
+    point.ambient = get<bool>(json, "ambient", false);
     return point;
 }
 

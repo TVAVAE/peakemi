@@ -32,6 +32,9 @@ struct MeasurementPoint
     InstrumentId instrument;
     TimePoint measuredAt{};
     int pass{1}; ///< index of the max-hold pass this value came from (FR-RUN-8)
+    /// The ambient comes within a few dB of this level: it may not be the
+    /// equipment's own (see markAmbient()).
+    bool ambient{false};
 
     friend bool operator==(const MeasurementPoint&, const MeasurementPoint&) = default;
 };

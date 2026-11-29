@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include <peakemi/core/Ambient.h>
 #include <peakemi/core/Capabilities.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/RunConfiguration.h>
@@ -95,6 +96,7 @@ private slots:
     void overallVerdictIsTheWorstOne();
     void segmentPlanningSplitsWideSpans();
     void sweepSegmentsSetEachBandsSettings();
+    void pointsNearTheAmbientAreMarked();
     void phase2UsesTheMandatedBandwidth();
     void configurationValidationCatchesMistakes();
     void capabilityValidationIsActionable();
@@ -240,6 +242,49 @@ void SessionTest::segmentPlanningSplitsWideSpans()
 
     config.span = FrequencyRange{megahertz(60), megahertz(30)};
     QVERIFY(config.planSegments().empty());
+}
+
+void SessionTest::pointsNearTheAmbientAreMarked()
+{
+    // An ambient of 20 dBuV/m everywhere, with an FM carrier of 50 dBuV/m at
+    // 100 MHz.
+    Trace ambient;
+    ambient.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(230)}, 201);
+    ambient.amplitudes.assign(201, 20.0);
+    ambient.amplitudes[70] = 50.0; // 100 MHz
+    ambient.unit = AmplitudeUnit::dBuV_per_m;
+
+    const auto point = [](Hertz frequency, double level) {
+        MeasurementPoint measured;
+        measured.frequency = frequency;
+        measured.correctedAmplitude = level;
+        measured.rbw = kilohertz(120);
+        measured.verdict = Verdict::Fail;
+        return measured;
+    };
+    std::vector<MeasurementPoint> points{point(megahertz(100), 52.0),  // the carrier
+                                         point(megahertz(150), 45.0),  // well above ambient
+                                         point(megahertz(60), 24.0),   // in the noise
+                                         point(megahertz(500), 40.0)}; // no ambient there
+    markAmbient(points, ambient);
+    QVERIFY(points[0].ambient);
+    QVERIFY(!points[1].ambient);
+    QVERIFY(points[2].ambient);
+    QVERIFY(!points[3].ambient);
+    // The verdict is the operator's to judge, not excused.
+    QCOMPARE(points[0].verdict, Verdict::Fail);
+    QCOMPARE(ambientLevelAt(ambient, megahertz(100), kilohertz(120)), 50.0);
+    QVERIFY(std::isnan(ambientLevelAt(ambient, megahertz(500), kilohertz(120))));
+
+    // Kept with the session.
+    auto session = makeSession();
+    session.ambient = ambient;
+    session.results.front().ambient = true;
+    const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
+    QVERIFY(restored.has_value());
+    QVERIFY(restored->ambient.has_value());
+    QCOMPARE(restored->ambient->amplitudes, ambient.amplitudes);
+    QVERIFY(restored->results.front().ambient);
 }
 
 void SessionTest::sweepSegmentsSetEachBandsSettings()

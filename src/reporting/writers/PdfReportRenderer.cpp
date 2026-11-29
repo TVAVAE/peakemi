@@ -451,7 +451,9 @@ Status PdfReportRenderer::render(const Session& session,
                  number(point.limitValue),
                  number(point.marginDb, 1),
                  qs(detectorKey(point.detector)),
-                 qs(verdictKey(point.verdict)).toUpper()},
+                 point.ambient
+                     ? QObject::tr("%1 (ambient)").arg(qs(verdictKey(point.verdict)).toUpper())
+                     : qs(verdictKey(point.verdict)).toUpper()},
                 verdictColour(point.verdict),
                 tableFont);
     }

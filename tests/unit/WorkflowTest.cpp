@@ -25,6 +25,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QLineEdit>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTableWidget>
@@ -74,6 +76,7 @@ private slots:
     void sweepSegmentsAreEditedInTheRunSettings();
     void harmonicsAreDrawnAndTheCalculatorOpens();
     void labelsAreDraggedOnTheGraph();
+    void anAmbientScanMarksThePointsItExplains();
 };
 
 void WorkflowTest::initTestCase()
@@ -466,6 +469,63 @@ void WorkflowTest::labelsAreDraggedOnTheGraph()
     QVERIFY(std::abs(changed.front().position.y() - 40.0) < 1.0);
     // The graph itself was not zoomed by the drag.
     QVERIFY(std::abs(plot.view().left() - 30e6) < 1.0);
+}
+
+void WorkflowTest::anAmbientScanMarksThePointsItExplains()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* results = window.findChild<ui::ResultsDock*>();
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    auto* ambient = window.findChild<QAction*>(QStringLiteral("actionAmbientScan"));
+    QVERIFY(instruments != nullptr && config != nullptr && results != nullptr && plot != nullptr &&
+            start != nullptr && ambient != nullptr);
+
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled() && ambient->isEnabled(); }, 10000));
+    auto run = config->configuration();
+    run.dwellTime = std::chrono::milliseconds{20};
+    run.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    run.span = FrequencyRange{megahertz(30), gigahertz(1.0)};
+    config->setConfiguration(run);
+
+    // The ambient scan, answered as the operator would.
+    QTimer::singleShot(0, &window, [] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            box->button(QMessageBox::Ok)->click();
+        }
+    });
+    ambient->trigger();
+    QVERIFY(waitUntil([&] { return !start->isEnabled(); }, 5000));
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 60000));
+    QVERIFY(plot->seriesIds().contains(QStringLiteral("ambient")));
+    QVERIFY(results->points().empty());
+
+    // The simulator cannot switch the equipment off: what it measures next is
+    // all in the ambient, and every point says so.
+    start->trigger();
+    QVERIFY(waitUntil([&] { return !start->isEnabled(); }, 5000));
+    QVERIFY(waitUntil([&] { return start->isEnabled() && !results->points().empty(); }, 60000));
+    for (const auto& point : results->points()) {
+        QVERIFY(point.ambient);
+    }
+    QVERIFY(window.session().ambient.has_value());
+
+    // Cleared, the marks go with it.
+    window.findChild<QAction*>(QStringLiteral("actionClearAmbient"))->trigger();
+    QVERIFY(!plot->seriesIds().contains(QStringLiteral("ambient")));
+    for (const auto& point : results->points()) {
+        QVERIFY(!point.ambient);
+    }
 }
 
 QTEST_MAIN(WorkflowTest)

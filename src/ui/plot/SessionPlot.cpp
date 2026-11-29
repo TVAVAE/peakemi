@@ -205,6 +205,16 @@ PlotVerdict plotVerdict(const std::vector<MeasurementPoint>& results,
     return verdict;
 }
 
+PlotSeries ambientSeries(const Trace& ambient)
+{
+    PlotSeries series;
+    series.id = QStringLiteral("ambient");
+    series.label = QObject::tr("Ambient (EUT off)");
+    series.colour = QColor{0x8A, 0x8F, 0x98};
+    series.points = tracePoints(ambient);
+    return series;
+}
+
 QVector<PlotLabel> plotLabels(const std::vector<GraphLabel>& labels)
 {
     QVector<PlotLabel> result;
@@ -240,6 +250,9 @@ void showSession(IPlotBackend& plot, const Session& session)
 
     AmplitudeUnit unit =
         session.config.limits.empty() ? AmplitudeUnit::dBuV : session.config.limits.front().unit;
+    if (session.ambient) {
+        plot.setSeries(ambientSeries(*session.ambient));
+    }
     if (!session.traces.empty()) {
         const auto& trace = session.traces.back();
         unit = trace.unit;

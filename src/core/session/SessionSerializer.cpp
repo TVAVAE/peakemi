@@ -32,14 +32,16 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
                               {"text", label.text}});
     }
 
-    const Json document{{"schema", SchemaName},
-                        {"schema_version", CurrentSchemaVersion},
-                        {"meta", json_io::toJson(session.meta)},
-                        {"config", json_io::toJson(session.config)},
-                        {"traces", std::move(traces)},
-                        {"results", std::move(results)},
-                        {"labels", std::move(labels)},
-                        {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
+    const Json document{
+        {"schema", SchemaName},
+        {"schema_version", CurrentSchemaVersion},
+        {"meta", json_io::toJson(session.meta)},
+        {"config", json_io::toJson(session.config)},
+        {"traces", std::move(traces)},
+        {"results", std::move(results)},
+        {"labels", std::move(labels)},
+        {"ambient", session.ambient ? json_io::toJson(*session.ambient) : Json(nullptr)},
+        {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
 }
 
@@ -103,6 +105,13 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
                            .level = label.value("level", 0.0),
                            .text = label.value("text", std::string{})});
         }
+    }
+    if (document.contains("ambient") && document.at("ambient").is_object()) {
+        auto ambient = json_io::traceFromJson(document.at("ambient"));
+        if (!ambient) {
+            return std::unexpected(ambient.error());
+        }
+        session.ambient = std::move(*ambient);
     }
     if (document.contains("setup") && document.at("setup").is_object()) {
         auto setup = json_io::testSetupFromJson(document.at("setup"));

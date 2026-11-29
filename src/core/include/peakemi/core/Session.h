@@ -48,6 +48,9 @@ struct Session
     std::vector<Trace> traces;
     std::vector<MeasurementPoint> results;
     std::vector<GraphLabel> labels;
+    /// A scan with the equipment switched off, to tell its emissions from
+    /// the ambient.
+    std::optional<Trace> ambient;
     /// The bench it was measured on, as it was when chosen: a copy, so the
     /// session documents the set-up even after the library's entry changes.
     std::optional<TestSetup> setup;
