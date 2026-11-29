@@ -36,6 +36,7 @@
 #include <peakemi/ui/SetupLibraryDialog.h>
 #include <peakemi/ui/Theme.h>
 #include <peakemi/ui/TracesDock.h>
+#include <peakemi/ui/WaterfallView.h>
 
 #include <QActionGroup>
 #include <QApplication>
@@ -45,6 +46,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QDockWidget>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -747,10 +749,19 @@ void MainWindow::createDocks()
     connect(m_plot, &PainterPlotBackend::measurePeakRequested, this, [this](double frequency) {
         verifyFrequencies({Hertz{static_cast<std::int64_t>(std::llround(frequency))}});
     });
-    // Results, references and the log share one strip under the spectrum:
-    // tabs that stay where they are, and the strip folds away as one.
+    // Live sweeps over time, to catch what comes and goes.
+    m_waterfallDock = new QDockWidget{tr("Waterfall"), this};
+    m_waterfallDock->setObjectName(QStringLiteral("waterfallDock"));
+    m_waterfall = new WaterfallView{m_waterfallDock};
+    m_waterfallDock->setWidget(m_waterfall);
+    addDockWidget(Qt::BottomDockWidgetArea, m_waterfallDock);
+    tabifyDockWidget(m_resultsDock, m_waterfallDock);
+    // Results, references, the waterfall and the log share one strip under
+    // the spectrum: tabs that stay where they are, and the strip folds away
+    // as one.
     for (QDockWidget* dock : {static_cast<QDockWidget*>(m_resultsDock),
                               static_cast<QDockWidget*>(m_tracesDock),
+                              m_waterfallDock,
                               static_cast<QDockWidget*>(m_logDock)})
     {
         embed(dock);
@@ -767,6 +778,7 @@ void MainWindow::createDocks()
     connect(m_bottomStripAction, &QAction::toggled, this, [this](bool shown) {
         for (QDockWidget* dock : {static_cast<QDockWidget*>(m_resultsDock),
                                   static_cast<QDockWidget*>(m_tracesDock),
+                                  m_waterfallDock,
                                   static_cast<QDockWidget*>(m_logDock)})
         {
             dock->setVisible(shown);
@@ -1022,6 +1034,7 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
         // Drawn and gone: a live sweep is not part of the session, though the
         // last one can be kept as a reference.
         m_tracesDock->setCurrentTrace(*trace);
+        m_waterfall->addSweep(*trace);
         PlotSeries live;
         live.id = QStringLiteral("trace:live");
         live.label = tr("Live");
@@ -1116,6 +1129,11 @@ void MainWindow::toggleLive(bool on)
     m_live = true;
     m_liveSweeps = 0;
     m_maxHold.reset();
+    // A new waterfall, in view.
+    m_waterfall->clear();
+    if (m_bottomStripAction->isChecked()) {
+        m_waterfallDock->raise();
+    }
     m_controller->setConfiguration(config);
     m_controller->setSessionMeta(m_session.meta);
     m_controller->start();

@@ -21,6 +21,7 @@ peakemi_add_module(ui
         plot/CampaignPlot.cpp
         plot/PainterPlotBackend.cpp
         plot/SessionPlot.cpp
+        plot/WaterfallView.cpp
         theme/Theme.cpp
         widgets/SetupDiagramView.cpp
         windows/MainWindow.cpp
@@ -41,6 +42,7 @@ peakemi_add_module(ui
         include/peakemi/ui/RunConfigDock.h
         include/peakemi/ui/RunController.h
         include/peakemi/ui/SessionPlot.h
+        include/peakemi/ui/WaterfallView.h
         include/peakemi/ui/CalculatorDialog.h
         include/peakemi/ui/SessionSetupDialog.h
         include/peakemi/ui/SetupDiagramView.h

@@ -16,6 +16,7 @@
 #include <peakemi/ui/RunConfigDock.h>
 #include <peakemi/ui/SessionPlot.h>
 #include <peakemi/ui/SetupLibraryDialog.h>
+#include <peakemi/ui/WaterfallView.h>
 
 #include <QAction>
 #include <QApplication>
@@ -78,6 +79,7 @@ private slots:
     void labelsAreDraggedOnTheGraph();
     void anAmbientScanMarksThePointsItExplains();
     void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
+    void theWaterfallStacksSweeps();
 };
 
 void WorkflowTest::initTestCase()
@@ -583,6 +585,9 @@ void WorkflowTest::liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked()
     QVERIFY(live->isEnabled());
     QVERIFY(waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:maxhold")); },
                       30000));
+    auto* waterfall = window.findChild<ui::WaterfallView*>();
+    QVERIFY(waterfall != nullptr);
+    QVERIFY(waterfall->rowCount() >= 1);
     live->setChecked(false);
     QVERIFY(waitUntil([&] { return start->isEnabled(); }, 30000));
     QVERIFY(!live->isChecked());
@@ -602,6 +607,36 @@ void WorkflowTest::liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked()
     QVERIFY(plot->seriesIds().contains(QStringLiteral("noisefloor")));
     QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
     answer.stop();
+}
+
+void WorkflowTest::theWaterfallStacksSweeps()
+{
+    ui::WaterfallView waterfall;
+    waterfall.resize(600, 300);
+    Trace sweep;
+    sweep.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(230)}, 101);
+    sweep.amplitudes.assign(101, 20.0);
+    sweep.unit = AmplitudeUnit::dBuV_per_m;
+    for (int i = 0; i < 5; ++i) {
+        sweep.amplitudes[50] = i % 2 == 0 ? 60.0 : 20.0; // a burst every other sweep
+        waterfall.addSweep(sweep);
+    }
+    QCOMPARE(waterfall.rowCount(), 5);
+    // From the quietest to the loudest: blue to red.
+    QVERIFY(waterfall.colourFor(20.0).blue() > waterfall.colourFor(20.0).red());
+    QVERIFY(waterfall.colourFor(60.0).red() > waterfall.colourFor(60.0).blue());
+    QVERIFY(!waterfall.grab().isNull());
+
+    // Another span starts again; the oldest go beyond the most it keeps.
+    sweep.axis = FrequencyAxis::linear(FrequencyRange{megahertz(230), gigahertz(1.0)}, 101);
+    waterfall.addSweep(sweep);
+    QCOMPARE(waterfall.rowCount(), 1);
+    for (int i = 0; i < ui::WaterfallView::MaximumRows + 10; ++i) {
+        waterfall.addSweep(sweep);
+    }
+    QCOMPARE(waterfall.rowCount(), ui::WaterfallView::MaximumRows);
+    waterfall.clear();
+    QCOMPARE(waterfall.rowCount(), 0);
 }
 
 QTEST_MAIN(WorkflowTest)

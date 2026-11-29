@@ -24,6 +24,8 @@ class QToolButton;
 
 namespace peakemi::ui {
 
+class WaterfallView;
+
 class CampaignDock;
 class InstrumentDock;
 class LogDock;
@@ -218,6 +220,8 @@ private:
     };
     CampaignRun m_campaignRun{CampaignRun::None};
     QAction* m_liveAction{nullptr};
+    QDockWidget* m_waterfallDock{nullptr};
+    WaterfallView* m_waterfall{nullptr};
     QAction* m_maxHoldAction{nullptr};
     /// A live run in progress, its sweeps so far, and the max-hold of them.
     bool m_live{false};
