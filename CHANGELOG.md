@@ -13,8 +13,8 @@ kept ready to offer upstream; they stay for the history.
 
 Live sweeping with a waterfall for debugging, a check that the bench sees what it judges,
 before/after and H/V comparisons, measurement uncertainty in the verdict, radio bands on the
-plot, analyzer marker keys, the whole test plan in one go, and the analyzer's own screen in the
-report.
+plot, analyzer marker keys, the whole test plan in one go, the analyzer's own screen in the
+report, an overload warning, a daily bench check, a run history and an Excel export.
 
 ### Added
 
@@ -57,6 +57,20 @@ report.
 - **The analyzer's own screen**: *Run ▸ Analyzer screenshot* keeps the instrument's screen with
   the session, shows it, and prints it in the report. On the R&S FSL as a PNG hardcopy read back
   over the network -- written from the operating manual, to be tried on an instrument.
+- **Overload warning**: a sweep that reaches its reference level is reported once -- in the
+  log, the status bar and a red OVLD on the plot -- kept with the session and printed in the
+  report: the reading there may be clipped, and the input may be taking more than it should. With
+  *Stop when a sweep reaches the reference level* in Run settings the run stops instead.
+- **Daily bench check**: *Run ▸ Bench check…* measures a reference source -- a comb generator in
+  place of the equipment -- with the set-up's settings. The first time it becomes the set-up's
+  reference; after that each of its lines is held against it within 2 dB, and PeakEmi says
+  whether the bench reads as it did and where it is furthest off. The check is kept with the
+  session and named in the report.
+- **Run history**: *File ▸ Run history…* (Ctrl+H) lists every saved run -- the autosaves and the
+  folders sessions are saved in -- per equipment under test, with its worst margin, above a chart
+  of that margin run by run against the limit. Double-click opens a run.
+- **Excel export**: *File ▸ Export to Excel…* writes an .xlsx with a sheet each for the summary,
+  the verified points, the comparison with an earlier run and the last scan, numbers as numbers.
 
 ## [0.7.0] – 2026-11-29
 

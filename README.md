@@ -244,7 +244,8 @@ there on its own. The last step renders pages of the sample reports and needs Py
   two markers with their delta; harmonic markers at 2f, 3f, ... of a peak; labels on the
   graph; analyzer-style marker keys; radio bands shaded on the plot; live sweeping with max-hold,
   min-hold, average and a waterfall for debugging; the analyzer's own screen in the report; a
-  noise-floor check; an
+  noise-floor check; an overload warning; a daily bench check against a reference source; a run
+  history with each equipment's worst margin over time; an Excel export; an
   ambient scan that marks the points it may explain; before/after and worst-case-of-positions
   comparisons; measurement uncertainty in the verdict as CISPR 16-4-2 brings it in; an EMC
   calculator

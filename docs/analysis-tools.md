@@ -128,6 +128,26 @@ seconds, a regulator that only switches under load -- is a broken one, where a m
 show only its peak. Hover over it for the frequency, level and how long ago. It keeps the last
 400 sweeps and starts again with a new live run or another span.
 
+## Overload warning
+
+Every sweep is checked against its reference level. One that reaches it -- within half a dB --
+is reported once a run: in the log, in the status bar, and as a red **OVLD** in the corner of the
+plot, and the warning is kept with the session and printed in its report. A reading there may be
+clipped, and a signal that strong may be more than the analyzer's input should take: raise the
+reference level or the attenuation, or put an attenuator or limiter in front. With *Stop when a
+sweep reaches the reference level* in Run settings, the run stops instead of going on.
+
+## Bench check
+
+*Run ▸ Bench check…* checks the bench before measuring with a reference source -- a comb
+generator connected in place of the equipment under test -- measured with the chosen set-up's
+settings. The first time, the measurement becomes the set-up's reference, taken when the bench
+is known to be right. After that, each line of the reference -- the strongest 100 that stand
+6 dB above the trace around them -- is read again and held against it within 2 dB. PeakEmi says
+whether the bench reads as it did, and where it is furthest off: a cable, attenuator or LISN gone
+bad, or a setting changed, shows there. *New reference* in the same dialog measures it again.
+The check is kept with the session and named in its report.
+
 ## Noise floor check
 
 *Run ▸ Noise floor check…* scans the span with the bench's own noise: the analyzer input
@@ -157,6 +177,25 @@ in the report. The R&S FSL makes a PNG hardcopy to a file in its user folder, wh
 back and deletes; this is written from the FSL operating manual and still to be tried on an
 instrument. The simulated analyzer returns a small made-up screen; other analyzers say they
 cannot yet.
+
+## Run history
+
+*File ▸ Run history…* (Ctrl+H) reads every saved run: the autosaves, where every run is kept,
+the folders sessions have been saved in, and folders added with **Add folder…**. It shows one
+equipment under test at a time -- the one measured last first, or all of them -- with each run's
+date, position, limits, verified points, worst margin and where, and verdict, newest at the top.
+Above the table a chart draws the worst margin run by run against the limit at 0 dB, so a design
+getting better, or worse, from one revision to the next shows at a glance. Double-click a run, or
+**Open**, to open it.
+
+## Excel export
+
+*File ▸ Export to Excel…* writes the session as an .xlsx workbook: **Summary** (the equipment,
+the limits, the verdict and worst margin, the uncertainty, the bench check, the warnings and the
+pre-compliance notice), **Results** (every verified point with its level, limit, margin,
+detector, verdict, ambient mark, position, bandwidth and dwell), **Compared** when the session is
+compared with an earlier one, and **Trace** with the last scan. Numbers are numbers, so they sort,
+filter and chart in Excel.
 
 ## Worst case of positions
 
