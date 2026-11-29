@@ -4,6 +4,7 @@
 #include <peakemi/core/LimitEvaluator.h>
 #include <peakemi/core/LimitLine.h>
 #include <peakemi/core/LimitLineIo.h>
+#include <peakemi/core/MeasurementUncertainty.h>
 #include <peakemi/core/NoiseFloor.h>
 #include <peakemi/core/RunConfiguration.h>
 
@@ -49,6 +50,7 @@ private slots:
     void eachDetectorIsJudgedAgainstItsOwnLimit();
     void theCatalogueCoversMoreStandards();
     void theNoiseFloorIsHeldAgainstTheLimit();
+    void aLessCertainBenchJudgesItsReadingsRaised();
     void bothDetectorsAreVerifiedForAPairOfLimits();
     void worstCasePerBand();
     void csvRoundTrip();
@@ -174,6 +176,37 @@ void LimitsTest::evaluatorClassifiesVerdicts()
     QCOMPARE(evaluator.evaluate(megahertz(100), 36.0).verdict, Verdict::Marginal);
     QCOMPARE(evaluator.evaluate(megahertz(100), 41.0).verdict, Verdict::Fail);
     QCOMPARE(evaluator.evaluate(megahertz(10), 41.0).verdict, Verdict::Unknown);
+}
+
+void LimitsTest::aLessCertainBenchJudgesItsReadingsRaised()
+{
+    using enum EmissionKind;
+    QCOMPARE(cisprUncertainty(kilohertz(100), Conducted), std::optional<double>{3.8});
+    QCOMPARE(cisprUncertainty(megahertz(1), Conducted), std::optional<double>{3.4});
+    QCOMPARE(cisprUncertainty(megahertz(100), Radiated), std::optional<double>{6.3});
+    QCOMPARE(cisprUncertainty(gigahertz(3.0), Radiated), std::optional<double>{5.2});
+    QVERIFY(!cisprUncertainty(megahertz(100), Conducted).has_value());
+
+    // 5 dB on a conducted bench is 1.6 dB more than U_cispr; on a radiated
+    // one it is within it.
+    QVERIFY(std::abs(uncertaintyAllowance(5.0, megahertz(1), Conducted) - 1.6) < 1e-9);
+    QCOMPARE(uncertaintyAllowance(5.0, megahertz(100), Radiated), 0.0);
+    QCOMPARE(uncertaintyAllowance(std::nullopt, megahertz(1), Conducted), 0.0);
+
+    // 1 dB under the 56 dBuV quasi-peak limit at 1 MHz: a pass as measured, a
+    // fail on a bench 1.6 dB less certain than the standard allows.
+    const LimitEvaluator evaluator{{*builtInLimitLine("CISPR 32 Class B conducted (QP)")}, 6.0};
+    const auto asMeasured =
+        judgeWithUncertainty(evaluator, megahertz(1), 55.0, Detector::QuasiPeak, std::nullopt);
+    QCOMPARE(asMeasured.marginDb, 1.0);
+    QVERIFY(asMeasured.verdict != Verdict::Fail);
+    double allowance = 0.0;
+    const auto raised =
+        judgeWithUncertainty(evaluator, megahertz(1), 55.0, Detector::QuasiPeak, 5.0, &allowance);
+    QVERIFY(std::abs(allowance - 1.6) < 1e-9);
+    QVERIFY(std::abs(raised.marginDb + 0.6) < 1e-9);
+    QCOMPARE(raised.verdict, Verdict::Fail);
+    QCOMPARE(raised.amplitude, 55.0); // the reading itself as measured
 }
 
 void LimitsTest::theNoiseFloorIsHeldAgainstTheLimit()

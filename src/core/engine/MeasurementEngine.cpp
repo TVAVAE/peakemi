@@ -2,6 +2,7 @@
 #include <peakemi/core/CorrectionTable.h>
 #include <peakemi/core/Logging.h>
 #include <peakemi/core/MeasurementEngine.h>
+#include <peakemi/core/MeasurementUncertainty.h>
 #include <peakemi/core/SessionSerializer.h>
 
 #include <QElapsedTimer>
@@ -322,7 +323,14 @@ MeasurementEngine::verifyPeak(const PeakCandidate& candidate, int pass, Detector
     const double corrected = rawAmplitude + correction;
     // Judged against the limits for the detector it was measured with.
     const SweepParams measured = m_capabilities.coerce(params);
-    const auto margin = m_evaluator.evaluate(candidate.frequency, corrected, measured.detector);
+    // With the lab's uncertainty, where it exceeds the standard's.
+    double allowance = 0.0;
+    const auto margin = judgeWithUncertainty(m_evaluator,
+                                             candidate.frequency,
+                                             corrected,
+                                             measured.detector,
+                                             m_config.labUncertaintyDb,
+                                             &allowance);
 
     MeasurementPoint point;
     point.frequency = candidate.frequency;
@@ -351,6 +359,7 @@ MeasurementEngine::verifyPeak(const PeakCandidate& candidate, int pass, Detector
     point.measuredAt = std::chrono::system_clock::now();
     point.pass = pass;
     point.position = m_meta.position;
+    point.uncertaintyAllowanceDb = allowance;
 
     auto identity = m_driver->identify();
     if (identity) {

@@ -282,6 +282,23 @@ Status PdfReportRenderer::render(const Session& session,
                      QObject::tr("Overall result"),
                      qs(verdictKey(session.overallVerdict())).toUpper());
     }
+    if (session.config.labUncertaintyDb) {
+        const bool added = std::ranges::any_of(session.results, [](const MeasurementPoint& point) {
+            return point.uncertaintyAllowanceDb > 0.0;
+        });
+        drawKeyValue(
+            painter,
+            cursor,
+            keyFont,
+            bodyFont,
+            QObject::tr("Measurement uncertainty"),
+            added ? QObject::tr("U_lab %1 dB (k = 2), above U_cispr: the margins and verdicts "
+                                "include the difference, as CISPR 16-4-2 requires")
+                        .arg(*session.config.labUncertaintyDb, 0, 'f', 1)
+                  : QObject::tr("U_lab %1 dB (k = 2), within U_cispr: readings judged as "
+                                "measured")
+                        .arg(*session.config.labUncertaintyDb, 0, 'f', 1));
+    }
     if (session.noiseFloor) {
         const auto check = checkNoiseFloor(*session.noiseFloor, session.config.limits);
         if (check.valid) {

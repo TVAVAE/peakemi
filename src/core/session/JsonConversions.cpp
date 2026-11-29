@@ -333,7 +333,8 @@ Json toJson(const MeasurementPoint& value)
                 {"measured_at", timeToJson(value.measuredAt)},
                 {"pass", value.pass},
                 {"ambient", value.ambient},
-                {"position", value.position}};
+                {"position", value.position},
+                {"uncertainty_allowance_db", value.uncertaintyAllowanceDb}};
 }
 
 Result<MeasurementPoint> measurementPointFromJson(const Json& json)
@@ -367,6 +368,7 @@ Result<MeasurementPoint> measurementPointFromJson(const Json& json)
     point.pass = get<int>(json, "pass", 1);
     point.ambient = get<bool>(json, "ambient", false);
     point.position = get<std::string>(json, "position", {});
+    point.uncertaintyAllowanceDb = get<double>(json, "uncertainty_allowance_db", 0.0);
     return point;
 }
 
@@ -468,6 +470,8 @@ Json toJson(const RunConfiguration& value)
         {"max_retries", value.maxRetries},
         {"operation_timeout_ms", value.operationTimeout.count()},
         {"marginal_threshold_db", value.marginalThresholdDb},
+        {"lab_uncertainty_db",
+         value.labUncertaintyDb ? Json(*value.labUncertaintyDb) : Json(nullptr)},
         {"start_commands", value.startCommands},
         {"stop_commands", value.stopCommands},
         {"command_timeout_ms", value.commandTimeout.count()},
@@ -523,6 +527,9 @@ Result<RunConfiguration> runConfigurationFromJson(const Json& json)
         get<std::int64_t>(json, "operation_timeout_ms", config.operationTimeout.count())};
     config.marginalThresholdDb =
         get<double>(json, "marginal_threshold_db", config.marginalThresholdDb);
+    if (json.contains("lab_uncertainty_db") && json.at("lab_uncertainty_db").is_number()) {
+        config.labUncertaintyDb = json.at("lab_uncertainty_db").get<double>();
+    }
     config.startCommands = get<std::vector<std::string>>(json, "start_commands", {});
     config.stopCommands = get<std::vector<std::string>>(json, "stop_commands", {});
     config.commandTimeout = std::chrono::milliseconds{

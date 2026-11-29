@@ -82,6 +82,7 @@ private:
     std::vector<LimitLine> m_availableLimits;
     std::vector<SweepSegment> m_segments;
     QTableWidget* m_segmentTable{nullptr};
+    QDoubleSpinBox* m_labUncertainty{nullptr};
     QComboBox* m_commandDevice{nullptr};
     QLineEdit* m_commandAddress{nullptr};
     QSpinBox* m_commandSetting{nullptr};

@@ -282,6 +282,20 @@ void RunConfigDock::buildWidgets()
     m_marginalThreshold->setRange(0.0, 30.0);
     m_marginalThreshold->setSuffix(tr(" dB"));
     dwellForm->addRow(tr("Marginal below"), m_marginalThreshold);
+
+    m_labUncertainty = new QDoubleSpinBox{dwellGroup};
+    m_labUncertainty->setObjectName(QStringLiteral("labUncertainty"));
+    m_labUncertainty->setRange(0.0, 20.0);
+    m_labUncertainty->setDecimals(1);
+    m_labUncertainty->setSingleStep(0.1);
+    m_labUncertainty->setSuffix(tr(" dB"));
+    m_labUncertainty->setSpecialValueText(tr("Not given"));
+    m_labUncertainty->setToolTip(
+        tr("Your bench's expanded measurement uncertainty, k = 2. Where it is larger than the "
+           "CISPR 16-4-2 value (U_cispr: 3.4 dB conducted 150 kHz - 30 MHz, 6.3 dB radiated "
+           "30 MHz - 1 GHz, 5.2 dB 1 - 6 GHz), every reading is judged raised by the "
+           "difference."));
+    dwellForm->addRow(tr("Lab uncertainty (k = 2)"), m_labUncertainty);
     outer->addWidget(dwellGroup);
 
     // --- Commands around the run -------------------------------------------
@@ -424,6 +438,7 @@ void RunConfigDock::buildWidgets()
     connect(m_verificationSpan, &QDoubleSpinBox::valueChanged, this, notify);
     connect(m_passes, &QSpinBox::valueChanged, this, notify);
     connect(m_marginalThreshold, &QDoubleSpinBox::valueChanged, this, notify);
+    connect(m_labUncertainty, &QDoubleSpinBox::valueChanged, this, notify);
     connect(m_startCommands, &QPlainTextEdit::textChanged, this, notify);
     connect(m_stopCommands, &QPlainTextEdit::textChanged, this, notify);
     connect(m_commandAddress, &QLineEdit::textChanged, this, notify);
@@ -557,6 +572,9 @@ RunConfiguration RunConfigDock::configuration() const
     config.verificationSpan = kilohertz(m_verificationSpan->value());
     config.passes = m_passes->value();
     config.marginalThresholdDb = m_marginalThreshold->value();
+    if (m_labUncertainty->value() > 0.0) {
+        config.labUncertaintyDb = m_labUncertainty->value();
+    }
 
     config.startCommands = commandsFrom(m_startCommands);
     config.stopCommands = commandsFrom(m_stopCommands);
@@ -611,6 +629,7 @@ void RunConfigDock::setConfiguration(const RunConfiguration& config)
     m_verificationSpan->setValue(static_cast<double>(config.verificationSpan.value()) / 1000.0);
     m_passes->setValue(config.passes);
     m_marginalThreshold->setValue(config.marginalThresholdDb);
+    m_labUncertainty->setValue(config.labUncertaintyDb.value_or(0.0));
     m_startCommands->setPlainText(joinCommands(config.startCommands));
     m_stopCommands->setPlainText(joinCommands(config.stopCommands));
     {

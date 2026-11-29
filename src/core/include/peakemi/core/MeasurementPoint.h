@@ -38,6 +38,9 @@ struct MeasurementPoint
     /// The antenna polarisation or table position it was measured at, as the
     /// run's session named it; empty when none was.
     std::string position;
+    /// What the lab's measurement uncertainty added before the point was
+    /// judged: its margin and verdict include it, its level does not.
+    double uncertaintyAllowanceDb{0.0};
 
     friend bool operator==(const MeasurementPoint&, const MeasurementPoint&) = default;
 };

@@ -399,8 +399,10 @@ void WorkflowTest::sweepSegmentsAreEditedInTheRunSettings()
                                                .baudRate = 19200,
                                                .terminator = "\r",
                                                .defaultTimeout = config.commandTimeout};
+    config.labUncertaintyDb = 4.2;
     dock.setConfiguration(config);
     QCOMPARE(dock.configuration().commandDevice, config.commandDevice);
+    QCOMPARE(dock.configuration().labUncertaintyDb, std::optional<double>{4.2});
     QCOMPARE(table->rowCount(), 2);
     QCOMPARE(dock.configuration().sweepSegments, config.sweepSegments);
 

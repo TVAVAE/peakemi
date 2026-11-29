@@ -106,6 +106,10 @@ struct RunConfiguration
     int maxRetries{2}; ///< bounded retry on instrument errors (FR-RUN-7)
     std::chrono::milliseconds operationTimeout{15000};
     double marginalThresholdDb{6.0};
+    /// The lab's expanded measurement uncertainty, k = 2, in dB; where it is
+    /// larger than CISPR 16-4-2's U_cispr the difference is added to every
+    /// reading before it is judged. None: readings judged as measured.
+    std::optional<double> labUncertaintyDb;
     bool autosave{true};
     std::string autosavePath;
 

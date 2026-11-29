@@ -3,6 +3,7 @@
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/LimitEvaluator.h>
 #include <peakemi/core/Logging.h>
+#include <peakemi/core/MeasurementUncertainty.h>
 #include <peakemi/core/NoiseFloor.h>
 #include <peakemi/core/SessionSerializer.h>
 #include <peakemi/core/SetupLibrary.h>
@@ -1485,8 +1486,12 @@ bool MainWindow::rejudgeMeasurement()
     }
     const LimitEvaluator evaluator{m_session.config.limits, m_session.config.marginalThresholdDb};
     for (auto& point : m_session.results) {
-        const auto judged =
-            evaluator.evaluate(point.frequency, point.correctedAmplitude, point.detector);
+        const auto judged = judgeWithUncertainty(evaluator,
+                                                 point.frequency,
+                                                 point.correctedAmplitude,
+                                                 point.detector,
+                                                 m_session.config.labUncertaintyDb,
+                                                 &point.uncertaintyAllowanceDb);
         point.limitValue = judged.limit;
         point.marginDb = judged.marginDb;
         point.verdict = judged.verdict;
