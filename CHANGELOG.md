@@ -9,6 +9,33 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+More standards in the catalogue, labels on the graph, the ambient told apart, and commands
+around each band.
+
+### Added
+
+- **Limit lines for more standards**: CISPR 11 / EN 55011 (group 1, class A and B, conducted and
+  radiated at 10 m), CISPR 14-1 (household appliances, conducted), CISPR 15 (lighting, conducted
+  from 9 kHz), EN 61000-6-3 and EN 61000-6-4 (conducted and radiated), MIL-STD-461G CE102 (28 V
+  basic curve), the FCC Part 15B average limits, CISPR 32 at 3 m, and CISPR 32 above 1 GHz with
+  its average and peak limits. Each names the table it comes from; check it against the edition
+  you test to. Every quasi-peak limit with an average one is offered as a "(QP + AV)" pair.
+- **Labels on the graph**: right-click, *Add a label here…*, for a note pinned to a frequency
+  and level; drag it to move it, right-click it to edit or remove it. Labels are kept with the
+  session and printed in its report.
+- **Ambient scan on the bench**: *Run ▸ Ambient scan…* scans with the equipment switched off,
+  with or without a campaign test. The scan is drawn in grey under the measurement and kept with
+  the session, and every verified point the ambient comes within 6 dB of is marked "ambient" in
+  the results and the report. The verdict stays as measured, for the operator to judge.
+- **Commands around each band**: a sweep segment can carry a command for before its band and
+  one for after, to switch a relay to the band's antenna or attenuator. They are sent around the
+  scan of the band and around a Phase 2 dwell on a peak in it, never two bands at once.
+- **A command device of its own**: the run's commands -- start, end and per band -- can go to a
+  serial port or a TCP socket, with its baud rate or port and line ending, instead of over the
+  instrument's connection. In the app and the command-line runner.
+
 ## [0.6.1] – 2026-11-29
 
 0.6.0 was withdrawn on the day it was published; this version replaces it.

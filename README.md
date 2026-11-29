@@ -211,11 +211,13 @@ there on its own. The last step renders pages of the sample reports and needs Py
   contents, so an edited plugin is untrusted again until you say otherwise. See the
   [plugin API](docs/plugin-api.md) and the worked
   [example driver](plugins/drivers/example_sweeper.py).
-* **Commands around a run**: a run can send operator-supplied commands when it starts and
-  when it ends, which is how a LISN, a relay box or a mast that speaks SCPI is switched.
-  The closing commands are sent whether the run finished, was aborted or failed. PeakEmi
-  drives no relays itself.
-* **Limits and corrections**: built-in CISPR 32 / EN 55032 and FCC Part 15 B catalogue,
+* **Commands around a run and each band**: a run can send operator-supplied commands when it
+  starts and when it ends, and before and after each sweep segment, which is how a LISN, a
+  relay box or a mast is switched. They go over the instrument's connection or to a serial
+  port or TCP socket of their own. The closing commands are sent whether the run finished,
+  was aborted or failed.
+* **Limits and corrections**: a built-in catalogue of CISPR 32 / EN 55032, CISPR 11, CISPR 14-1,
+  CISPR 15, EN 61000-6-3 and -6-4, FCC Part 15 B and MIL-STD-461G CE102 limits,
   CSV/JSON import of custom limits and of antenna/cable/gain correction tables
   (see [`resources/`](resources) for the documented file formats), and an editor with a
   live preview to write or adjust either and save it in the same formats. Choosing a limit in
@@ -239,7 +241,8 @@ there on its own. The last step renders pages of the sample reports and needs Py
   loads the limit, span and detectors with the corrections. See [docs/test-setups.md](docs/test-setups.md).
 * **Analysis on the bench**: reference traces from earlier sessions or exported CSV,
   overlaid in their own colours; trace math (worst case, minimum, average, difference);
-  two markers with their delta; harmonic markers at 2f, 3f, ... of a peak; an EMC calculator
+  two markers with their delta; harmonic markers at 2f, 3f, ... of a peak; labels on the
+  graph; an ambient scan that marks the points it may explain; an EMC calculator
   for units, measurement distance, antenna factors and current probes; and re-measuring
   selected peaks with the verification detector, without a new scan. See
   [analysis tools](docs/analysis-tools.md).

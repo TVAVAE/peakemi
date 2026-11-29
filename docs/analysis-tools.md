@@ -80,6 +80,26 @@ up to the end of the view, numbered at the top. A clock or a switching regulator
 comb of peaks on those lines; a peak between them comes from somewhere else. **Clear
 harmonics** takes them away.
 
+### Labels
+
+**Add a label here…** in the same menu writes a note on the graph -- "fan on", "DC-DC, 2nd
+harmonic" -- pinned to the frequency and level clicked. Drag a label to move it; right-click it
+for **Edit label…** and **Remove label**. Labels are saved with the session and printed on the
+report's spectrum.
+
+## Ambient scan
+
+*Run ▸ Ambient scan…* scans the span with the equipment under test switched off. The scan is
+drawn in grey under the measurement and kept with the session. Every verified point the ambient
+comes within 6 dB of -- at that frequency, within the point's bandwidth -- is marked
+"ambient" in the results table and the report: with the two that close, the equipment's
+emission cannot be told from the broadcast, mobile or other signal already there. The verdict
+stays as measured; whether to exclude such a point is the operator's call, with a reason.
+
+In a campaign, the button of the same name files the ambient under the selected test, and the
+test's points are compared with it whenever the test is shown. *Run ▸ Clear ambient* removes
+it from the session.
+
 ## EMC calculator
 
 *Tools ▸ EMC calculator* stays open beside the spectrum:
@@ -110,6 +130,13 @@ in order; a part of the span no band covers is scanned with the settings above t
 flagged peak is verified with the bandwidth, attenuation and preamplifier of its band.
 
 **CISPR bands** fills the table with bands A to D over the span, each at its own bandwidth.
+
+The **Before** and **After** columns take a command each: sent when the run enters and leaves
+the band, to switch a relay to its antenna, attenuator or LISN line. Phase 2 sends them too
+when it verifies a peak in a band other than the one switched on, so a peak is measured with the
+relays it was scanned with, and the last band is left before the run's end commands. Where the
+commands go is set under *Commands around the run*: over the instrument's connection, or to a
+serial port or a TCP socket of their own, with its baud rate or port and line ending.
 
 ## Re-measuring peaks
 
