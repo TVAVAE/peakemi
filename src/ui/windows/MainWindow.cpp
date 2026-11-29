@@ -306,17 +306,32 @@ void MainWindow::createActions()
                                 "emission change while a probe is moved or a fix tried (F7)"));
     connect(m_liveAction, &QAction::toggled, this, &MainWindow::toggleLive);
 
+    m_minHoldAction = new QAction{tr("Mi&n hold"), this};
+    m_minHoldAction->setObjectName(QStringLiteral("actionMinHold"));
+    m_minHoldAction->setCheckable(true);
+    m_minHoldAction->setToolTip(tr("Keep the lowest level of every live sweep: what is always "
+                                   "there, without what comes and goes"));
+    m_averageAction = new QAction{tr("A&verage"), this};
+    m_averageAction->setObjectName(QStringLiteral("actionAverage"));
+    m_averageAction->setCheckable(true);
+    m_averageAction->setToolTip(tr("Average the last 10 live sweeps, in dB: a steadier trace "
+                                   "over the noise"));
     m_maxHoldAction = new QAction{tr("&Max hold"), this};
     m_maxHoldAction->setObjectName(QStringLiteral("actionMaxHold"));
     m_maxHoldAction->setCheckable(true);
     m_maxHoldAction->setToolTip(tr("Keep the highest level of every live sweep; switch it off "
                                    "and on to start again"));
-    connect(m_maxHoldAction, &QAction::toggled, this, [this](bool on) {
-        m_maxHold.reset();
-        if (!on) {
+    // One of the three at a time, or none.
+    auto* holds = new QActionGroup{this};
+    holds->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
+    for (auto* action : {m_maxHoldAction, m_minHoldAction, m_averageAction}) {
+        holds->addAction(action);
+        connect(action, &QAction::toggled, this, [this] {
+            m_maxHold.reset();
+            m_averaged = 0;
             m_plot->removeSeries(QStringLiteral("trace:maxhold"));
-        }
-    });
+        });
+    }
 
     m_pauseAction = new QAction{tr("&Pause run"), this};
     m_pauseAction->setObjectName(QStringLiteral("actionPauseRun"));
@@ -401,6 +416,8 @@ void MainWindow::createMenus()
     runMenu->addAction(m_startAction);
     runMenu->addAction(m_liveAction);
     runMenu->addAction(m_maxHoldAction);
+    runMenu->addAction(m_minHoldAction);
+    runMenu->addAction(m_averageAction);
     runMenu->addAction(m_pauseAction);
     runMenu->addAction(m_abortAction);
     runMenu->addSeparator();
@@ -466,6 +483,39 @@ void MainWindow::createMenus()
 
     auto* viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(m_logFrequencyAction);
+    // The marker keys of an analyzer's front panel.
+    auto* markers = viewMenu->addMenu(tr("&Markers"));
+    markers->setObjectName(QStringLiteral("menuMarkers"));
+    const auto markerKey =
+        [this,
+         markers](const QString& text, const QKeySequence& key, const char* name, auto&& action) {
+            auto* item = markers->addAction(text, this, std::forward<decltype(action)>(action));
+            item->setShortcut(key);
+            item->setObjectName(QString::fromLatin1(name));
+            return item;
+        };
+    markerKey(tr("Peak search"), QKeySequence{Qt::Key_P}, "actionPeakSearch", [this] {
+        m_plot->peakSearch();
+    });
+    markerKey(tr("Next peak"), QKeySequence{Qt::Key_N}, "actionNextPeak", [this] {
+        m_plot->nextPeak(PainterPlotBackend::PeakStep::Lower);
+    });
+    markerKey(tr("Next peak left"),
+              QKeySequence{Qt::CTRL | Qt::Key_Left},
+              "actionNextPeakLeft",
+              [this] { m_plot->nextPeak(PainterPlotBackend::PeakStep::Left); });
+    markerKey(tr("Next peak right"),
+              QKeySequence{Qt::CTRL | Qt::Key_Right},
+              "actionNextPeakRight",
+              [this] { m_plot->nextPeak(PainterPlotBackend::PeakStep::Right); });
+    markers->addSeparator();
+    markerKey(tr("Marker 2 to peak"),
+              QKeySequence{Qt::SHIFT | Qt::Key_P},
+              "actionPeakSearch2",
+              [this] { m_plot->peakSearch(2); });
+    markerKey(tr("Clear markers"), QKeySequence{}, "actionClearMarkers", [this] {
+        m_plot->clearUserMarkers();
+    });
     auto* radioBands = viewMenu->addAction(tr("&Radio bands"));
     radioBands->setObjectName(QStringLiteral("actionRadioBands"));
     radioBands->setCheckable(true);
@@ -567,6 +617,8 @@ void MainWindow::createToolBar()
     toolBar->addAction(m_pauseAction);
     toolBar->addAction(m_abortAction);
     toolBar->addAction(m_maxHoldAction);
+    toolBar->addAction(m_minHoldAction);
+    toolBar->addAction(m_averageAction);
     toolBar->addAction(m_liveAction);
     toolBar->addAction(m_startAction);
 
@@ -1055,19 +1107,33 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
         live.role = PlotRole::Trace;
         live.points = tracePoints(*trace);
         m_plot->setSeries(live);
-        if (m_maxHoldAction->isChecked()) {
+        const bool maximum = m_maxHoldAction->isChecked();
+        const bool minimum = m_minHoldAction->isChecked();
+        const bool average = m_averageAction->isChecked();
+        if (maximum || minimum || average) {
             if (!m_maxHold || m_maxHold->amplitudes.size() != trace->amplitudes.size()) {
                 m_maxHold = *trace;
+                m_averaged = 1;
             } else {
+                // The average of the last AverageCount sweeps, as an analyzer's
+                // running average: each new one weighs 1/n until n reaches it.
+                constexpr int AverageCount = 10;
+                m_averaged = std::min(m_averaged + 1, AverageCount);
                 for (std::size_t i = 0; i < trace->amplitudes.size(); ++i) {
-                    m_maxHold->amplitudes[i] =
-                        std::max(m_maxHold->amplitudes[i], trace->amplitudes[i]);
+                    auto& held = m_maxHold->amplitudes[i];
+                    const double level = trace->amplitudes[i];
+                    held = maximum   ? std::max(held, level)
+                           : minimum ? std::min(held, level)
+                                     : held + (level - held) / m_averaged;
                 }
             }
-            m_maxHold->label = tr("Max hold").toStdString();
+            const QString name = maximum   ? tr("Max hold")
+                                 : minimum ? tr("Min hold")
+                                           : tr("Average of %n", nullptr, m_averaged);
+            m_maxHold->label = name.toStdString();
             PlotSeries held;
             held.id = QStringLiteral("trace:maxhold");
-            held.label = tr("Max hold");
+            held.label = name;
             held.colour = QColor{0xE6, 0x7E, 0x22};
             held.points = tracePoints(*m_maxHold);
             m_plot->setSeries(held);

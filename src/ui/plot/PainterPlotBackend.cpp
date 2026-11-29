@@ -338,6 +338,97 @@ void PainterPlotBackend::placeUserMarker(int number, double frequency)
     update();
 }
 
+QVector<QPointF> PainterPlotBackend::peaksInView() const
+{
+    QVector<QPointF> peaks;
+    const auto* series = measurement();
+    if (series == nullptr) {
+        return peaks;
+    }
+    QVector<QPointF> points;
+    for (const auto& point : series->points) {
+        if (point.x() >= m_frequencyStart && point.x() <= m_frequencyStop &&
+            std::isfinite(point.y()))
+        {
+            points.append(point);
+        }
+    }
+    // A local maximum is a peak when it stands MinimumProminence dB above the
+    // lowest point between it and the next higher point on either side.
+    constexpr double MinimumProminence = 3.0;
+    const auto count = static_cast<int>(points.size());
+    for (int i = 0; i < count; ++i) {
+        const double level = points[i].y();
+        if ((i > 0 && points[i - 1].y() > level) || (i + 1 < count && points[i + 1].y() >= level)) {
+            continue;
+        }
+        double leftLow = level;
+        for (int j = i - 1; j >= 0 && points[j].y() <= level; --j) {
+            leftLow = std::min(leftLow, points[j].y());
+        }
+        double rightLow = level;
+        for (int j = i + 1; j < count && points[j].y() <= level; ++j) {
+            rightLow = std::min(rightLow, points[j].y());
+        }
+        if (level - std::max(leftLow, rightLow) >= MinimumProminence) {
+            peaks.append(points[i]);
+        }
+    }
+    return peaks;
+}
+
+void PainterPlotBackend::peakSearch(int number)
+{
+    const auto peaks = peaksInView();
+    if (peaks.isEmpty()) {
+        return;
+    }
+    const auto highest =
+        std::max_element(peaks.begin(), peaks.end(), [](const QPointF& a, const QPointF& b) {
+            return a.y() < b.y();
+        });
+    placeUserMarker(number, highest->x());
+}
+
+void PainterPlotBackend::nextPeak(PeakStep step, int number)
+{
+    const auto current =
+        std::find_if(m_userMarkers.begin(),
+                     m_userMarkers.end(),
+                     [number](const UserMarker& marker) { return marker.number == number; });
+    if (current == m_userMarkers.end()) {
+        peakSearch(number);
+        return;
+    }
+    const double frequency = current->frequency;
+    const double level = measuredAmplitudeAt(frequency);
+    const auto peaks = peaksInView();
+    std::optional<QPointF> chosen;
+    for (const auto& peak : peaks) {
+        switch (step) {
+            case PeakStep::Lower:
+                // The highest of the peaks below this one.
+                if (peak.y() < level && (!chosen || peak.y() > chosen->y())) {
+                    chosen = peak;
+                }
+                break;
+            case PeakStep::Left:
+                if (peak.x() < frequency && (!chosen || peak.x() > chosen->x())) {
+                    chosen = peak;
+                }
+                break;
+            case PeakStep::Right:
+                if (peak.x() > frequency && (!chosen || peak.x() < chosen->x())) {
+                    chosen = peak;
+                }
+                break;
+        }
+    }
+    if (chosen) {
+        placeUserMarker(number, chosen->x());
+    }
+}
+
 void PainterPlotBackend::setHarmonics(std::optional<double> fundamental)
 {
     m_harmonics = fundamental && *fundamental > 0.0 ? fundamental : std::nullopt;

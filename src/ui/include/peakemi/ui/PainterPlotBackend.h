@@ -73,6 +73,21 @@ public:
     void placeUserMarker(int number, double frequency);
     void clearUserMarkers();
 
+    /// The analyzer's marker keys, on the measurement in view. Peak search
+    /// puts marker @p number on the highest peak; the next peak moves it to
+    /// the next lower one, or the nearest to its left or right. A peak stands
+    /// at least 3 dB above the lowest point between it and a higher one.
+    enum class PeakStep : std::uint8_t
+    {
+        Lower,
+        Left,
+        Right
+    };
+    void peakSearch(int number = 1);
+    void nextPeak(PeakStep step, int number = 1);
+    /// The peaks of the measurement in view, by frequency: (frequency, level).
+    [[nodiscard]] QVector<QPointF> peaksInView() const;
+
     /// Lines at the harmonics of @p fundamental -- 2f, 3f, ... up to the
     /// span's end -- with the level measured at each; none clears them.
     void setHarmonics(std::optional<double> fundamental);

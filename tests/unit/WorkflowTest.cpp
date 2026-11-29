@@ -39,6 +39,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <utility>
 
 using namespace peakemi;
 
@@ -80,6 +81,7 @@ private slots:
     void anAmbientScanMarksThePointsItExplains();
     void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
     void theWaterfallStacksSweeps();
+    void markerKeysStepFromPeakToPeak();
 };
 
 void WorkflowTest::initTestCase()
@@ -592,6 +594,13 @@ void WorkflowTest::liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked()
     QVERIFY(live->isEnabled());
     QVERIFY(waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:maxhold")); },
                       30000));
+    // The other holds take its place, one at a time.
+    auto* average = window.findChild<QAction*>(QStringLiteral("actionAverage"));
+    QVERIFY(average != nullptr);
+    average->setChecked(true);
+    QVERIFY(!maxHold->isChecked());
+    QVERIFY(waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:maxhold")); },
+                      30000));
     auto* waterfall = window.findChild<ui::WaterfallView*>();
     QVERIFY(waterfall != nullptr);
     QVERIFY(waterfall->rowCount() >= 1);
@@ -644,6 +653,54 @@ void WorkflowTest::theWaterfallStacksSweeps()
     QCOMPARE(waterfall.rowCount(), ui::WaterfallView::MaximumRows);
     waterfall.clear();
     QCOMPARE(waterfall.rowCount(), 0);
+}
+
+void WorkflowTest::markerKeysStepFromPeakToPeak()
+{
+    ui::PainterPlotBackend plot;
+    plot.resize(800, 500);
+    plot.setLogarithmicFrequency(false);
+    // A floor of 20 dB with peaks of 50 dB at 100 MHz, 40 at 200 and 45 at 300,
+    // and a 1 dB ripple that is no peak.
+    ui::PlotSeries trace;
+    trace.id = QStringLiteral("trace:live");
+    trace.role = ui::PlotRole::Trace;
+    for (int i = 0; i <= 400; ++i) {
+        const double frequency = 30e6 + i * 1e6;
+        double level = 20.0 + (i % 2 == 0 ? 1.0 : 0.0);
+        for (const auto& [at, height] : {std::pair{100e6, 50.0}, {200e6, 40.0}, {300e6, 45.0}}) {
+            if (std::abs(frequency - at) < 0.5e6) {
+                level = height;
+            }
+        }
+        trace.points.append(QPointF{frequency, level});
+    }
+    plot.setSeries(trace);
+    plot.setFrequencyRange(FrequencyRange{megahertz(30), megahertz(430)});
+    QCOMPARE(plot.peaksInView().size(), 3);
+
+    const auto marker = [&plot] {
+        return plot.userMarkers().isEmpty() ? 0.0 : plot.userMarkers().front().frequency;
+    };
+    plot.peakSearch();
+    QCOMPARE(marker(), 100e6);
+    plot.nextPeak(ui::PainterPlotBackend::PeakStep::Lower);
+    QCOMPARE(marker(), 300e6); // 45 dB, the next lower
+    plot.nextPeak(ui::PainterPlotBackend::PeakStep::Lower);
+    QCOMPARE(marker(), 200e6);
+    plot.nextPeak(ui::PainterPlotBackend::PeakStep::Right);
+    QCOMPARE(marker(), 300e6);
+    plot.nextPeak(ui::PainterPlotBackend::PeakStep::Left);
+    QCOMPARE(marker(), 200e6);
+    plot.nextPeak(ui::PainterPlotBackend::PeakStep::Left);
+    QCOMPARE(marker(), 100e6);
+    plot.nextPeak(ui::PainterPlotBackend::PeakStep::Left); // none further: stays
+    QCOMPARE(marker(), 100e6);
+
+    // Only what is in view.
+    plot.setFrequencyRange(FrequencyRange{megahertz(150), megahertz(430)});
+    plot.peakSearch();
+    QCOMPARE(marker(), 300e6);
 }
 
 QTEST_MAIN(WorkflowTest)

@@ -223,6 +223,10 @@ private:
     QDockWidget* m_waterfallDock{nullptr};
     WaterfallView* m_waterfall{nullptr};
     QAction* m_maxHoldAction{nullptr};
+    QAction* m_minHoldAction{nullptr};
+    QAction* m_averageAction{nullptr};
+    /// Sweeps in the running average so far.
+    int m_averaged{0};
     /// A live run in progress, its sweeps so far, and the max-hold of them.
     bool m_live{false};
     int m_liveSweeps{0};
