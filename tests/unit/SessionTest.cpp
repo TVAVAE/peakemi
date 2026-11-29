@@ -39,6 +39,10 @@ namespace {
                             .terminator = "\r\n",
                             .defaultTimeout = std::chrono::milliseconds{2000}};
     session.config.labUncertaintyDb = 4.5;
+    session.screens = {
+        AnalyzerScreen{.title = "Analyzer screen",
+                       .takenAt = std::chrono::system_clock::now(),
+                       .image = {std::byte{0x89}, std::byte{0x50}, std::byte{0x00}}}};
     session.labels = {GraphLabel{.frequency = megahertz(48), .level = 42.5, .text = "Clock, 2nd"}};
     session.config.sweepSegments = {
         SweepSegment{.range = FrequencyRange{megahertz(30), megahertz(300)},
@@ -136,6 +140,8 @@ void SessionTest::jsonRoundTripPreservesEverything()
     QCOMPARE(restored->labels, original.labels);
     QCOMPARE(restored->config.commandDevice, original.config.commandDevice);
     QCOMPARE(restored->config.labUncertaintyDb, std::optional<double>{4.5});
+    QCOMPARE(restored->screens.size(), std::size_t{1});
+    QCOMPARE(restored->screens.front().image, original.screens.front().image);
     QCOMPARE(restored->config.limits.size(), 1U);
     QCOMPARE(restored->config.limits.front().name, original.config.limits.front().name);
     QCOMPARE(restored->config.corrections.front().points,

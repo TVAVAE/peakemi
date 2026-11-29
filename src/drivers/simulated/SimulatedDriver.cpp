@@ -1,10 +1,14 @@
 #include <peakemi/core/Logging.h>
 #include <peakemi/drivers/SimulatedDriver.h>
 
+#include <QByteArray>
 #include <QThread>
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <random>
 #include <utility>
@@ -293,6 +297,74 @@ std::vector<InstrumentError> SimulatedDriver::lastErrors()
 void SimulatedDriver::setTimeout(std::chrono::milliseconds timeout)
 {
     m_timeout = timeout;
+}
+
+namespace {
+
+[[nodiscard]] std::uint32_t pngCrc(const QByteArray& data)
+{
+    std::uint32_t crc = 0xFFFFFFFFU;
+    for (const char byte : data) {
+        crc ^= static_cast<std::uint8_t>(byte);
+        for (int bit = 0; bit < 8; ++bit) {
+            crc = (crc & 1U) != 0U ? (crc >> 1U) ^ 0xEDB88320U : crc >> 1U;
+        }
+    }
+    return crc ^ 0xFFFFFFFFU;
+}
+
+void appendBigEndian(QByteArray& out, std::uint32_t value)
+{
+    for (int shift = 24; shift >= 0; shift -= 8) {
+        out.append(static_cast<char>((value >> static_cast<unsigned>(shift)) & 0xFFU));
+    }
+}
+
+void appendChunk(QByteArray& png, const char* type, const QByteArray& data)
+{
+    appendBigEndian(png, static_cast<std::uint32_t>(data.size()));
+    QByteArray typed{type, 4};
+    typed.append(data);
+    png.append(typed);
+    appendBigEndian(png, pngCrc(typed));
+}
+
+} // namespace
+
+Result<std::vector<std::byte>> SimulatedDriver::captureScreen(const CancelToken& cancel)
+{
+    if (cancel.isCancelled()) {
+        return fail(ErrorCode::Cancelled, "cancelled");
+    }
+    if (!m_open) {
+        return fail(ErrorCode::NotConnected, "the simulated analyzer is not open");
+    }
+    // A dark display with a green "trace" across it.
+    constexpr int Width = 160;
+    constexpr int Height = 100;
+    QByteArray raw;
+    raw.reserve((Width * 3 + 1) * Height);
+    for (int y = 0; y < Height; ++y) {
+        raw.append('\0');
+        for (int x = 0; x < Width; ++x) {
+            const int traceY = 70 - (x % 37 == 0 ? 40 : (x * 7) % 11);
+            const bool trace = std::abs(y - traceY) <= 1;
+            raw.append(static_cast<char>(trace ? 0x40 : 0x10));
+            raw.append(static_cast<char>(trace ? 0xE0 : 0x18));
+            raw.append(static_cast<char>(trace ? 0x60 : 0x28));
+        }
+    }
+    QByteArray header;
+    appendBigEndian(header, Width);
+    appendBigEndian(header, Height);
+    header.append(QByteArray::fromHex("0802000000")); // 8 bit RGB, no interlace
+    QByteArray png = QByteArray::fromHex("89504E470D0A1A0A");
+    appendChunk(png, "IHDR", header);
+    appendChunk(png, "IDAT", qCompress(raw).mid(4)); // zlib, without Qt's length
+    appendChunk(png, "IEND", {});
+    std::vector<std::byte> bytes(static_cast<std::size_t>(png.size()));
+    std::memcpy(bytes.data(), png.constData(), bytes.size());
+    return bytes;
 }
 
 } // namespace peakemi::drivers

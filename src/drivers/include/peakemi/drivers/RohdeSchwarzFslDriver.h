@@ -99,6 +99,9 @@ public:
 
     [[nodiscard]] Result<InstrumentId> identify() override;
     [[nodiscard]] Status configureSweep(const SweepParams& params) override;
+    /// HCOPy to a PNG file on the instrument, read back with MMEMory:DATA?
+    /// and deleted. From the FSL operating manual; not yet tried on one.
+    [[nodiscard]] Result<std::vector<std::byte>> captureScreen(const CancelToken& cancel) override;
 
 private:
     Capabilities m_fslCapabilities;

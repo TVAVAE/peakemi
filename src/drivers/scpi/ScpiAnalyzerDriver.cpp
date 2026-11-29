@@ -92,6 +92,18 @@ Result<std::string> ScpiAnalyzerDriver::query(const std::string& command, const 
     return m_transport->query(command, m_timeout, cancel);
 }
 
+Result<std::vector<std::byte>> ScpiAnalyzerDriver::queryBinary(const std::string& command,
+                                                               const CancelToken& cancel)
+{
+    if (!isOpen()) {
+        return fail(ErrorCode::NotConnected, m_info.name);
+    }
+    if (auto status = m_transport->write(command); !status) {
+        return std::unexpected(status.error());
+    }
+    return m_transport->readBinaryBlock(m_timeout, cancel);
+}
+
 std::string ScpiAnalyzerDriver::detectorKeyword(Detector detector) const
 {
     switch (detector) {

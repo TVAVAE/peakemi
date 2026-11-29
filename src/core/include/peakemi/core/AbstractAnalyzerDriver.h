@@ -69,6 +69,15 @@ public:
 
     /// Set the timeout for subsequent operations.
     virtual void setTimeout(std::chrono::milliseconds timeout) = 0;
+
+    /// The instrument's own screen as an image file (PNG, or what the
+    /// instrument writes), for the session and the report. Optional: an
+    /// analyzer that cannot hand its screen over says so.
+    [[nodiscard]] virtual Result<std::vector<std::byte>> captureScreen(const CancelToken& cancel)
+    {
+        (void)cancel;
+        return fail(ErrorCode::NotImplemented, "this analyzer's screen cannot be captured");
+    }
 };
 
 using DriverPtr = std::shared_ptr<AbstractAnalyzerDriver>;

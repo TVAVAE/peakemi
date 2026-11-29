@@ -73,6 +73,9 @@ public:
     void abort() override;
     [[nodiscard]] std::vector<InstrumentError> lastErrors() override;
     void setTimeout(std::chrono::milliseconds timeout) override;
+    /// A small made-up screen: a PNG, so the path through to the report is
+    /// the real one.
+    [[nodiscard]] Result<std::vector<std::byte>> captureScreen(const CancelToken& cancel) override;
 
 private:
     [[nodiscard]] double amplitudeAt(Hertz frequency, Detector detector) const;

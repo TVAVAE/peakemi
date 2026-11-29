@@ -6,6 +6,7 @@
 #include <peakemi/core/Session.h>
 #include <peakemi/hal/CommandLink.h>
 
+#include <QByteArray>
 #include <QObject>
 #include <QString>
 
@@ -46,6 +47,9 @@ public slots:
     void pause();
     void resume();
     void abort();
+    /// Ask the analyzer for its screen, on the worker thread; the answer is
+    /// screenCaptured() or screenCaptureFailed().
+    void captureScreen();
 
     /// Raw SCPI console (FR-COM-6). Refused while a run is in progress, so the
     /// console can never interleave with the engine's own traffic.
@@ -56,6 +60,8 @@ signals:
     void instrumentIdentified(peakemi::InstrumentId identity);
     void phaseChanged(peakemi::MeasurementEngine::Phase phase);
     void traceAcquired(peakemi::TracePtr trace);
+    void screenCaptured(const QByteArray& image);
+    void screenCaptureFailed(const QString& reason);
     void peaksFlagged(std::vector<peakemi::PeakCandidate> peaks);
     void pointMeasured(peakemi::MeasurementPoint point);
     void progress(int completed, int total, qint64 estimatedRemainingMs);

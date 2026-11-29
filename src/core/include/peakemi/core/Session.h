@@ -5,6 +5,7 @@
 #include <peakemi/core/TestSetup.h>
 #include <peakemi/core/Trace.h>
 
+#include <cstddef>
 #include <optional>
 #include <string>
 #include <vector>
@@ -54,6 +55,16 @@ struct Baseline
     friend bool operator==(const Baseline&, const Baseline&) = default;
 };
 
+/// The instrument's own screen, as it showed it, kept with the session.
+struct AnalyzerScreen
+{
+    std::string title;
+    TimePoint takenAt{};
+    std::vector<std::byte> image; ///< PNG, or what the instrument writes
+
+    friend bool operator==(const AnalyzerScreen&, const AnalyzerScreen&) = default;
+};
+
 struct Session
 {
     SessionMeta meta;
@@ -68,6 +79,7 @@ struct Session
     std::optional<Trace> noiseFloor;
     /// The run this one is compared with.
     std::optional<Baseline> before;
+    std::vector<AnalyzerScreen> screens;
     /// The bench it was measured on, as it was when chosen: a copy, so the
     /// session documents the set-up even after the library's entry changes.
     std::optional<TestSetup> setup;

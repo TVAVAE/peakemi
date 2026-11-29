@@ -90,6 +90,26 @@ void RunController::connectInstrument(DriverPtr driver, TransportPtr transport)
         Qt::QueuedConnection);
 }
 
+void RunController::captureScreen()
+{
+    if (!m_driver) {
+        emit screenCaptureFailed(tr("No analyzer is connected."));
+        return;
+    }
+    QMetaObject::invokeMethod(
+        m_engine,
+        [this, driver = m_driver] {
+            auto image = driver->captureScreen(CancelToken{});
+            if (!image) {
+                emit screenCaptureFailed(QString::fromStdString(image.error().message()));
+                return;
+            }
+            emit screenCaptured(QByteArray{reinterpret_cast<const char*>(image->data()),
+                                           static_cast<qsizetype>(image->size())});
+        },
+        Qt::QueuedConnection);
+}
+
 void RunController::disconnectInstrument()
 {
     if (!m_driver) {

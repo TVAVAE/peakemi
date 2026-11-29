@@ -3,6 +3,7 @@
 #include <peakemi/core/ITransport.h>
 
 #include <algorithm>
+#include <cstddef>
 #include <map>
 #include <string>
 #include <vector>
@@ -24,6 +25,12 @@ public:
     void setResponse(std::string command, std::string response)
     {
         m_responses[std::move(command)] = std::move(response);
+    }
+
+    /// A binary block, as MMEM:DATA? or a binary trace query answers.
+    void setBinaryResponse(std::string command, std::vector<std::byte> block)
+    {
+        m_binary[std::move(command)] = std::move(block);
     }
 
     /// Make the next @p count operations fail, to exercise the retry paths.
@@ -98,7 +105,13 @@ public:
     [[nodiscard]] Result<std::vector<std::byte>>
     readBinaryBlock(std::chrono::milliseconds /*timeout*/, const CancelToken& /*cancel*/) override
     {
-        return fail(ErrorCode::NotImplemented, "scripted transport has no binary payloads");
+        const auto found = m_binary.find(m_pending);
+        if (found == m_binary.end()) {
+            return fail(ErrorCode::NotImplemented,
+                        "no scripted binary block for '" + m_pending + "'");
+        }
+        m_pending.clear();
+        return found->second;
     }
 
     void clear() override { m_pending.clear(); }
@@ -115,6 +128,7 @@ public:
 
 private:
     std::map<std::string, std::string> m_responses;
+    std::map<std::string, std::vector<std::byte>> m_binary;
     std::vector<std::string> m_commands;
     std::string m_pending;
     bool m_open{false};

@@ -58,6 +58,7 @@ class RohdeSchwarzFslTest : public QObject
     Q_OBJECT
 
 private slots:
+    void theScreenIsCopiedAsAHardcopyFile();
     void modelsComeFromTheIdentity();
     void optionsAndFirmwareNarrowTheCapabilities();
     void cisprBandwidthsUseTheEmiFilters();
@@ -213,6 +214,33 @@ void RohdeSchwarzFslTest::driverNarrowsItsCapabilitiesAfterIdentifying()
     refused = driver->configureSweep(params);
     QVERIFY(!refused.has_value());
     QCOMPARE(refused.error().code, ErrorCode::UnsupportedSetting);
+}
+
+void RohdeSchwarzFslTest::theScreenIsCopiedAsAHardcopyFile()
+{
+    auto transport = fslTransport();
+    const std::string file = "'C:\\R_S\\Instr\\user\\PeakEmi.png'";
+    transport->setResponse("*OPC?", "1");
+    const std::vector<std::byte> png{
+        std::byte{0x89}, std::byte{'P'}, std::byte{'N'}, std::byte{'G'}};
+    transport->setBinaryResponse("MMEM:DATA? " + file, png);
+    auto driver = drivers::makeRohdeSchwarzFslDriver();
+    QVERIFY(driver->open(transport).has_value());
+
+    const auto image = driver->captureScreen(CancelToken{});
+    QVERIFY2(image.has_value(), image ? "" : image.error().message().c_str());
+    QCOMPARE(*image, png);
+    // A PNG hardcopy to a file, made and waited for, read back, then removed.
+    const auto at = [&transport](std::string_view prefix) {
+        return transport->indexOfCommandStartingWith(prefix);
+    };
+    QVERIFY(at("HCOP:DEV:LANG PNG") >= 0);
+    QVERIFY(at("HCOP:DEST 'MMEM'") > at("HCOP:DEV:LANG PNG"));
+    QVERIFY(at("MMEM:NAME " + file) > at("HCOP:DEST"));
+    QVERIFY(at("HCOP:IMM") > at("MMEM:NAME"));
+    QVERIFY(at("*OPC?") > at("HCOP:IMM"));
+    QVERIFY(at("MMEM:DATA?") > at("*OPC?"));
+    QVERIFY(at("MMEM:DEL " + file) > at("MMEM:DATA?"));
 }
 
 void RohdeSchwarzFslTest::driverSpeaksTheRohdeSchwarzDialect()

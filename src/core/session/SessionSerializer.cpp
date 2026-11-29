@@ -3,8 +3,12 @@
 #include <peakemi/core/AtomicFileWriter.h>
 #include <peakemi/core/Logging.h>
 #include <peakemi/core/SessionSerializer.h>
+#include <peakemi/core/Time.h>
+
+#include <QByteArray>
 
 #include <cstdint>
+#include <cstring>
 
 namespace peakemi {
 namespace {
@@ -33,6 +37,14 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         }
         before = Json{{"name", session.before->name}, {"results", std::move(points)}};
     }
+    Json screens = Json::array();
+    for (const auto& screen : session.screens) {
+        const QByteArray bytes{reinterpret_cast<const char*>(screen.image.data()),
+                               static_cast<qsizetype>(screen.image.size())};
+        screens.push_back(Json{{"title", screen.title},
+                               {"taken_at", toIso8601(screen.takenAt)},
+                               {"image_base64", bytes.toBase64().toStdString()}});
+    }
     Json labels = Json::array();
     for (const auto& label : session.labels) {
         labels.push_back(Json{{"frequency_hz", label.frequency.value()},
@@ -50,6 +62,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"labels", std::move(labels)},
         {"ambient", session.ambient ? json_io::toJson(*session.ambient) : Json(nullptr)},
         {"before", std::move(before)},
+        {"screens", std::move(screens)},
         {"noise_floor", session.noiseFloor ? json_io::toJson(*session.noiseFloor) : Json(nullptr)},
         {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
@@ -137,6 +150,23 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
             }
         }
         session.before = std::move(baseline);
+    }
+    if (document.contains("screens") && document.at("screens").is_array()) {
+        for (const auto& entry : document.at("screens")) {
+            if (!entry.is_object()) {
+                continue;
+            }
+            const auto encoded = entry.value("image_base64", std::string{});
+            const auto bytes = QByteArray::fromBase64(
+                QByteArray{encoded.data(), static_cast<qsizetype>(encoded.size())});
+            AnalyzerScreen screen;
+            screen.title = entry.value("title", std::string{});
+            screen.takenAt =
+                fromIso8601(entry.value("taken_at", std::string{})).value_or(TimePoint{});
+            screen.image.resize(static_cast<std::size_t>(bytes.size()));
+            std::memcpy(screen.image.data(), bytes.constData(), screen.image.size());
+            session.screens.push_back(std::move(screen));
+        }
     }
     if (document.contains("noise_floor") && document.at("noise_floor").is_object()) {
         auto floor = json_io::traceFromJson(document.at("noise_floor"));

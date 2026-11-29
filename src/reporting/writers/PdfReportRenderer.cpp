@@ -438,6 +438,23 @@ Status PdfReportRenderer::render(const Session& session,
         cursor.advance(static_cast<double>(scaled.height()) / Resolution * 25.4 + 3.0);
     }
 
+    // --- The analyzer's own screens ------------------------------------------
+    for (const auto& screen : session.screens) {
+        QImage image;
+        if (!image.loadFromData(reinterpret_cast<const uchar*>(screen.image.data()),
+                                static_cast<int>(screen.image.size())))
+        {
+            continue;
+        }
+        // At most two thirds of the width: an analyzer's screen is small.
+        const QImage scaled = image.scaledToWidth(cursor.width() * 2 / 3, Qt::SmoothTransformation);
+        cursor.advance(3.0);
+        cursor.ensure(LineHeightMm + static_cast<double>(scaled.height()) / Resolution * 25.4);
+        cursor.text(QString::fromStdString(screen.title), headingFont);
+        painter.drawImage(QPoint{cursor.left(), cursor.y()}, scaled);
+        cursor.advance(static_cast<double>(scaled.height()) / Resolution * 25.4 + 3.0);
+    }
+
     // --- Result table -------------------------------------------------------
     cursor.advance(3.0);
     cursor.text(QObject::tr("Verified measurement points"), headingFont);

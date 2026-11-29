@@ -82,6 +82,9 @@ protected:
     [[nodiscard]] Status send(const std::string& command);
     [[nodiscard]] Status sendValue(const std::string& command, const std::string& value);
     [[nodiscard]] Result<std::string> query(const std::string& command, const CancelToken& cancel);
+    /// Sends @p command and reads the IEEE 488.2 binary block it answers with.
+    [[nodiscard]] Result<std::vector<std::byte>> queryBinary(const std::string& command,
+                                                             const CancelToken& cancel);
     [[nodiscard]] std::string detectorKeyword(Detector detector) const;
 
     ScpiDialect m_dialect;

@@ -22,10 +22,12 @@
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QImage>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
@@ -84,6 +86,7 @@ private slots:
     void theWaterfallStacksSweeps();
     void markerKeysStepFromPeakToPeak();
     void theWholeTestPlanRunsTestByTest();
+    void theAnalyzerScreenIsKeptWithTheSession();
 };
 
 void WorkflowTest::initTestCase()
@@ -769,6 +772,33 @@ void WorkflowTest::theWholeTestPlanRunsTestByTest()
     QVERIFY(!filed->tests[1].session.has_value());
     QVERIFY(filed->tests[2].session.has_value());
     QCOMPARE(prompts, 4);
+}
+
+void WorkflowTest::theAnalyzerScreenIsKeptWithTheSession()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    auto* screen = window.findChild<QAction*>(QStringLiteral("actionAnalyzerScreen"));
+    QVERIFY(instruments != nullptr && start != nullptr && screen != nullptr);
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return screen->isEnabled(); }, 10000));
+
+    screen->trigger();
+    QVERIFY(waitUntil([&] { return !window.session().screens.empty(); }, 10000));
+    const auto& kept = window.session().screens.front();
+    QImage image;
+    QVERIFY(image.loadFromData(reinterpret_cast<const uchar*>(kept.image.data()),
+                               static_cast<int>(kept.image.size())));
+    QCOMPARE(image.width(), 160);
+    QVERIFY(window.findChild<QDialog*>(QStringLiteral("analyzerScreenDialog")) != nullptr);
 }
 
 QTEST_MAIN(WorkflowTest)

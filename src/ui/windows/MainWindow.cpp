@@ -52,6 +52,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHeaderView>
+#include <QImage>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -59,6 +60,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
@@ -156,6 +158,25 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     connect(m_controller, &RunController::progress, this, &MainWindow::onProgress);
     connect(m_controller, &RunController::runFailed, this, &MainWindow::onRunFailed);
     connect(m_controller, &RunController::runFinished, this, &MainWindow::onRunFinished);
+    connect(m_controller, &RunController::screenCaptured, this, [this](const QByteArray& image) {
+        AnalyzerScreen screen;
+        screen.takenAt = std::chrono::system_clock::now();
+        screen.title =
+            tr("Analyzer screen, %1")
+                .arg(QLocale{}.toString(QDateTime::currentDateTime(), QLocale::ShortFormat))
+                .toStdString();
+        screen.image.resize(static_cast<std::size_t>(image.size()));
+        std::memcpy(screen.image.data(), image.constData(), screen.image.size());
+        m_session.screens.push_back(screen);
+        m_dirty = true;
+        updateWindowTitle();
+        log(tr("%1 kept with the session.").arg(QString::fromStdString(screen.title)));
+        showAnalyzerScreen(screen);
+    });
+    connect(m_controller, &RunController::screenCaptureFailed, this, [this](const QString& reason) {
+        log(tr("The analyzer's screen could not be captured: %1").arg(reason));
+        QMessageBox::warning(this, tr("Analyzer screenshot"), reason);
+    });
     connect(
         m_plot, &PainterPlotBackend::labelsChanged, this, [this](const QVector<PlotLabel>& labels) {
             m_session.labels = graphLabels(labels);
@@ -422,6 +443,15 @@ void MainWindow::createMenus()
     runMenu->addAction(m_pauseAction);
     runMenu->addAction(m_abortAction);
     runMenu->addSeparator();
+    auto* screen =
+        runMenu->addAction(tr("Analyzer &screenshot"), this, &MainWindow::captureAnalyzerScreen);
+    screen->setObjectName(QStringLiteral("actionAnalyzerScreen"));
+    screen->setStatusTip(tr("The analyzer's own screen, kept with the session and printed in "
+                            "its report"));
+    screen->setEnabled(m_startAction->isEnabled());
+    connect(m_startAction, &QAction::changed, screen, [this, screen] {
+        screen->setEnabled(m_startAction->isEnabled());
+    });
     auto* wholePlan =
         runMenu->addAction(tr("Run the whole test &plan…"), this, &MainWindow::runWholePlan);
     wholePlan->setObjectName(QStringLiteral("actionRunWholePlan"));
@@ -1355,6 +1385,39 @@ void MainWindow::stopPlan(const QString& why)
     m_planActive = false;
     m_planQueue.clear();
     log(tr("Test plan %1: %2 of %3 measured.").arg(why).arg(m_planMeasured).arg(m_planTotal));
+}
+
+void MainWindow::captureAnalyzerScreen()
+{
+    if (!m_connected || m_controller->isRunning()) {
+        return;
+    }
+    log(tr("Asking the analyzer for its screen…"));
+    m_controller->captureScreen();
+}
+
+void MainWindow::showAnalyzerScreen(const AnalyzerScreen& screen)
+{
+    QImage image;
+    if (!image.loadFromData(reinterpret_cast<const uchar*>(screen.image.data()),
+                            static_cast<int>(screen.image.size())))
+    {
+        log(tr("The analyzer's screen came back, but not as an image PeakEmi can show."));
+        return;
+    }
+    // Not modal: it can stay open beside the spectrum.
+    auto* dialog = new QDialog{this};
+    dialog->setObjectName(QStringLiteral("analyzerScreenDialog"));
+    dialog->setAttribute(Qt::WA_DeleteOnClose);
+    dialog->setWindowTitle(QString::fromStdString(screen.title));
+    auto* layout = new QVBoxLayout{dialog};
+    auto* view = new QLabel{dialog};
+    view->setPixmap(QPixmap::fromImage(image));
+    view->setAlignment(Qt::AlignCenter);
+    layout->addWidget(view);
+    auto* hint = new QLabel{tr("Kept with the session, and printed in its report."), dialog};
+    layout->addWidget(hint);
+    dialog->show();
 }
 
 void MainWindow::runNoiseFloorCheck()

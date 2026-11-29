@@ -383,4 +383,34 @@ DriverPtr makeRohdeSchwarzFslDriver()
     return std::make_shared<RohdeSchwarzFslDriver>();
 }
 
+Result<std::vector<std::byte>> RohdeSchwarzFslDriver::captureScreen(const CancelToken& cancel)
+{
+    // A hardcopy of the screen to a file in the instrument's user folder,
+    // the file read back as a binary block, and the file removed.
+    const std::string file = "'C:\\R_S\\Instr\\user\\PeakEmi.png'";
+    for (const auto* command : {"HCOP:DEV:LANG PNG", "HCOP:DEST 'MMEM'"}) {
+        if (auto status = send(command); !status) {
+            return std::unexpected(status.error());
+        }
+    }
+    if (auto status = send("MMEM:NAME " + file); !status) {
+        return std::unexpected(status.error());
+    }
+    if (auto status = send("HCOP:IMM"); !status) {
+        return std::unexpected(status.error());
+    }
+    if (auto done = query("*OPC?", cancel); !done) {
+        return std::unexpected(done.error());
+    }
+    auto image = queryBinary("MMEM:DATA? " + file, cancel);
+    (void)send("MMEM:DEL " + file);
+    if (!image) {
+        return std::unexpected(image.error());
+    }
+    if (image->empty()) {
+        return fail(ErrorCode::ProtocolViolation, "the analyzer returned an empty screen image");
+    }
+    return image;
+}
+
 } // namespace peakemi::drivers

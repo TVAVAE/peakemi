@@ -125,6 +125,9 @@ private:
     /// Live sweeping, started and stopped by the Live action.
     void toggleLive(bool on);
     void runNoiseFloorCheck();
+    /// The analyzer's own screen, kept with the session and shown.
+    void captureAnalyzerScreen();
+    void showAnalyzerScreen(const AnalyzerScreen& screen);
     /// Every test of the campaign in turn, each prepared with a prompt.
     void runWholePlan();
     /// The next test of the plan, or the end of it.
