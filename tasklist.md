@@ -6,3 +6,19 @@
   ad-hoc signing are done; a Developer ID identity and notarisation credentials are not
   something the build can supply for itself), code signing for the Windows artifacts, and
   a Windows installer.
+
+## Later, waiting on something
+
+* **TEM-cell correlation (IEC 61000-4-20, three-orientation method)** -- the field over an
+  open-area test site from three scans with the equipment turned to three orthogonal
+  orientations in a TEM or GTEM cell. Waiting on the standard's annex: the formulas for the
+  total radiated power P0 (with e0y and the cell impedance), E_max over the ground plane and
+  g_max for horizontal and vertical polarisation, and their validity limits. Not to be built
+  from memory or a reconstructed equation: a wrong constant shifts every result.
+* **Conducted immunity** (EN 61000-4-6 with a CDN or a BCI clamp, ISO 11452-4) and **immunity
+  with a tracking generator in a TEM cell** -- waiting on a signal generator or tracking
+  generator and an amplifier on the bench, and a driver for them.
+* **More analyzers** (R&S FPC and FPH, OWON, BK Precision, Teledyne LeCroy) -- waiting on each
+  one's programming manual, so a driver sends the commands the instrument expects.
+* **Real-time mode** and **RF coverage mapping with GPS** -- only when an analyzer or a use
+  needs them; the FSL has no real-time mode.
