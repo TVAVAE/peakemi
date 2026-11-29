@@ -466,6 +466,18 @@ void MainWindow::createMenus()
 
     auto* viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(m_logFrequencyAction);
+    auto* radioBands = viewMenu->addAction(tr("&Radio bands"));
+    radioBands->setObjectName(QStringLiteral("actionRadioBands"));
+    radioBands->setCheckable(true);
+    radioBands->setShortcut(QKeySequence{tr("Ctrl+B")});
+    radioBands->setStatusTip(tr("Shade the broadcast, mobile and ISM bands (European allocations), "
+                                "to tell ambient transmitters from the equipment"));
+    radioBands->setChecked(QSettings{}.value(QStringLiteral("view/radioBands"), false).toBool());
+    m_plot->setRadioBandsVisible(radioBands->isChecked());
+    connect(radioBands, &QAction::toggled, this, [this](bool on) {
+        m_plot->setRadioBandsVisible(on);
+        QSettings{}.setValue(QStringLiteral("view/radioBands"), on);
+    });
     viewMenu->addAction(m_autoScaleAction);
     viewMenu->addSeparator();
 

@@ -1,4 +1,5 @@
 #include <peakemi/core/CisprBands.h>
+#include <peakemi/core/RadioBands.h>
 #include <peakemi/ui/PainterPlotBackend.h>
 
 #include <QContextMenuEvent>
@@ -908,6 +909,66 @@ void PainterPlotBackend::drawMarkers(QPainter& painter, const Layout& layout) co
     painter.setBrush(Qt::NoBrush);
 }
 
+void PainterPlotBackend::setRadioBandsVisible(bool visible)
+{
+    m_radioBands = visible;
+    update();
+}
+
+void PainterPlotBackend::drawRadioBands(QPainter& painter, const Layout& layout) const
+{
+    if (!m_radioBands) {
+        return;
+    }
+    // A faint column per band, its name along the top where it fits.
+    const auto display = colours();
+    const auto tint = [&display](RadioService service) {
+        switch (service) {
+            case RadioService::Broadcast:
+                return QColor{0x8E, 0x44, 0xAD};
+            case RadioService::Mobile:
+                return QColor{0xD3, 0x54, 0x00};
+            case RadioService::Amateur:
+                return QColor{0x16, 0xA0, 0x85};
+            case RadioService::Aviation:
+                return QColor{0x29, 0x80, 0xB9};
+            case RadioService::Ism:
+                return QColor{0x7F, 0x8C, 0x8D};
+        }
+        return display.mutedText;
+    };
+    QFont font = painter.font();
+    font.setPointSizeF(font.pointSizeF() * 0.8);
+    painter.save();
+    painter.setFont(font);
+    painter.setClipRect(layout.plotArea);
+    const QFontMetricsF metrics{font};
+    for (const auto& entry : radioBands()) {
+        const double start =
+            std::max(static_cast<double>(entry.range.start.value()), layout.frequencyStart);
+        const double stop =
+            std::min(static_cast<double>(entry.range.stop.value()), layout.frequencyStop);
+        if (stop <= start) {
+            continue;
+        }
+        const double left = toX(layout, start);
+        // At least a couple of pixels, so a narrow ISM band still shows.
+        const double right = std::max(toX(layout, stop), left + 2.0);
+        const QColor colour = tint(entry.service);
+        painter.fillRect(
+            QRectF{QPointF{left, layout.plotArea.top()}, QPointF{right, layout.plotArea.bottom()}},
+            translucent(colour, 28));
+        const auto name =
+            QString::fromUtf8(entry.name.data(), static_cast<qsizetype>(entry.name.size()));
+        if (right - left > metrics.horizontalAdvance(name) + 6.0) {
+            painter.setPen(translucent(colour, 220));
+            painter.drawText(QPointF{left + 3.0, layout.plotArea.top() + metrics.ascent() + 18.0},
+                             name);
+        }
+    }
+    painter.restore();
+}
+
 void PainterPlotBackend::drawBands(QPainter& painter, const Layout& layout) const
 {
     // The CISPR 16-1-1 band edges inside the view, marked faintly with the
@@ -1071,10 +1132,19 @@ void PainterPlotBackend::drawCursor(QPainter& painter, const Layout& layout) con
     painter.drawLine(QPointF{layout.plotArea.left(), m_cursor->y()},
                      QPointF{layout.plotArea.right(), m_cursor->y()});
 
-    const auto label = QStringLiteral("%1   %2 %3")
-                           .arg(formatFrequency(fromX(layout, m_cursor->x())),
-                                QString::number(fromY(layout, m_cursor->y()), 'f', 1),
-                                m_amplitudeLabel);
+    auto label = QStringLiteral("%1   %2 %3")
+                     .arg(formatFrequency(fromX(layout, m_cursor->x())),
+                          QString::number(fromY(layout, m_cursor->y()), 'f', 1),
+                          m_amplitudeLabel);
+    // Which transmitter's band it is in, with the overlay on.
+    if (m_radioBands) {
+        if (const auto* entry = radioBandAt(
+                Hertz{static_cast<std::int64_t>(std::llround(fromX(layout, m_cursor->x())))}))
+        {
+            label += QStringLiteral("   %1").arg(
+                QString::fromUtf8(entry->name.data(), static_cast<qsizetype>(entry->name.size())));
+        }
+    }
     const QFontMetricsF metrics{painter.font()};
     // Bottom left, clear of the verdict and the legend along the top.
     const QRectF box{layout.plotArea.left() + 8.0,
@@ -1099,6 +1169,7 @@ void PainterPlotBackend::render(QPainter& painter, QSize size) const
     drawSettingsBar(painter, size);
     painter.fillRect(layout.plotArea, display.background);
     drawGrid(painter, layout);
+    drawRadioBands(painter, layout);
     drawBands(painter, layout);
     for (const auto* entry : allSeries(true)) {
         const auto& series = *entry;

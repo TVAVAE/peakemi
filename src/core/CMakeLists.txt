@@ -25,6 +25,7 @@ peakemi_add_module(core
         limits/LimitCatalogue.cpp
         limits/LimitEvaluator.cpp
         limits/MeasurementUncertainty.cpp
+        limits/RadioBands.cpp
         limits/LimitLine.cpp
         limits/LimitLineIo.cpp
         ports/ITransport.cpp
@@ -61,6 +62,7 @@ peakemi_add_module(core
         include/peakemi/core/LimitCatalogue.h
         include/peakemi/core/LimitEvaluator.h
         include/peakemi/core/MeasurementUncertainty.h
+        include/peakemi/core/RadioBands.h
         include/peakemi/core/LimitLine.h
         include/peakemi/core/LimitLineIo.h
         include/peakemi/core/Logging.h

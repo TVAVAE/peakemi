@@ -450,6 +450,11 @@ void WorkflowTest::harmonicsAreDrawnAndTheCalculatorOpens()
     QVERIFY(!plot.renderToImage(QSize{800, 500}).isNull());
     plot.setHarmonics(std::nullopt);
     QVERIFY(plot.harmonics().isEmpty());
+    // The radio bands over the same span draw too.
+    plot.setRadioBandsVisible(true);
+    QVERIFY(plot.radioBandsVisible());
+    QVERIFY(!plot.renderToImage(QSize{800, 500}).isNull());
+    plot.setRadioBandsVisible(false);
 
     ui::MainWindow window;
     auto* calculator = window.findChild<QAction*>(QStringLiteral("actionCalculator"));

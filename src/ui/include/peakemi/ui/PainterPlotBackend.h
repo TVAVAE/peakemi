@@ -76,6 +76,11 @@ public:
     /// Lines at the harmonics of @p fundamental -- 2f, 3f, ... up to the
     /// span's end -- with the level measured at each; none clears them.
     void setHarmonics(std::optional<double> fundamental);
+    /// The broadcast, mobile and ISM bands shaded and named, to tell ambient
+    /// transmitters from the equipment.
+    void setRadioBandsVisible(bool visible);
+
+    [[nodiscard]] bool radioBandsVisible() const { return m_radioBands; }
 
     [[nodiscard]] std::optional<double> harmonicFundamental() const { return m_harmonics; }
 
@@ -177,6 +182,7 @@ private:
     void drawUserMarkers(QPainter& painter, const Layout& layout, QSize size) const;
     void drawHarmonics(QPainter& painter, const Layout& layout) const;
     void drawLabels(QPainter& painter, const Layout& layout) const;
+    void drawRadioBands(QPainter& painter, const Layout& layout) const;
     /// Where label @p index is drawn, in widget pixels.
     [[nodiscard]] QRectF labelRect(const Layout& layout, int index) const;
     /// The label under @p position, or -1.
@@ -198,6 +204,7 @@ private:
     QVector<PlotSeries> m_overlays;
     QVector<UserMarker> m_userMarkers;
     std::optional<double> m_harmonics;
+    bool m_radioBands{false};
     QVector<PlotLabel> m_labels;
     /// The label being dragged, and where the drag grabbed it.
     int m_draggedLabel{-1};

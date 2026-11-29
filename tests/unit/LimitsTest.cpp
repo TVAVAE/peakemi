@@ -6,6 +6,7 @@
 #include <peakemi/core/LimitLineIo.h>
 #include <peakemi/core/MeasurementUncertainty.h>
 #include <peakemi/core/NoiseFloor.h>
+#include <peakemi/core/RadioBands.h>
 #include <peakemi/core/RunConfiguration.h>
 
 #include <QTest>
@@ -51,6 +52,7 @@ private slots:
     void theCatalogueCoversMoreStandards();
     void theNoiseFloorIsHeldAgainstTheLimit();
     void aLessCertainBenchJudgesItsReadingsRaised();
+    void radioBandsNameTheTransmitters();
     void bothDetectorsAreVerifiedForAPairOfLimits();
     void worstCasePerBand();
     void csvRoundTrip();
@@ -176,6 +178,24 @@ void LimitsTest::evaluatorClassifiesVerdicts()
     QCOMPARE(evaluator.evaluate(megahertz(100), 36.0).verdict, Verdict::Marginal);
     QCOMPARE(evaluator.evaluate(megahertz(100), 41.0).verdict, Verdict::Fail);
     QCOMPARE(evaluator.evaluate(megahertz(10), 41.0).verdict, Verdict::Unknown);
+}
+
+void LimitsTest::radioBandsNameTheTransmitters()
+{
+    const auto name = [](Hertz frequency) {
+        const auto* band = radioBandAt(frequency);
+        return band != nullptr ? std::string{band->name} : std::string{};
+    };
+    QCOMPARE(name(megahertz(98)), std::string{"FM broadcast"});
+    QCOMPARE(name(megahertz(940)), std::string{"GSM / LTE 900"});
+    QCOMPARE(name(Hertz{13'560'000}), std::string{"ISM 13.56 MHz"});
+    QCOMPARE(name(megahertz(50)), std::string{});
+    // In frequency order, none overlapping the next.
+    const auto bands = radioBands();
+    for (std::size_t i = 1; i < bands.size(); ++i) {
+        QVERIFY(bands[i - 1].range.stop <= bands[i].range.start);
+        QVERIFY(bands[i].range.isValid());
+    }
 }
 
 void LimitsTest::aLessCertainBenchJudgesItsReadingsRaised()
