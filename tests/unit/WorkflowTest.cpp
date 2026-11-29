@@ -5,6 +5,7 @@
 #include <peakemi/core/Campaign.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/MeasurementEngine.h>
+#include <peakemi/core/SessionSerializer.h>
 #include <peakemi/core/SetupLibrary.h>
 #include <peakemi/drivers/SimulatedDriver.h>
 #include <peakemi/ui/CalculatorDialog.h>
@@ -14,6 +15,7 @@
 #include <peakemi/ui/PainterPlotBackend.h>
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/RunConfigDock.h>
+#include <peakemi/ui/RunHistoryDialog.h>
 #include <peakemi/ui/SessionPlot.h>
 #include <peakemi/ui/SetupLibraryDialog.h>
 #include <peakemi/ui/WaterfallView.h>
@@ -87,6 +89,7 @@ private slots:
     void markerKeysStepFromPeakToPeak();
     void theWholeTestPlanRunsTestByTest();
     void theAnalyzerScreenIsKeptWithTheSession();
+    void theRunHistoryShowsTheMarginOverTime();
 };
 
 void WorkflowTest::initTestCase()
@@ -799,6 +802,52 @@ void WorkflowTest::theAnalyzerScreenIsKeptWithTheSession()
                                static_cast<int>(kept.image.size())));
     QCOMPARE(image.width(), 160);
     QVERIFY(window.findChild<QDialog*>(QStringLiteral("analyzerScreenDialog")) != nullptr);
+}
+
+void WorkflowTest::theRunHistoryShowsTheMarginOverTime()
+{
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    const auto save = [&folder](const char* file, const char* eut, int daysAgo, double margin) {
+        Session session = Session::createNew("test");
+        session.meta.eutName = eut;
+        session.meta.createdAt =
+            std::chrono::system_clock::now() - std::chrono::hours{24 * daysAgo};
+        MeasurementPoint point;
+        point.frequency = megahertz(100);
+        point.correctedAmplitude = 30.0 - margin;
+        point.marginDb = margin;
+        point.verdict = margin < 0.0 ? Verdict::Fail : Verdict::Pass;
+        session.results = {point};
+        QVERIFY(SessionSerializer::save(session, folder.filePath(QString::fromLatin1(file)))
+                    .has_value());
+    };
+    save("rev-a.json", "Power supply", 10, -4.0);
+    save("rev-b.json", "Power supply", 2, 3.5);
+    save("other.json", "Motor drive", 5, 1.0);
+    {
+        QFile notASession{folder.filePath(QStringLiteral("notes.json"))};
+        QVERIFY(notASession.open(QIODevice::WriteOnly));
+        notASession.write("{\"hello\": 1}");
+    }
+
+    ui::RunHistoryDialog history{{folder.path()}};
+    QCOMPARE(history.runs().size(), std::size_t{3});
+    // The equipment measured last comes first.
+    auto* equipment = history.findChild<QComboBox*>(QStringLiteral("historyEquipment"));
+    QVERIFY(equipment != nullptr);
+    QCOMPARE(equipment->currentText(), QStringLiteral("Power supply"));
+    const auto shown = history.shownRuns();
+    QCOMPARE(shown.size(), std::size_t{2});
+    QCOMPARE(*shown.front().worstMarginDb, -4.0); // oldest first
+    QCOMPARE(*shown.back().worstMarginDb, 3.5);
+    QCOMPARE(shown.back().verdict, Verdict::Pass);
+    auto* table = history.findChild<QTableWidget*>(QStringLiteral("historyTable"));
+    QCOMPARE(table->rowCount(), 2);
+    QVERIFY(!history.grab().isNull());
+
+    equipment->setCurrentIndex(equipment->count() - 1); // all
+    QCOMPARE(history.shownRuns().size(), std::size_t{3});
 }
 
 QTEST_MAIN(WorkflowTest)

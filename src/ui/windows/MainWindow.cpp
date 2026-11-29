@@ -33,6 +33,7 @@
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/RunConfigDock.h>
 #include <peakemi/ui/RunController.h>
+#include <peakemi/ui/RunHistoryDialog.h>
 #include <peakemi/ui/SessionPlot.h>
 #include <peakemi/ui/SessionSetupDialog.h>
 #include <peakemi/ui/SetupLibraryDialog.h>
@@ -426,6 +427,21 @@ void MainWindow::createMenus()
     connect(fileMenu, &QMenu::aboutToShow, showCompared, [this, showCompared] {
         showCompared->setEnabled(m_session.before.has_value());
     });
+    auto* history = fileMenu->addAction(tr("Run &history…"), this, [this] {
+        // The autosaves, where every run is, and the folders sessions were
+        // saved in.
+        const auto autosaves = QFileInfo{autosavePathFor(QStringLiteral("x"))}.absolutePath();
+        RunHistoryDialog dialog{RunHistoryDialog::folders(autosaves), this};
+        connect(&dialog, &RunHistoryDialog::openRequested, this, [this](const QString& path) {
+            if (confirmDiscardChanges()) {
+                openSessionFile(path);
+            }
+        });
+        dialog.exec();
+    });
+    history->setObjectName(QStringLiteral("actionRunHistory"));
+    history->setShortcut(QKeySequence{tr("Ctrl+H")});
+    history->setStatusTip(tr("Every saved run per equipment, with its worst margin over time"));
     auto* worst =
         fileMenu->addAction(tr("Worst case of sessions…"), this, &MainWindow::worstCaseOfSessions);
     worst->setObjectName(QStringLiteral("actionWorstCase"));
@@ -2703,6 +2719,8 @@ bool MainWindow::saveSession()
     }
     m_dirty = false;
     updateWindowTitle();
+    // The folder is one the run history reads from now on.
+    RunHistoryDialog::rememberFolder(QFileInfo{m_sessionPath}.absolutePath());
     log(tr("Session saved to %1").arg(m_sessionPath));
     return true;
 }
