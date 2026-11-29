@@ -12,7 +12,9 @@ kept ready to offer upstream; they stay for the history.
 ## [Unreleased]
 
 Live sweeping with a waterfall for debugging, a check that the bench sees what it judges,
-before/after and H/V comparisons, and measurement uncertainty in the verdict.
+before/after and H/V comparisons, measurement uncertainty in the verdict, radio bands on the
+plot, analyzer marker keys, the whole test plan in one go, and the analyzer's own screen in the
+report.
 
 ### Added
 
@@ -43,6 +45,18 @@ before/after and H/V comparisons, and measurement uncertainty in the verdict.
   5.2 / 5.5 dB radiated), every verified point is judged raised by the difference, as the
   standard requires; the level stays as measured, and the report says which applied. Check the
   values against the edition you test to.
+- **Radio bands**: *View ▸ Radio bands* (Ctrl+B) shades the broadcast, mobile, amateur, aviation
+  and ISM bands -- European allocations -- each named where it fits and in the cursor readout, to
+  tell an ambient carrier from the equipment's emission.
+- **Marker keys**: *View ▸ Markers* -- Peak search (P), Next peak (N), Next peak left and right
+  (Ctrl+Left/Right), Marker 2 to peak (Shift+P) -- on the measurement in view. Live mode has Min
+  hold and Average (the last 10 sweeps) beside Max hold.
+- **The whole test plan in one go**: *Run ▸ Run the whole test plan…* steps through the
+  campaign's tests, all or only those not yet measured, and before each shows its name, port and
+  procedure, to measure, skip or stop. Each measurement is filed under its test.
+- **The analyzer's own screen**: *Run ▸ Analyzer screenshot* keeps the instrument's screen with
+  the session, shows it, and prints it in the report. On the R&S FSL as a PNG hardcopy read back
+  over the network -- written from the operating manual, to be tried on an instrument.
 
 ## [0.7.0] – 2026-11-29
 

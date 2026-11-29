@@ -229,7 +229,7 @@ there on its own. The last step renders pages of the sample reports and needs Py
   ambient scan drawn under it, a verdict the operator can override only with a reason,
   comments, equipment with calibration due dates, setup photos and a signature; the
   campaign is signed off by tester and reviewer, can be locked, and produces one PDF
-  report. See [docs/campaigns-design.md](docs/campaigns-design.md).
+  report. The whole plan can be run in one go, test by test, with a prompt to prepare each. See [docs/campaigns-design.md](docs/campaigns-design.md).
 * **Test set-ups**: a bench documented as a block diagram of its measurement method (AC or DC
   LISN, current probe, antenna, TEM cell, near-field probe) with each block switched on or
   off, and as its signal chain: every device's model, serial number, calibration due date,
@@ -242,7 +242,9 @@ there on its own. The last step renders pages of the sample reports and needs Py
 * **Analysis on the bench**: reference traces from earlier sessions or exported CSV,
   overlaid in their own colours; trace math (worst case, minimum, average, difference);
   two markers with their delta; harmonic markers at 2f, 3f, ... of a peak; labels on the
-  graph; live sweeping with max-hold and a waterfall for debugging; a noise-floor check; an
+  graph; analyzer-style marker keys; radio bands shaded on the plot; live sweeping with max-hold,
+  min-hold, average and a waterfall for debugging; the analyzer's own screen in the report; a
+  noise-floor check; an
   ambient scan that marks the points it may explain; before/after and worst-case-of-positions
   comparisons; measurement uncertainty in the verdict as CISPR 16-4-2 brings it in; an EMC
   calculator

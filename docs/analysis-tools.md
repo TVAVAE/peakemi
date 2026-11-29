@@ -73,6 +73,22 @@ The markers' frequency and level, and with two markers their difference in frequ
 in level, are shown in a strip under the settings bar, where they never cover the trace.
 Markers stay where they are when a new sweep arrives and read the new level.
 
+### Marker keys
+
+*View ▸ Markers* works the way an analyzer's marker keys do, on the measurement in view:
+**Peak search** (P) puts marker 1 on the highest peak, **Next peak** (N) on the next lower one,
+**Next peak left** and **right** (Ctrl+Left, Ctrl+Right) on the nearest peak either side, and
+**Marker 2 to peak** (Shift+P) puts the second marker on the highest. A peak counts when it stands
+3 dB above the lowest point between it and a higher one, so the noise's ripple is skipped.
+
+### Radio bands
+
+*View ▸ Radio bands* (Ctrl+B) shades the bands where transmitters are -- LW, MW and short-wave
+broadcast, FM, DAB, DVB-T, the mobile bands from TETRA and GSM to LTE and 5G, the 2 m amateur
+band, the airband, and the ISM and short-range bands from 13.56 MHz to 5 GHz -- each named where
+there is room and in the cursor readout. A peak inside a band on an unshielded bench is likely
+someone else's. The edges are the European allocations; elsewhere some differ.
+
 ### Harmonics
 
 **Harmonics of … MHz** in the same menu draws a dashed line at the peak (*f*) and at 2f, 3f, …
@@ -98,6 +114,10 @@ run.
 
 Nothing of a live run goes into the session. When it stops, the last sweep -- or the max-hold,
 when it was on -- is the measurement the traces panel's **Keep current** keeps as a reference.
+
+Beside **Max hold** are **Min hold**, which keeps the lowest level of every sweep -- what is
+always there -- and **Average**, the running average of the last 10 sweeps for a steadier trace.
+One at a time.
 
 ### Waterfall
 
@@ -128,6 +148,15 @@ levels, the change in dB -- green where it went down, red where it went up -- an
 verdict now. Peaks that are new, or gone, are listed on their own. The earlier points are kept
 with the session, and the comparison is printed in its report as the record that the fix
 worked. *Show the comparison* opens it again; *Stop comparing* removes it.
+
+## The analyzer's own screen
+
+*Run ▸ Analyzer screenshot* asks the connected analyzer for its screen -- with its own markers,
+settings and readouts -- shows it beside the spectrum, keeps it with the session and prints it
+in the report. The R&S FSL makes a PNG hardcopy to a file in its user folder, which PeakEmi reads
+back and deletes; this is written from the FSL operating manual and still to be tried on an
+instrument. The simulated analyzer returns a small made-up screen; other analyzers say they
+cannot yet.
 
 ## Worst case of positions
 
