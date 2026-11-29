@@ -20,23 +20,16 @@ RunController::RunController(QObject* parent)
     // The engine decides when the operator's commands are sent; reaching the
     // equipment is the transport's business, which lives here.
     m_engine->setCommandSender([this](const std::string& command) -> Status {
-        if (!m_transport) {
-            return fail(ErrorCode::NotConnected, "no instrument is connected");
-        }
-        if (auto status = m_transport->write(command); !status) {
-            return status;
-        }
-        if (command.find('?') == std::string::npos) {
-            return {};
-        }
-        // A query is worth waiting for: it is how an operator checks that the
-        // equipment did what the command asked.
-        const CancelToken cancel;
-        auto response = m_transport->read(m_config.commandTimeout, cancel);
+        // On the worker thread, as the whole run is: the link is only ever
+        // used from here.
+        m_commands.setInstrument(m_transport);
+        auto response = m_commands.send(command, m_config.commandDevice, m_config.commandTimeout);
         if (!response) {
             return std::unexpected(response.error());
         }
-        emit rawResponse(QStringLiteral("< %1").arg(QString::fromStdString(*response)));
+        if (!response->empty()) {
+            emit rawResponse(QStringLiteral("< %1").arg(QString::fromStdString(*response)));
+        }
         return {};
     });
 
@@ -64,6 +57,7 @@ RunController::~RunController()
     disconnectInstrument();
     m_thread->quit();
     m_thread->wait();
+    m_commands.close();
 }
 
 void RunController::connectInstrument(DriverPtr driver, TransportPtr transport)

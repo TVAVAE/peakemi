@@ -82,10 +82,38 @@ void MeasurementEngine::setCommandSender(CommandSender sender)
     m_commandSender = std::move(sender);
 }
 
+Status MeasurementEngine::enterSegment(int index)
+{
+    if (index == m_activeSegment) {
+        return {};
+    }
+    const auto& segments = m_config.sweepSegments;
+    const auto valid = [&segments](int i) {
+        return i >= 0 && static_cast<std::size_t>(i) < segments.size();
+    };
+    if (valid(m_activeSegment)) {
+        const auto& after = segments[static_cast<std::size_t>(m_activeSegment)].commandAfter;
+        m_activeSegment = -1;
+        if (auto status = sendCommands({after}, "band end"); !status) {
+            return status;
+        }
+    }
+    m_activeSegment = index;
+    if (valid(index)) {
+        if (auto status =
+                sendCommands({segments[static_cast<std::size_t>(index)].commandBefore}, "band");
+            !status)
+        {
+            return status;
+        }
+    }
+    return {};
+}
+
 Status MeasurementEngine::sendCommands(const std::vector<std::string>& commands,
                                        std::string_view phase)
 {
-    if (commands.empty()) {
+    if (std::ranges::all_of(commands, [](const std::string& command) { return command.empty(); })) {
         return {};
     }
     if (!m_commandSender) {
@@ -257,7 +285,10 @@ Result<Trace> MeasurementEngine::runPhase1()
         if (!waitWhilePaused()) {
             return fail(ErrorCode::Cancelled, "run aborted");
         }
-        auto trace = acquireSegment(segments[i]);
+        if (auto status = enterSegment(segments[i].segment); !status) {
+            return std::unexpected(status.error());
+        }
+        auto trace = acquireSegment(segments[i].params);
         if (!trace) {
             return trace;
         }
@@ -273,6 +304,10 @@ Result<Trace> MeasurementEngine::runPhase1()
 Result<MeasurementPoint>
 MeasurementEngine::verifyPeak(const PeakCandidate& candidate, int pass, Detector detector)
 {
+    // Its band's relays switched, as when the band was scanned.
+    if (auto status = enterSegment(m_config.segmentIndexAt(candidate.frequency)); !status) {
+        return std::unexpected(status.error());
+    }
     const SweepParams params = m_config.phase2SweepParams(candidate.frequency, detector);
     auto trace = acquireSegment(params);
     if (!trace) {
@@ -339,6 +374,7 @@ void MeasurementEngine::start()
     }
     m_abortRequested.store(false);
     m_pauseRequested.store(false);
+    m_activeSegment = -1;
     m_cancel.reset();
 
     const auto finish = [this](Phase phase) {
@@ -376,6 +412,11 @@ void MeasurementEngine::start()
     // Whatever happens from here on, the stop commands run: a LISN left
     // switched to the wrong line after a failed run is worse than the failure.
     const auto runStopCommands = [this] {
+        // The last band left first, so its relays are released before the
+        // run's own end commands.
+        if (auto status = enterSegment(-1); !status) {
+            emitLog(tr("A band's end command failed: %1").arg(describe(status.error())));
+        }
         if (auto status = sendCommands(m_config.stopCommands, "stop"); !status) {
             emitLog(tr("Stop command failed: %1").arg(describe(status.error())));
         }

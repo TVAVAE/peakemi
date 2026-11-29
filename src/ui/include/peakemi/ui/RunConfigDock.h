@@ -9,6 +9,7 @@ class QCheckBox;
 class QComboBox;
 class QTableWidget;
 class QDoubleSpinBox;
+class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QSpinBox;
@@ -81,6 +82,10 @@ private:
     std::vector<LimitLine> m_availableLimits;
     std::vector<SweepSegment> m_segments;
     QTableWidget* m_segmentTable{nullptr};
+    QComboBox* m_commandDevice{nullptr};
+    QLineEdit* m_commandAddress{nullptr};
+    QSpinBox* m_commandSetting{nullptr};
+    QComboBox* m_commandTerminator{nullptr};
     std::vector<CorrectionTable> m_correctionTables;
 };
 

@@ -14,6 +14,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
@@ -151,7 +152,7 @@ void RunConfigDock::buildWidgets()
            "scanned with the settings above. An empty cell keeps the default: the CISPR "
            "bandwidth, the instrument's sweep time, the run's attenuation."));
     auto* segmentLayout = new QVBoxLayout{segmentGroup};
-    m_segmentTable = new QTableWidget{0, 7, segmentGroup};
+    m_segmentTable = new QTableWidget{0, 9, segmentGroup};
     m_segmentTable->setObjectName(QStringLiteral("sweepSegments"));
     m_segmentTable->setHorizontalHeaderLabels({tr("Start MHz"),
                                                tr("Stop MHz"),
@@ -159,7 +160,13 @@ void RunConfigDock::buildWidgets()
                                                tr("Sweep ms"),
                                                tr("Att dB"),
                                                tr("Preamp"),
-                                               tr("Detector")});
+                                               tr("Detector"),
+                                               tr("Before"),
+                                               tr("After")});
+    m_segmentTable->horizontalHeaderItem(7)->setToolTip(
+        tr("Sent before the band is scanned, or a peak in it verified: switch a relay to "
+           "its antenna or attenuator"));
+    m_segmentTable->horizontalHeaderItem(8)->setToolTip(tr("Sent when the run leaves the band"));
     m_segmentTable->verticalHeader()->setVisible(false);
     m_segmentTable->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_segmentTable->setMinimumHeight(110);
@@ -282,13 +289,54 @@ void RunConfigDock::buildWidgets()
     auto* commandLayout = new QVBoxLayout{commandGroup};
 
     auto* commandHint = new QLabel{
-        tr("Sent over the instrument connection, one per line: at the start once the "
-           "instrument is ready, and at the end whether the run finished, was aborted or "
-           "failed. Use them to switch a LISN, a relay box or a mast that speaks SCPI. "
-           "PeakEmi does not drive relays itself and does not interpret these commands."),
+        tr("One per line: at the start once the instrument is ready, and at the end whether "
+           "the run finished, was aborted or failed; a sweep segment's Before and After "
+           "commands go the same way. Use them to switch a LISN, a relay box or a mast. "
+           "PeakEmi forwards them as written and does not interpret them."),
         commandGroup};
     commandHint->setWordWrap(true);
     commandLayout->addWidget(commandHint);
+
+    auto* deviceForm = new QFormLayout;
+    m_commandDevice = new QComboBox{commandGroup};
+    m_commandDevice->setObjectName(QStringLiteral("commandDevice"));
+    m_commandDevice->addItem(tr("Over the instrument connection"), -1);
+    m_commandDevice->addItem(tr("Serial port"), static_cast<int>(TransportKind::Serial));
+    m_commandDevice->addItem(tr("TCP socket"), static_cast<int>(TransportKind::Tcp));
+    deviceForm->addRow(tr("Send to"), m_commandDevice);
+    m_commandAddress = new QLineEdit{commandGroup};
+    m_commandAddress->setObjectName(QStringLiteral("commandAddress"));
+    m_commandAddress->setPlaceholderText(tr("COM3, or 192.168.1.50"));
+    deviceForm->addRow(tr("Port or host"), m_commandAddress);
+    m_commandSetting = new QSpinBox{commandGroup};
+    m_commandSetting->setRange(1, 4000000);
+    m_commandSetting->setToolTip(tr("Baud rate of a serial port, port number of a socket"));
+    deviceForm->addRow(tr("Baud rate / TCP port"), m_commandSetting);
+    m_commandTerminator = new QComboBox{commandGroup};
+    m_commandTerminator->addItem(tr("Line feed (\\n)"), QStringLiteral("\n"));
+    m_commandTerminator->addItem(tr("CR + LF (\\r\\n)"), QStringLiteral("\r\n"));
+    m_commandTerminator->addItem(tr("Carriage return (\\r)"), QStringLiteral("\r"));
+    m_commandTerminator->addItem(tr("None"), QString{});
+    deviceForm->addRow(tr("Line ending"), m_commandTerminator);
+    commandLayout->addLayout(deviceForm);
+    const auto showDevice = [this] {
+        const int kind = m_commandDevice->currentData().toInt();
+        const bool own = kind >= 0;
+        m_commandAddress->setEnabled(own);
+        m_commandSetting->setEnabled(own);
+        m_commandTerminator->setEnabled(own);
+        if (kind == static_cast<int>(TransportKind::Serial) && m_commandSetting->value() > 921600) {
+            m_commandSetting->setValue(9600);
+        }
+    };
+    connect(m_commandDevice, &QComboBox::currentIndexChanged, this, [this, showDevice] {
+        // A sensible default for what was chosen: 9600 Bd, port 23.
+        const int kind = m_commandDevice->currentData().toInt();
+        m_commandSetting->setValue(kind == static_cast<int>(TransportKind::Tcp) ? 23 : 9600);
+        showDevice();
+        emit configurationChanged();
+    });
+    showDevice();
 
     commandLayout->addWidget(new QLabel{tr("At run start"), commandGroup});
     m_startCommands = new QPlainTextEdit{commandGroup};
@@ -378,6 +426,9 @@ void RunConfigDock::buildWidgets()
     connect(m_marginalThreshold, &QDoubleSpinBox::valueChanged, this, notify);
     connect(m_startCommands, &QPlainTextEdit::textChanged, this, notify);
     connect(m_stopCommands, &QPlainTextEdit::textChanged, this, notify);
+    connect(m_commandAddress, &QLineEdit::textChanged, this, notify);
+    connect(m_commandSetting, &QSpinBox::valueChanged, this, notify);
+    connect(m_commandTerminator, &QComboBox::currentIndexChanged, this, notify);
     connect(m_limits, &QListWidget::itemChanged, this, notify);
     connect(m_corrections, &QListWidget::itemChanged, this, notify);
 }
@@ -430,6 +481,8 @@ void RunConfigDock::showSegments()
             }
         });
         m_segmentTable->setCellWidget(row, 6, detector);
+        set(7, QString::fromStdString(segment.commandBefore));
+        set(8, QString::fromStdString(segment.commandAfter));
     }
 }
 
@@ -459,6 +512,13 @@ void RunConfigDock::readSegmentRow(int row)
     if (const auto* preamp = m_segmentTable->item(row, 5)) {
         segment.preamp = preamp->checkState() == Qt::Checked;
     }
+    // Commands as typed: a comma there may be the command's own.
+    const auto command = [this, row](int column) {
+        const auto* item = m_segmentTable->item(row, column);
+        return item == nullptr ? std::string{} : item->text().trimmed().toStdString();
+    };
+    segment.commandBefore = command(7);
+    segment.commandAfter = command(8);
 }
 
 std::vector<LimitLine> RunConfigDock::selectedLimits() const
@@ -500,6 +560,19 @@ RunConfiguration RunConfigDock::configuration() const
 
     config.startCommands = commandsFrom(m_startCommands);
     config.stopCommands = commandsFrom(m_stopCommands);
+    if (const int kind = m_commandDevice->currentData().toInt(); kind >= 0) {
+        TransportDescriptor device;
+        device.kind = static_cast<TransportKind>(kind);
+        device.address = m_commandAddress->text().trimmed().toStdString();
+        if (device.kind == TransportKind::Serial) {
+            device.baudRate = m_commandSetting->value();
+        } else {
+            device.port = m_commandSetting->value();
+        }
+        device.terminator = m_commandTerminator->currentData().toString().toStdString();
+        device.defaultTimeout = config.commandTimeout;
+        config.commandDevice = device;
+    }
 
     config.limits = selectedLimits();
     config.corrections = m_correctionTables;
@@ -540,6 +613,24 @@ void RunConfigDock::setConfiguration(const RunConfiguration& config)
     m_marginalThreshold->setValue(config.marginalThresholdDb);
     m_startCommands->setPlainText(joinCommands(config.startCommands));
     m_stopCommands->setPlainText(joinCommands(config.stopCommands));
+    {
+        const QSignalBlocker deviceBlocker{m_commandDevice};
+        const auto& device = config.commandDevice;
+        const int kind = device ? static_cast<int>(device->kind) : -1;
+        const int index = m_commandDevice->findData(kind);
+        m_commandDevice->setCurrentIndex(index >= 0 ? index : 0);
+        m_commandAddress->setText(device ? QString::fromStdString(device->address) : QString{});
+        m_commandSetting->setValue(!device                                 ? 9600
+                                   : device->kind == TransportKind::Serial ? device->baudRate
+                                                                           : device->port);
+        const int terminator = m_commandTerminator->findData(
+            device ? QString::fromStdString(device->terminator) : QStringLiteral("\n"));
+        m_commandTerminator->setCurrentIndex(terminator >= 0 ? terminator : 0);
+        const bool own = device.has_value();
+        m_commandAddress->setEnabled(own);
+        m_commandSetting->setEnabled(own);
+        m_commandTerminator->setEnabled(own);
+    }
 
     // Exactly the configuration's limits: a limit ticked before is unticked,
     // or limits would pile up from one configuration to the next.

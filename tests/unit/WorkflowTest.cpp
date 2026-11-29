@@ -382,13 +382,22 @@ void WorkflowTest::sweepSegmentsAreEditedInTheRunSettings()
 
     RunConfiguration config;
     config.span = FrequencyRange{kilohertz(150), megahertz(30)};
-    config.sweepSegments = {
-        SweepSegment{.range = FrequencyRange{kilohertz(150), megahertz(5)},
-                     .rbw = kilohertz(9),
-                     .attenuationDb = 10.0,
-                     .detector = Detector::Average},
-        SweepSegment{.range = FrequencyRange{megahertz(5), megahertz(30)}, .preamp = true}};
+    config.sweepSegments = {SweepSegment{.range = FrequencyRange{kilohertz(150), megahertz(5)},
+                                         .rbw = kilohertz(9),
+                                         .attenuationDb = 10.0,
+                                         .detector = Detector::Average},
+                            SweepSegment{.range = FrequencyRange{megahertz(5), megahertz(30)},
+                                         .preamp = true,
+                                         .commandBefore = "OUT1",
+                                         .commandAfter = "OUT0"}};
+    config.commandDevice = TransportDescriptor{.kind = TransportKind::Serial,
+                                               .address = "COM3",
+                                               .port = 5025,
+                                               .baudRate = 19200,
+                                               .terminator = "\r",
+                                               .defaultTimeout = config.commandTimeout};
     dock.setConfiguration(config);
+    QCOMPARE(dock.configuration().commandDevice, config.commandDevice);
     QCOMPARE(table->rowCount(), 2);
     QCOMPARE(dock.configuration().sweepSegments, config.sweepSegments);
 
@@ -401,6 +410,16 @@ void WorkflowTest::sweepSegmentsAreEditedInTheRunSettings()
     QVERIFY(!edited.at(0).attenuationDb.has_value());
     QCOMPARE(edited.at(0).detector, Detector::Average);
     QVERIFY(edited.at(1).preamp);
+    QCOMPARE(edited.at(1).commandBefore, std::string{"OUT1"});
+
+    // A command typed into the first band; then back to the instrument's own
+    // connection.
+    table->item(0, 7)->setText(QStringLiteral("RELAY:CLOSE 3"));
+    QCOMPARE(dock.configuration().sweepSegments.at(0).commandBefore, std::string{"RELAY:CLOSE 3"});
+    auto* device = dock.findChild<QComboBox*>(QStringLiteral("commandDevice"));
+    QVERIFY(device != nullptr);
+    device->setCurrentIndex(0);
+    QVERIFY(!dock.configuration().commandDevice.has_value());
 }
 
 void WorkflowTest::harmonicsAreDrawnAndTheCalculatorOpens()

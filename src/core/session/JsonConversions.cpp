@@ -375,7 +375,9 @@ Json toJson(const SweepSegment& value)
               {"rbw_hz", value.rbw.value()},
               {"sweep_time_ms", value.sweepTime.count()},
               {"preamp", value.preamp},
-              {"detector", detectorKey(value.detector)}};
+              {"detector", detectorKey(value.detector)},
+              {"command_before", value.commandBefore},
+              {"command_after", value.commandAfter}};
     if (value.attenuationDb) {
         json["attenuation_db"] = *value.attenuationDb;
     }
@@ -393,6 +395,8 @@ Result<SweepSegment> sweepSegmentFromJson(const Json& json)
     segment.sweepTime = std::chrono::milliseconds{get<std::int64_t>(json, "sweep_time_ms", 0)};
     segment.preamp = get<bool>(json, "preamp", false);
     segment.detector = enumFrom(json, "detector", &detectorFromKey, Detector::Peak);
+    segment.commandBefore = get<std::string>(json, "command_before", {});
+    segment.commandAfter = get<std::string>(json, "command_after", {});
     if (json.contains("attenuation_db") && json.at("attenuation_db").is_number()) {
         segment.attenuationDb = json.at("attenuation_db").get<double>();
     }
@@ -400,6 +404,29 @@ Result<SweepSegment> sweepSegmentFromJson(const Json& json)
         return std::unexpected(status.error());
     }
     return segment;
+}
+
+Json toJson(const TransportDescriptor& value)
+{
+    return Json{{"transport", std::string{transportKindKey(value.kind)}},
+                {"address", value.address},
+                {"port", value.port},
+                {"baud_rate", value.baudRate},
+                {"terminator", value.terminator},
+                {"timeout_ms", value.defaultTimeout.count()}};
+}
+
+TransportDescriptor transportDescriptorFromJson(const Json& json)
+{
+    TransportDescriptor link;
+    link.kind = enumFrom(json, "transport", &transportKindFromKey, TransportKind::Serial);
+    link.address = get<std::string>(json, "address", {});
+    link.port = get<int>(json, "port", link.port);
+    link.baudRate = get<int>(json, "baud_rate", link.baudRate);
+    link.terminator = get<std::string>(json, "terminator", link.terminator);
+    link.defaultTimeout = std::chrono::milliseconds{
+        get<std::int64_t>(json, "timeout_ms", link.defaultTimeout.count())};
+    return link;
 }
 
 Json toJson(const RunConfiguration& value)
@@ -416,35 +443,37 @@ Json toJson(const RunConfiguration& value)
     for (const auto& segment : value.sweepSegments) {
         segments.push_back(toJson(segment));
     }
-    return Json{{"start_hz", value.span.start.value()},
-                {"stop_hz", value.span.stop.value()},
-                {"phase1_points", value.phase1Points},
-                {"phase1_detector", detectorKey(value.phase1Detector)},
-                {"phase1_rbw_hz", value.phase1Rbw.value()},
-                {"phase1_vbw_hz", value.phase1Vbw.value()},
-                {"ref_level_db", value.refLevel.value()},
-                {"attenuation_db", value.attenuation.value()},
-                {"automatic_attenuation", value.automaticAttenuation},
-                {"preamp", value.preamp},
-                {"maximum_points_per_sweep", value.maximumPointsPerSweep},
-                {"sweep_segments", std::move(segments)},
-                {"peaks", toJson(value.peaks)},
-                {"verification_detector", detectorKey(value.verificationDetector)},
-                {"dwell_ms", value.dwellTime.count()},
-                {"verification_span_hz", value.verificationSpan.value()},
-                {"verification_points", value.verificationPoints},
-                {"verification_rbw_hz", value.verificationRbw.value()},
-                {"passes", value.passes},
-                {"max_retries", value.maxRetries},
-                {"operation_timeout_ms", value.operationTimeout.count()},
-                {"marginal_threshold_db", value.marginalThresholdDb},
-                {"start_commands", value.startCommands},
-                {"stop_commands", value.stopCommands},
-                {"command_timeout_ms", value.commandTimeout.count()},
-                {"autosave", value.autosave},
-                {"autosave_path", value.autosavePath},
-                {"limits", std::move(limits)},
-                {"corrections", std::move(corrections)}};
+    return Json{
+        {"start_hz", value.span.start.value()},
+        {"stop_hz", value.span.stop.value()},
+        {"phase1_points", value.phase1Points},
+        {"phase1_detector", detectorKey(value.phase1Detector)},
+        {"phase1_rbw_hz", value.phase1Rbw.value()},
+        {"phase1_vbw_hz", value.phase1Vbw.value()},
+        {"ref_level_db", value.refLevel.value()},
+        {"attenuation_db", value.attenuation.value()},
+        {"automatic_attenuation", value.automaticAttenuation},
+        {"preamp", value.preamp},
+        {"maximum_points_per_sweep", value.maximumPointsPerSweep},
+        {"sweep_segments", std::move(segments)},
+        {"peaks", toJson(value.peaks)},
+        {"verification_detector", detectorKey(value.verificationDetector)},
+        {"dwell_ms", value.dwellTime.count()},
+        {"verification_span_hz", value.verificationSpan.value()},
+        {"verification_points", value.verificationPoints},
+        {"verification_rbw_hz", value.verificationRbw.value()},
+        {"passes", value.passes},
+        {"max_retries", value.maxRetries},
+        {"operation_timeout_ms", value.operationTimeout.count()},
+        {"marginal_threshold_db", value.marginalThresholdDb},
+        {"start_commands", value.startCommands},
+        {"stop_commands", value.stopCommands},
+        {"command_timeout_ms", value.commandTimeout.count()},
+        {"command_device", value.commandDevice ? toJson(*value.commandDevice) : Json(nullptr)},
+        {"autosave", value.autosave},
+        {"autosave_path", value.autosavePath},
+        {"limits", std::move(limits)},
+        {"corrections", std::move(corrections)}};
 }
 
 Result<RunConfiguration> runConfigurationFromJson(const Json& json)
@@ -496,6 +525,9 @@ Result<RunConfiguration> runConfigurationFromJson(const Json& json)
     config.stopCommands = get<std::vector<std::string>>(json, "stop_commands", {});
     config.commandTimeout = std::chrono::milliseconds{
         get<std::int64_t>(json, "command_timeout_ms", config.commandTimeout.count())};
+    if (json.contains("command_device") && json.at("command_device").is_object()) {
+        config.commandDevice = transportDescriptorFromJson(json.at("command_device"));
+    }
     config.autosave = get<bool>(json, "autosave", config.autosave);
     config.autosavePath = get<std::string>(json, "autosave_path", {});
 

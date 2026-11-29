@@ -1,6 +1,7 @@
 #pragma once
 
 #include <peakemi/core/CorrectionTable.h>
+#include <peakemi/core/ITransport.h>
 #include <peakemi/core/LimitLine.h>
 #include <peakemi/core/PeakDetector.h>
 #include <peakemi/core/SweepParams.h>
@@ -12,6 +13,13 @@
 
 namespace peakemi {
 
+/// One sweep of the Phase 1 scan, and the sweep segment it belongs to.
+struct PlannedSweep
+{
+    SweepParams params;
+    int segment{-1}; ///< index into `sweepSegments`; -1 for the run's own settings
+};
+
 /// One band of a scan with its own receiver settings.
 struct SweepSegment
 {
@@ -21,6 +29,10 @@ struct SweepSegment
     std::optional<double> attenuationDb;    ///< none: the run's attenuation
     bool preamp{false};
     Detector detector{Detector::Peak}; ///< for the scan over this band
+    /// Sent before the band is scanned or a peak in it verified -- a relay
+    /// switched to its antenna or attenuator -- and after: empty for none.
+    std::string commandBefore;
+    std::string commandAfter;
 
     [[nodiscard]] Status validate() const;
 
@@ -80,6 +92,11 @@ struct RunConfiguration
     /// How long to wait for each of those commands.
     std::chrono::milliseconds commandTimeout{5000};
 
+    /// Where the commands go -- at the run's start and end and around each
+    /// sweep segment: a relay box on a COM port, say. None: over the
+    /// instrument's own connection.
+    std::optional<TransportDescriptor> commandDevice;
+
     // --- Run policy ---------------------------------------------------------
     int passes{1};     ///< max-hold passes over the whole loop (FR-RUN-8)
     int maxRetries{2}; ///< bounded retry on instrument errors (FR-RUN-7)
@@ -113,10 +130,12 @@ struct RunConfiguration
     /// Every sweep of the Phase 1 scan, in order, with its settings: the span
     /// band by band as `sweepSegments` set it out, each split to what the
     /// instrument's point budget resolves at that band's bandwidth.
-    [[nodiscard]] std::vector<SweepParams> phase1Plan() const;
+    [[nodiscard]] std::vector<PlannedSweep> phase1Plan() const;
 
     /// The sweep segment that covers @p frequency, or none.
     [[nodiscard]] const SweepSegment* segmentAt(Hertz frequency) const;
+    /// Its index in `sweepSegments`, or -1.
+    [[nodiscard]] int segmentIndexAt(Hertz frequency) const;
 
     [[nodiscard]] Status validate() const;
 

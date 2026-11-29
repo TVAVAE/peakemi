@@ -83,6 +83,7 @@ private slots:
     void multiPassKeepsTheWorstCase();
     void resultsExportToCsv();
     void startAndStopCommandsBracketTheRun();
+    void eachBandSwitchesItsOwnRelays();
     void stopCommandsRunAfterAnAbort();
     void stopCommandsRunAfterAFailure();
     void aFailingStartCommandStopsTheRun();
@@ -408,6 +409,62 @@ void EngineRunTest::startAndStopCommandsBracketTheRun()
     // In order, and the stop command last: the setup is switched before the
     // first sweep and released after the last one.
     QCOMPARE(sent, (std::vector<std::string>{":LISN:LINE L1", ":LISN:CLAMP ON", ":LISN:LINE OFF"}));
+}
+
+void EngineRunTest::eachBandSwitchesItsOwnRelays()
+{
+    MeasurementEngine engine;
+    engine.setDriver(makeDriver());
+
+    auto config = makeConfiguration();
+    config.startCommands = {"START"};
+    config.stopCommands = {"STOP"};
+    // Listed out of order: the scan goes by frequency.
+    config.sweepSegments = {
+        SweepSegment{.range = FrequencyRange{megahertz(200), gigahertz(1.0)},
+                     .commandBefore = "RELAY 2 ON",
+                     .commandAfter = "RELAY 2 OFF"},
+        SweepSegment{.range = FrequencyRange{megahertz(30), megahertz(200)},
+                     .commandBefore = "RELAY 1 ON",
+                     .commandAfter = "RELAY 1 OFF"},
+    };
+    engine.setConfiguration(config);
+
+    std::vector<std::string> sent;
+    engine.setCommandSender([&sent](const std::string& command) -> Status {
+        sent.push_back(command);
+        return {};
+    });
+    QSignalSpy finished{&engine, &MeasurementEngine::runFinished};
+    engine.start();
+    QCOMPARE(finished.count(), 1);
+    QVERIFY(sent.size() >= 6);
+
+    // The scan: each band switched on before it and off after it.
+    QCOMPARE((std::vector<std::string>{sent.begin(), sent.begin() + 4}),
+             (std::vector<std::string>{"START", "RELAY 1 ON", "RELAY 1 OFF", "RELAY 2 ON"}));
+    QCOMPARE(sent.back(), std::string{"STOP"});
+    // Phase 2 switches to a peak's band when it is not the one switched on;
+    // never two bands on at once, and the last one off before STOP.
+    bool on1 = false;
+    bool on2 = false;
+    for (const auto& command : sent) {
+        if (command == "RELAY 1 ON") {
+            QVERIFY(!on1 && !on2);
+            on1 = true;
+        } else if (command == "RELAY 1 OFF") {
+            QVERIFY(on1);
+            on1 = false;
+        } else if (command == "RELAY 2 ON") {
+            QVERIFY(!on1 && !on2);
+            on2 = true;
+        } else if (command == "RELAY 2 OFF") {
+            QVERIFY(on2);
+            on2 = false;
+        } else if (command == "STOP") {
+            QVERIFY(!on1 && !on2);
+        }
+    }
 }
 
 void EngineRunTest::stopCommandsRunAfterAnAbort()

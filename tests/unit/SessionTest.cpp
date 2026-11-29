@@ -30,6 +30,13 @@ namespace {
     session.config.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
     session.config.startCommands = {":LISN:LINE L1", ":LISN:CLAMP ON"};
     session.config.stopCommands = {":LISN:LINE OFF"};
+    session.config.commandDevice =
+        TransportDescriptor{.kind = TransportKind::Serial,
+                            .address = "COM7",
+                            .port = 0,
+                            .baudRate = 9600,
+                            .terminator = "\r\n",
+                            .defaultTimeout = std::chrono::milliseconds{2000}};
     session.labels = {GraphLabel{.frequency = megahertz(48), .level = 42.5, .text = "Clock, 2nd"}};
     session.config.sweepSegments = {
         SweepSegment{.range = FrequencyRange{megahertz(30), megahertz(300)},
@@ -37,7 +44,9 @@ namespace {
                      .sweepTime = std::chrono::milliseconds{50},
                      .attenuationDb = 10.0,
                      .preamp = true,
-                     .detector = Detector::Peak},
+                     .detector = Detector::Peak,
+                     .commandBefore = "RELAY 1 ON",
+                     .commandAfter = "RELAY 1 OFF"},
         SweepSegment{.range = FrequencyRange{megahertz(300), gigahertz(1.0)},
                      .detector = Detector::QuasiPeak}};
 
@@ -121,6 +130,7 @@ void SessionTest::jsonRoundTripPreservesEverything()
     QCOMPARE(restored->config.commandTimeout, original.config.commandTimeout);
     QCOMPARE(restored->config.sweepSegments, original.config.sweepSegments);
     QCOMPARE(restored->labels, original.labels);
+    QCOMPARE(restored->config.commandDevice, original.config.commandDevice);
     QCOMPARE(restored->config.limits.size(), 1U);
     QCOMPARE(restored->config.limits.front().name, original.config.limits.front().name);
     QCOMPARE(restored->config.corrections.front().points,
@@ -309,12 +319,12 @@ void SessionTest::sweepSegmentsSetEachBandsSettings()
     const auto plan = config.phase1Plan();
     QVERIFY(plan.size() >= 3);
     // In order, back to back, over the whole span.
-    QCOMPARE(plan.front().span.start, config.span.start);
-    QCOMPARE(plan.back().span.stop, config.span.stop);
+    QCOMPARE(plan.front().params.span.start, config.span.start);
+    QCOMPARE(plan.back().params.span.stop, config.span.stop);
     for (std::size_t i = 1; i < plan.size(); ++i) {
-        QCOMPARE(plan[i].span.start, plan[i - 1].span.stop);
+        QCOMPARE(plan[i].params.span.start, plan[i - 1].params.span.stop);
     }
-    const auto& first = plan.front();
+    const auto& first = plan.front().params;
     QCOMPARE(first.rbw, kilohertz(9));
     QCOMPARE(first.detector, Detector::Average);
     QCOMPARE(first.sweepTime, std::chrono::milliseconds{100});
@@ -322,11 +332,15 @@ void SessionTest::sweepSegmentsSetEachBandsSettings()
     QCOMPARE(first.attenuation.value(), 10.0);
     // 9 MHz at 9 kHz is just what 1000 bins resolve: one sweep for that band.
     const auto preamped =
-        std::ranges::count_if(plan, [](const SweepParams& params) { return params.preamp; });
+        std::ranges::count_if(plan, [](const PlannedSweep& sweep) { return sweep.params.preamp; });
     QCOMPARE(preamped, 1);
-    QVERIFY(plan.back().automaticAttenuation);
-    QVERIFY(!plan.back().preamp);
-    QCOMPARE(plan.back().detector, config.phase1Detector);
+    QVERIFY(plan.back().params.automaticAttenuation);
+    QVERIFY(!plan.back().params.preamp);
+    QCOMPARE(plan.back().params.detector, config.phase1Detector);
+    // Each sweep knows its band, by its place in the list: the first band
+    // scanned is the second one listed.
+    QCOMPARE(plan.front().segment, 1);
+    QCOMPARE(plan.back().segment, -1);
 
     // A peak is verified with its band's settings.
     const auto verify = config.phase2SweepParams(megahertz(5), Detector::QuasiPeak);

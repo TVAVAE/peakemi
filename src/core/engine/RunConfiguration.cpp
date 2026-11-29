@@ -124,18 +124,25 @@ std::vector<FrequencyRange> RunConfiguration::planSegments() const
     return splitToBudget(span, rbw, phase1Points);
 }
 
-const SweepSegment* RunConfiguration::segmentAt(Hertz frequency) const
+int RunConfiguration::segmentIndexAt(Hertz frequency) const
 {
-    const auto found =
-        std::ranges::find_if(sweepSegments, [frequency](const SweepSegment& segment) {
-            return segment.range.contains(frequency);
-        });
-    return found == sweepSegments.end() ? nullptr : &*found;
+    for (std::size_t i = 0; i < sweepSegments.size(); ++i) {
+        if (sweepSegments[i].range.contains(frequency)) {
+            return static_cast<int>(i);
+        }
+    }
+    return -1;
 }
 
-std::vector<SweepParams> RunConfiguration::phase1Plan() const
+const SweepSegment* RunConfiguration::segmentAt(Hertz frequency) const
 {
-    std::vector<SweepParams> plan;
+    const int index = segmentIndexAt(frequency);
+    return index < 0 ? nullptr : &sweepSegments[static_cast<std::size_t>(index)];
+}
+
+std::vector<PlannedSweep> RunConfiguration::phase1Plan() const
+{
+    std::vector<PlannedSweep> plan;
     if (!span.isValid()) {
         return plan;
     }
@@ -145,7 +152,7 @@ std::vector<SweepParams> RunConfiguration::phase1Plan() const
         const auto pieces = splitToBudget(range, rbw, phase1Points);
         plan.reserve(plan.size() + pieces.size());
         for (const auto& piece : pieces) {
-            plan.push_back(phase1SweepParams(piece));
+            plan.push_back(PlannedSweep{.params = phase1SweepParams(piece), .segment = -1});
         }
     };
     if (sweepSegments.empty()) {
@@ -155,12 +162,16 @@ std::vector<SweepParams> RunConfiguration::phase1Plan() const
 
     // Band by band from the start of the span: a band that overlaps the one
     // before starts where that one ends, a gap is scanned plainly.
-    auto segments = sweepSegments;
-    std::ranges::sort(segments, [](const SweepSegment& a, const SweepSegment& b) {
-        return a.range.start < b.range.start;
+    std::vector<std::size_t> order(sweepSegments.size());
+    for (std::size_t i = 0; i < order.size(); ++i) {
+        order[i] = i;
+    }
+    std::ranges::sort(order, [this](std::size_t a, std::size_t b) {
+        return sweepSegments[a].range.start < sweepSegments[b].range.start;
     });
     Hertz cursor = span.start;
-    for (const auto& segment : segments) {
+    for (const auto index : order) {
+        const auto& segment = sweepSegments[index];
         const Hertz start = std::max(segment.range.start, cursor);
         const Hertz stop = std::min(segment.range.stop, span.stop);
         if (stop <= start) {
@@ -185,7 +196,7 @@ std::vector<SweepParams> RunConfiguration::phase1Plan() const
                 params.automaticAttenuation = false;
                 params.attenuation = Decibel{*segment.attenuationDb};
             }
-            plan.push_back(params);
+            plan.push_back(PlannedSweep{.params = params, .segment = static_cast<int>(index)});
         }
         cursor = stop;
         if (cursor >= span.stop) {

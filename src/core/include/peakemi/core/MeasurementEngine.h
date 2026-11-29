@@ -98,6 +98,9 @@ private:
                                       std::string_view phase);
 
     /// @return false when the run must stop (abort requested).
+    /// Leave the sweep segment in use -- its after-command -- and enter
+    /// @p index -- its before-command; -1 for none. Nothing when it is the same.
+    [[nodiscard]] Status enterSegment(int index);
     [[nodiscard]] bool waitWhilePaused();
     [[nodiscard]] bool shouldStop() const;
     void setPhase(Phase phase);
@@ -115,6 +118,7 @@ private:
     SessionMeta m_meta;
     LimitEvaluator m_evaluator;
     Capabilities m_capabilities;
+    int m_activeSegment{-1};
 
     std::atomic<Phase> m_phase{Phase::Idle};
     std::atomic_bool m_running{false};

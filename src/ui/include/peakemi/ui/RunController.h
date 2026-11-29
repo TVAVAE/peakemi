@@ -4,6 +4,7 @@
 #include <peakemi/core/MeasurementEngine.h>
 #include <peakemi/core/RunConfiguration.h>
 #include <peakemi/core/Session.h>
+#include <peakemi/hal/CommandLink.h>
 
 #include <QObject>
 #include <QString>
@@ -68,6 +69,7 @@ private:
     MeasurementEngine* m_engine{nullptr};
     DriverPtr m_driver;
     TransportPtr m_transport;
+    hal::CommandLink m_commands;
     InstrumentId m_instrument;
     RunConfiguration m_config;
 };

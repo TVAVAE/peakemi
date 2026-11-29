@@ -7,6 +7,7 @@
 #include <peakemi/core/SessionSerializer.h>
 #include <peakemi/core/Version.h>
 #include <peakemi/drivers/SimulatedDriver.h>
+#include <peakemi/hal/CommandLink.h>
 #include <peakemi/hal/Discovery.h>
 #include <peakemi/hal/DriverRegistry.h>
 #include <peakemi/hal/TransportFactory.h>
@@ -25,6 +26,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <utility>
 
 namespace peakemi::cli {
@@ -402,25 +404,17 @@ int HeadlessRunner::run()
     engine.setDriver(*driver);
     engine.setConfiguration(*config);
     engine.setSessionMeta(m_meta);
-    if (m_transport) {
-        // Auxiliary equipment shares the instrument's bus; the engine decides
-        // when the operator's commands go out, the transport carries them.
-        engine.setCommandSender([transport = m_transport, timeout = config->commandTimeout](
-                                    const std::string& command) -> Status {
-            if (auto status = transport->write(command); !status) {
-                return status;
-            }
-            if (command.find('?') == std::string::npos) {
-                return {};
-            }
-            const CancelToken cancel;
-            auto response = transport->read(timeout, cancel);
-            if (!response) {
+    // The engine decides when the operator's commands go out; the link
+    // carries them, to their own device or over the instrument's bus.
+    auto commands = std::make_shared<hal::CommandLink>(m_transport);
+    engine.setCommandSender(
+        [commands, device = config->commandDevice, timeout = config->commandTimeout](
+            const std::string& command) -> Status {
+            if (auto response = commands->send(command, device, timeout); !response) {
                 return std::unexpected(response.error());
             }
             return {};
         });
-    }
 
     QObject::connect(
         &engine, &MeasurementEngine::phaseChanged, &engine, [this](MeasurementEngine::Phase phase) {
