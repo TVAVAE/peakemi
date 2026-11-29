@@ -9,7 +9,17 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.4.1] – 2026-11-29
+
+The first published release of this line: `v0.4.0` was tagged, but its macOS package did not
+build, so it was never published.
+
+### Fixed
+
+- Builds on macOS: trace files are read with Qt's number parser, as Apple's C++ library has no
+  `std::from_chars` for floating-point numbers.
+- The Windows packages carry Qt's offscreen platform plugin, without which `peakemi-cli`
+  could not start on a PC that has no Qt.
 
 ### Changed
 
