@@ -66,8 +66,15 @@ Json toJson(const TestSetup& setup)
                           {"timeout_ms", link.defaultTimeout.count()},
                           {"driver", setup.driverId}};
     }
+    Json reference = nullptr;
+    if (setup.checkReference) {
+        reference = Json{{"trace", json_io::toJson(setup.checkReference->trace)},
+                         {"measured_at", timeText(setup.checkReference->measuredAt)},
+                         {"tolerance_db", setup.checkReference->toleranceDb}};
+    }
     return Json{{"id", setup.id},
                 {"instrument", std::move(instrument)},
+                {"check_reference", std::move(reference)},
                 {"run", setup.run ? json_io::toJson(*setup.run) : Json(nullptr)},
                 {"name", setup.name},
                 {"kind", std::string{testKindKey(setup.kind)}},
@@ -126,6 +133,18 @@ Result<TestSetup> testSetupFromJson(const Json& document)
             std::chrono::milliseconds{link->value("timeout_ms", instrument.defaultTimeout.count())};
         setup.driverId = text(*link, "driver");
         setup.instrument = std::move(instrument);
+    }
+    if (const auto reference = document.find("check_reference");
+        reference != document.end() && reference->is_object() && reference->contains("trace"))
+    {
+        auto trace = json_io::traceFromJson(reference->at("trace"));
+        if (!trace) {
+            return std::unexpected(trace.error());
+        }
+        setup.checkReference = BenchReference{
+            .trace = std::move(*trace),
+            .measuredAt = fromIso8601(text(*reference, "measured_at")).value_or(TimePoint{}),
+            .toleranceDb = reference->value("tolerance_db", 2.0)};
     }
     if (const auto run = document.find("run"); run != document.end() && run->is_object()) {
         auto config = json_io::runConfigurationFromJson(*run);

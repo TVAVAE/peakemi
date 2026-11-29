@@ -1,11 +1,14 @@
 #include "TestSupport.h"
 
 #include <peakemi/core/Ambient.h>
+#include <peakemi/core/BenchCheck.h>
 #include <peakemi/core/Capabilities.h>
 #include <peakemi/core/Comparison.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/RunConfiguration.h>
 #include <peakemi/core/SessionSerializer.h>
+#include <peakemi/core/SetupLibrary.h>
+#include <peakemi/core/TestSetup.h>
 #include <peakemi/core/Time.h>
 
 #include <QDir>
@@ -114,6 +117,7 @@ private slots:
     void pointsNearTheAmbientAreMarked();
     void runsAreComparedPeakByPeak();
     void theWorstCaseKeepsWhereEachPointCameFrom();
+    void theBenchIsCheckedAgainstItsReference();
     void phase2UsesTheMandatedBandwidth();
     void configurationValidationCatchesMistakes();
     void capabilityValidationIsActionable();
@@ -263,6 +267,57 @@ void SessionTest::segmentPlanningSplitsWideSpans()
 
     config.span = FrequencyRange{megahertz(60), megahertz(30)};
     QVERIFY(config.planSegments().empty());
+}
+
+void SessionTest::theBenchIsCheckedAgainstItsReference()
+{
+    // A comb: a line of 60 dBuV every 10 MHz over a 20 dBuV floor.
+    const auto comb = [](double offsetDb, int weakLine = -1) {
+        Trace trace;
+        trace.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(230)}, 2001);
+        trace.amplitudes.assign(2001, 20.0);
+        for (int line = 0; line < 20; ++line) {
+            trace.amplitudes[static_cast<std::size_t>(line * 100 + 50)] =
+                60.0 + offsetDb - (line == weakLine ? 5.0 : 0.0);
+        }
+        trace.unit = AmplitudeUnit::dBuV;
+        return trace;
+    };
+    const BenchReference reference{.trace = comb(0.0), .toleranceDb = 2.0};
+
+    const auto same = checkBench(reference, comb(1.0));
+    QCOMPARE(same.lines.size(), std::size_t{20});
+    QVERIFY(same.passed());
+    QVERIFY(std::abs(same.worst()->deviationDb() - 1.0) < 1e-9);
+
+    // A cable gone bad at one line: 5 dB down there.
+    const auto bad = checkBench(reference, comb(0.0, 7));
+    QVERIFY(!bad.passed());
+    QCOMPARE(bad.worst()->frequency, reference.trace.axis.frequencyAt(750));
+    QVERIFY(std::abs(bad.worst()->deviationDb() + 5.0) < 1e-9);
+
+    // The source not switched on: the floor where every line was.
+    Trace off = comb(0.0);
+    off.amplitudes.assign(off.amplitudes.size(), 20.0);
+    QVERIFY(!checkBench(reference, off).passed());
+
+    // The reference with its set-up, and the check with its session.
+    auto setup = TestSetup::createFor("Conducted bench", SetupMethod::LisnAc);
+    setup.checkReference = reference;
+    const auto restoredSetup = TestSetupSerializer::fromJson(TestSetupSerializer::toJson(setup));
+    QVERIFY2(restoredSetup.has_value(),
+             restoredSetup ? "" : restoredSetup.error().message().c_str());
+    QVERIFY(restoredSetup->checkReference.has_value());
+    QCOMPARE(restoredSetup->checkReference->trace.amplitudes, reference.trace.amplitudes);
+    QCOMPARE(restoredSetup->checkReference->toleranceDb, 2.0);
+
+    auto session = makeSession();
+    session.benchCheck = bad;
+    const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
+    QVERIFY(restored.has_value());
+    QVERIFY(restored->benchCheck.has_value());
+    QCOMPARE(restored->benchCheck->lines.size(), bad.lines.size());
+    QVERIFY(!restored->benchCheck->passed());
 }
 
 void SessionTest::theWorstCaseKeepsWhereEachPointCameFrom()

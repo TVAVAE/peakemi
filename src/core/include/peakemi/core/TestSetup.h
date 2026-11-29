@@ -1,5 +1,6 @@
 #pragma once
 
+#include <peakemi/core/BenchCheck.h>
 #include <peakemi/core/CorrectionTable.h>
 #include <peakemi/core/Equipment.h>
 #include <peakemi/core/Error.h>
@@ -111,6 +112,9 @@ struct TestSetup
     /// search, dwell. Its corrections are not kept here but come from the
     /// devices, so the two cannot disagree.
     std::optional<RunConfiguration> run;
+    /// The reference source as this bench measured it when it was right, for
+    /// the daily check.
+    std::optional<BenchReference> checkReference;
     TimePoint createdAt{};
     TimePoint modifiedAt{};
 

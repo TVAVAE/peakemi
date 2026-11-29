@@ -1,5 +1,6 @@
 #pragma once
 
+#include <peakemi/core/BenchCheck.h>
 #include <peakemi/core/MeasurementPoint.h>
 #include <peakemi/core/RunConfiguration.h>
 #include <peakemi/core/TestSetup.h>
@@ -83,6 +84,8 @@ struct Session
     /// What the run warned of -- a sweep at the reference level, say -- kept
     /// with the measurement it bears on.
     std::vector<std::string> warnings;
+    /// The bench check made before the measurement, if one was.
+    std::optional<BenchCheckResult> benchCheck;
     /// The bench it was measured on, as it was when chosen: a copy, so the
     /// session documents the set-up even after the library's entry changes.
     std::optional<TestSetup> setup;

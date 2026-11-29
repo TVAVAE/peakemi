@@ -282,6 +282,26 @@ Status PdfReportRenderer::render(const Session& session,
                      QObject::tr("Overall result"),
                      qs(verdictKey(session.overallVerdict())).toUpper());
     }
+    if (session.benchCheck) {
+        const auto& check = *session.benchCheck;
+        const auto* worst = check.worst();
+        drawKeyValue(
+            painter,
+            cursor,
+            keyFont,
+            bodyFont,
+            QObject::tr("Bench check"),
+            worst == nullptr
+                ? QObject::tr("no reference line was found")
+                : QObject::tr("%1: %2 lines of the reference source within ±%3 dB at worst "
+                              "%4%5 dB at %6 MHz")
+                      .arg(check.passed() ? QObject::tr("passed") : QObject::tr("FAILED"))
+                      .arg(check.lines.size())
+                      .arg(check.toleranceDb, 0, 'f', 1)
+                      .arg(worst->deviationDb() >= 0.0 ? QStringLiteral("+") : QString{})
+                      .arg(worst->deviationDb(), 0, 'f', 1)
+                      .arg(toMegahertz(worst->frequency), 0, 'f', 3));
+    }
     for (const auto& warning : session.warnings) {
         drawKeyValue(painter,
                      cursor,

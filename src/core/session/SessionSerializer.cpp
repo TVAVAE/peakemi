@@ -37,6 +37,18 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         }
         before = Json{{"name", session.before->name}, {"results", std::move(points)}};
     }
+    Json check = nullptr;
+    if (session.benchCheck) {
+        Json lines = Json::array();
+        for (const auto& line : session.benchCheck->lines) {
+            lines.push_back(Json{{"frequency_hz", line.frequency.value()},
+                                 {"reference", line.referenceLevel},
+                                 {"level", line.level}});
+        }
+        check = Json{{"checked_at", toIso8601(session.benchCheck->checkedAt)},
+                     {"tolerance_db", session.benchCheck->toleranceDb},
+                     {"lines", std::move(lines)}};
+    }
     Json screens = Json::array();
     for (const auto& screen : session.screens) {
         const QByteArray bytes{reinterpret_cast<const char*>(screen.image.data()),
@@ -64,6 +76,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"before", std::move(before)},
         {"screens", std::move(screens)},
         {"warnings", session.warnings},
+        {"bench_check", std::move(check)},
         {"noise_floor", session.noiseFloor ? json_io::toJson(*session.noiseFloor) : Json(nullptr)},
         {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
@@ -151,6 +164,22 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
             }
         }
         session.before = std::move(baseline);
+    }
+    if (document.contains("bench_check") && document.at("bench_check").is_object()) {
+        const auto& check = document.at("bench_check");
+        BenchCheckResult result;
+        result.checkedAt =
+            fromIso8601(check.value("checked_at", std::string{})).value_or(TimePoint{});
+        result.toleranceDb = check.value("tolerance_db", 2.0);
+        if (check.contains("lines") && check.at("lines").is_array()) {
+            for (const auto& line : check.at("lines")) {
+                result.lines.push_back(
+                    BenchLine{.frequency = Hertz{line.value("frequency_hz", std::int64_t{0})},
+                              .referenceLevel = line.value("reference", 0.0),
+                              .level = line.value("level", 0.0)});
+            }
+        }
+        session.benchCheck = std::move(result);
     }
     if (document.contains("warnings") && document.at("warnings").is_array()) {
         for (const auto& warning : document.at("warnings")) {

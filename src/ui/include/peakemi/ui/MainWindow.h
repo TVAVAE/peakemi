@@ -125,6 +125,9 @@ private:
     /// Live sweeping, started and stopped by the Live action.
     void toggleLive(bool on);
     void runNoiseFloorCheck();
+    /// The reference source measured and held against the set-up's reference.
+    void runBenchCheck();
+    void finishBenchCheck(const Trace& measured, bool asReference);
     /// The analyzer's own screen, kept with the session and shown.
     void captureAnalyzerScreen();
     void showAnalyzerScreen(const AnalyzerScreen& screen);
@@ -224,7 +227,9 @@ private:
         None,
         Test,
         Ambient,
-        NoiseFloor
+        NoiseFloor,
+        BenchReference,
+        BenchCheck
     };
     CampaignRun m_campaignRun{CampaignRun::None};
     /// The tests (rows) of a whole-plan run still to come, and how it went.

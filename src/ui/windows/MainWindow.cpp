@@ -1,4 +1,5 @@
 #include <peakemi/core/Ambient.h>
+#include <peakemi/core/BenchCheck.h>
 #include <peakemi/core/Comparison.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/LimitEvaluator.h>
@@ -512,6 +513,14 @@ void MainWindow::createMenus()
         updateWindowTitle();
     });
     clearAmbient->setObjectName(QStringLiteral("actionClearAmbient"));
+    auto* benchCheck = runMenu->addAction(tr("&Bench check…"), this, &MainWindow::runBenchCheck);
+    benchCheck->setObjectName(QStringLiteral("actionBenchCheck"));
+    benchCheck->setStatusTip(tr("Measure the reference source -- a comb generator -- and check the "
+                                "bench still reads what it did"));
+    benchCheck->setEnabled(m_startAction->isEnabled());
+    connect(m_startAction, &QAction::changed, benchCheck, [this, benchCheck] {
+        benchCheck->setEnabled(m_startAction->isEnabled());
+    });
     auto* noiseFloor =
         runMenu->addAction(tr("&Noise floor check…"), this, &MainWindow::runNoiseFloorCheck);
     noiseFloor->setObjectName(QStringLiteral("actionNoiseFloor"));
@@ -1426,6 +1435,115 @@ void MainWindow::showAnalyzerScreen(const AnalyzerScreen& screen)
     dialog->show();
 }
 
+void MainWindow::runBenchCheck()
+{
+    if (!m_session.setup) {
+        QMessageBox::information(this,
+                                 tr("Bench check"),
+                                 tr("Choose a set-up in the top bar first: the reference belongs "
+                                    "to the bench it was measured on."));
+        return;
+    }
+    const auto& setup = *m_session.setup;
+    bool asReference = !setup.checkReference;
+    if (asReference) {
+        if (QMessageBox::question(
+                this,
+                tr("Bench check"),
+                tr("'%1' has no reference yet. Connect the reference source -- a comb generator "
+                   "in place of the equipment under test -- and measure it now, with the bench "
+                   "as it is known to be right, as the reference for later checks.")
+                    .arg(QString::fromStdString(setup.name)),
+                QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+        {
+            return;
+        }
+    } else {
+        const auto when =
+            QDateTime::fromSecsSinceEpoch(std::chrono::duration_cast<std::chrono::seconds>(
+                                              setup.checkReference->measuredAt.time_since_epoch())
+                                              .count());
+        QMessageBox ask{QMessageBox::Question,
+                        tr("Bench check"),
+                        tr("Connect the reference source, then measure it. Its lines are held "
+                           "against the reference of %1, within ±%2 dB.")
+                            .arg(QLocale{}.toString(when, QLocale::ShortFormat))
+                            .arg(setup.checkReference->toleranceDb, 0, 'f', 1),
+                        QMessageBox::NoButton,
+                        this};
+        auto* check = ask.addButton(tr("Check"), QMessageBox::AcceptRole);
+        auto* renew = ask.addButton(tr("New reference"), QMessageBox::ActionRole);
+        ask.addButton(QMessageBox::Cancel);
+        ask.setDefaultButton(check);
+        ask.exec();
+        if (ask.clickedButton() != check && ask.clickedButton() != renew) {
+            return;
+        }
+        asReference = ask.clickedButton() == renew;
+    }
+    // The set-up's own settings, Phase 1 only, as the ambient scan.
+    auto config = m_configDock->configuration();
+    config.peaks.marginThresholdDb = -1000.0;
+    m_runOverride = config;
+    m_campaignRun = asReference ? CampaignRun::BenchReference : CampaignRun::BenchCheck;
+    startRun();
+}
+
+void MainWindow::finishBenchCheck(const Trace& measured, bool asReference)
+{
+    if (!m_session.setup) {
+        return;
+    }
+    auto setup = *m_session.setup;
+    if (asReference) {
+        setup.checkReference = BenchReference{
+            .trace = measured,
+            .measuredAt = std::chrono::system_clock::now(),
+            .toleranceDb = setup.checkReference ? setup.checkReference->toleranceDb : 2.0};
+        setup.modifiedAt = std::chrono::system_clock::now();
+        storeSetup(setup);
+        log(tr("'%1' keeps this measurement as its bench check reference.")
+                .arg(QString::fromStdString(setup.name)));
+        QMessageBox::information(this,
+                                 tr("Bench check"),
+                                 tr("Kept as the reference. Check the bench against it before "
+                                    "measuring, with Run > Bench check."));
+        return;
+    }
+    const auto result = checkBench(*setup.checkReference, measured);
+    m_session.benchCheck = result;
+    m_dirty = true;
+    updateWindowTitle();
+    const auto* worst = result.worst();
+    if (worst == nullptr) {
+        log(tr("Bench check: no line of the reference was found in the measurement."));
+        QMessageBox::warning(this,
+                             tr("Bench check"),
+                             tr("No line of the reference source was found. Is it connected and "
+                                "switched on?"));
+        return;
+    }
+    const auto summary = tr("%1 lines, at worst %2%3 dB at %4 MHz (tolerance ±%5 dB).")
+                             .arg(result.lines.size())
+                             .arg(worst->deviationDb() >= 0.0 ? QStringLiteral("+") : QString{})
+                             .arg(worst->deviationDb(), 0, 'f', 1)
+                             .arg(toMegahertz(worst->frequency), 0, 'f', 3)
+                             .arg(result.toleranceDb, 0, 'f', 1);
+    log((result.passed() ? tr("Bench check passed: %1") : tr("Bench check FAILED: %1"))
+            .arg(summary));
+    if (result.passed()) {
+        QMessageBox::information(
+            this, tr("Bench check"), tr("The bench reads as it did. %1").arg(summary));
+    } else {
+        QMessageBox::warning(this,
+                             tr("Bench check"),
+                             tr("The bench does not read as it did. %1\n\nCheck the cables, "
+                                "attenuators and LISN, and the analyzer's settings, before "
+                                "measuring.")
+                                 .arg(summary));
+    }
+}
+
 void MainWindow::runNoiseFloorCheck()
 {
     if (QMessageBox::question(
@@ -1932,7 +2050,11 @@ void MainWindow::onRunFinished(const Session& session)
 
     // File what was measured under the campaign test it was measured for.
     const auto campaignRun = std::exchange(m_campaignRun, CampaignRun::None);
-    if (campaignRun == CampaignRun::NoiseFloor && !m_session.traces.empty()) {
+    if ((campaignRun == CampaignRun::BenchReference || campaignRun == CampaignRun::BenchCheck) &&
+        !m_session.traces.empty())
+    {
+        finishBenchCheck(m_session.traces.back(), campaignRun == CampaignRun::BenchReference);
+    } else if (campaignRun == CampaignRun::NoiseFloor && !m_session.traces.empty()) {
         m_session.noiseFloor = m_session.traces.back();
         PlotSeries floor;
         floor.id = QStringLiteral("noisefloor");
@@ -2008,7 +2130,9 @@ void MainWindow::startRun()
     }
     // An ambient scan needs no test: on the bench it is the session's own.
     m_campaignRun = test != nullptr || campaignRun == CampaignRun::Ambient ||
-                            campaignRun == CampaignRun::NoiseFloor
+                            campaignRun == CampaignRun::NoiseFloor ||
+                            campaignRun == CampaignRun::BenchReference ||
+                            campaignRun == CampaignRun::BenchCheck
                         ? campaignRun
                         : CampaignRun::None;
     m_runFirstTrace = m_session.traces.size();
@@ -2030,6 +2154,10 @@ void MainWindow::startRun()
             break;
         case CampaignRun::NoiseFloor:
             log(tr("Noise floor scan started."));
+            break;
+        case CampaignRun::BenchReference:
+        case CampaignRun::BenchCheck:
+            log(tr("Measuring the reference source."));
             break;
         case CampaignRun::None:
             log(tr("Run started."));
