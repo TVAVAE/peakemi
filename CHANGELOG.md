@@ -11,7 +11,8 @@ kept ready to offer upstream; they stay for the history.
 
 ## [Unreleased]
 
-Live sweeping for debugging, and a check that the bench sees what it judges.
+Live sweeping with a waterfall for debugging, a check that the bench sees what it judges,
+before/after and H/V comparisons, and measurement uncertainty in the verdict.
 
 ### Added
 
@@ -26,6 +27,22 @@ Live sweeping for debugging, and a check that the bench sees what it judges.
   stays at worst, and where it comes closer than 6 dB -- where a reading near the limit is as
   much noise as emission. The floor is drawn on the graph, kept with the session, and named in
   the report.
+- **Waterfall**: a tab in the strip under the spectrum shows each live sweep as a row, the
+  newest at the top, coloured from the quietest to the loudest level. An emission that comes and
+  goes shows as a broken line; the cursor reads frequency, level and how long ago.
+- **Before and after**: *File ▸ Compare with an earlier session…* matches each verified point
+  with the earlier run's, of the same detector within two bandwidths, and shows both levels, the
+  change in dB and the verdict now; new and gone peaks are listed too. The comparison is kept
+  with the session and printed in its report.
+- **Worst case of positions**: *Run ▸ Position* names where the next run is made from
+  (horizontal, vertical, or any other), and every verified point carries it. *File ▸ Worst case
+  of sessions…* keeps, per frequency and detector, the point with the smallest margin of several
+  runs, with where it was measured, and the maximum of their traces.
+- **Measurement uncertainty**: Run settings take the bench's expanded uncertainty (k = 2).
+  Where it is larger than CISPR 16-4-2's U_cispr for the band (3.8 / 3.4 dB conducted, 6.3 /
+  5.2 / 5.5 dB radiated), every verified point is judged raised by the difference, as the
+  standard requires; the level stays as measured, and the report says which applied. Check the
+  values against the edition you test to.
 
 ## [0.7.0] – 2026-11-29
 

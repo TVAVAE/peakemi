@@ -99,6 +99,15 @@ run.
 Nothing of a live run goes into the session. When it stops, the last sweep -- or the max-hold,
 when it was on -- is the measurement the traces panel's **Keep current** keeps as a reference.
 
+### Waterfall
+
+The **Waterfall** tab in the strip under the spectrum draws each live sweep as a row, the newest
+at the top, coloured from the quietest level seen (dark blue) to the loudest (red). An emission
+that is always there is a straight vertical line; one that comes and goes -- a burst every few
+seconds, a regulator that only switches under load -- is a broken one, where a max-hold would
+show only its peak. Hover over it for the frequency, level and how long ago. It keeps the last
+400 sweeps and starts again with a new live run or another span.
+
 ## Noise floor check
 
 *Run ▸ Noise floor check…* scans the span with the bench's own noise: the analyzer input
@@ -109,6 +118,35 @@ floor stays at worst and lists the bands where it comes within 6 dB: there a rea
 limit is as much the analyzer's noise as the equipment's emission, and a pass says little.
 Lowering the attenuation, switching the preamplifier on or narrowing the bandwidth in those
 bands helps. The floor is kept with the session and named in its report.
+
+## Before and after a fix
+
+*File ▸ Compare with an earlier session…* opens a session saved before the change and matches
+each of its verified points with this run's: the same detector, within two resolution
+bandwidths, so a peak that drifted a little is still the same peak. The table shows both
+levels, the change in dB -- green where it went down, red where it went up -- and the margin and
+verdict now. Peaks that are new, or gone, are listed on their own. The earlier points are kept
+with the session, and the comparison is printed in its report as the record that the fix
+worked. *Show the comparison* opens it again; *Stop comparing* removes it.
+
+## Worst case of positions
+
+For radiated tests measured in several positions -- antenna horizontal and vertical, the table
+turned -- set *Run ▸ Position* before each run. Every verified point then carries where it was
+measured, in the results table and the report. *File ▸ Worst case of sessions…* takes several
+saved sessions, and the one on screen, and keeps per frequency and detector the point with the
+smallest margin, with its position, and the maximum of their traces, as one session to judge and
+report.
+
+## Measurement uncertainty
+
+*Lab uncertainty (k = 2)* in Run settings takes your bench's expanded measurement uncertainty.
+CISPR 16-4-2 gives U_cispr, what a measurement may have: 3.8 dB conducted from 9 to 150 kHz and
+3.4 dB from 150 kHz to 30 MHz (mains port), 6.3 dB radiated from 30 MHz to 1 GHz, 5.2 dB from 1 to
+6 GHz and 5.5 dB from 6 to 18 GHz. Where yours is no larger, readings are judged as measured.
+Where it is larger, every verified point is judged raised by the difference: its margin and
+verdict include it, its level stays as measured, and the report says so. Check the values
+against the edition of CISPR 16-4-2 you test to.
 
 ## Ambient scan
 
