@@ -29,4 +29,12 @@ struct ComparedPoint
 [[nodiscard]] std::vector<ComparedPoint> compareResults(const std::vector<MeasurementPoint>& before,
                                                         const std::vector<MeasurementPoint>& after);
 
+/// The worst case of several runs of one equipment -- horizontal and
+/// vertical, or table positions: per frequency and detector, the point with
+/// the smallest margin (the highest level where none was judged), each keeping
+/// the position it was measured at. Points within two bandwidths of each other
+/// are taken for one peak. In frequency order.
+[[nodiscard]] std::vector<MeasurementPoint>
+worstCaseOf(const std::vector<std::vector<MeasurementPoint>>& runs);
+
 } // namespace peakemi

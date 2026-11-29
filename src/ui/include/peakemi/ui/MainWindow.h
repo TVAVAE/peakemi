@@ -126,6 +126,11 @@ private:
     /// Compare this run with an earlier session's, peak by peak.
     void compareWithSession();
     void showComparison();
+    /// The worst case of several sessions, per frequency, as the session shown.
+    void worstCaseOfSessions();
+    void setPosition(const QString& position);
+    /// A session as the one shown: its settings, results, traces and overlays.
+    void showSessionInWindow(Session session, const QString& path);
     /// The noise floor against the limits: a line in the log, and a word
     /// when it comes too close.
     void reportNoiseFloor(bool tell);

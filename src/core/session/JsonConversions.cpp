@@ -332,7 +332,8 @@ Json toJson(const MeasurementPoint& value)
                 {"instrument", toJson(value.instrument)},
                 {"measured_at", timeToJson(value.measuredAt)},
                 {"pass", value.pass},
-                {"ambient", value.ambient}};
+                {"ambient", value.ambient},
+                {"position", value.position}};
 }
 
 Result<MeasurementPoint> measurementPointFromJson(const Json& json)
@@ -365,6 +366,7 @@ Result<MeasurementPoint> measurementPointFromJson(const Json& json)
     point.measuredAt = timeFromJson(json, "measured_at");
     point.pass = get<int>(json, "pass", 1);
     point.ambient = get<bool>(json, "ambient", false);
+    point.position = get<std::string>(json, "position", {});
     return point;
 }
 
@@ -561,6 +563,7 @@ Json toJson(const SessionMeta& value)
                 {"operator", value.operatorName},
                 {"company", value.company},
                 {"notes", value.notes},
+                {"position", value.position},
                 {"application_version", value.applicationVersion},
                 {"run_id", value.runId},
                 {"created_at", timeToJson(value.createdAt)},
@@ -577,6 +580,7 @@ SessionMeta sessionMetaFromJson(const Json& json)
     meta.operatorName = get<std::string>(json, "operator", {});
     meta.company = get<std::string>(json, "company", {});
     meta.notes = get<std::string>(json, "notes", {});
+    meta.position = get<std::string>(json, "position", {});
     meta.applicationVersion = get<std::string>(json, "application_version", {});
     meta.runId = get<std::string>(json, "run_id", {});
     meta.createdAt = timeFromJson(json, "created_at");

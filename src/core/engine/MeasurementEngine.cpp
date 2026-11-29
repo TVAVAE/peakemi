@@ -350,6 +350,7 @@ MeasurementEngine::verifyPeak(const PeakCandidate& candidate, int pass, Detector
     point.verdict = margin.verdict;
     point.measuredAt = std::chrono::system_clock::now();
     point.pass = pass;
+    point.position = m_meta.position;
 
     auto identity = m_driver->identify();
     if (identity) {

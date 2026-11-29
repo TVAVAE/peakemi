@@ -21,6 +21,9 @@ struct SessionMeta
     std::string operatorName;
     std::string company;
     std::string notes;
+    /// Where the run was made from: "Horizontal", "Vertical", "Table 90°"; the
+    /// verified points carry it, so a worst case of several runs says which.
+    std::string position;
     std::string applicationVersion;
     std::string runId; ///< opaque identifier repeated in every export (FR-DAT-6)
     TimePoint createdAt{};

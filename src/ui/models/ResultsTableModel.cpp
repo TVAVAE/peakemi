@@ -216,6 +216,15 @@ QVariant ResultsTableModel::data(const QModelIndex& index, int role) const
         case MarginColumn:
             return formatted(point->marginDb, 2);
         case VerdictColumn:
+            if (role == Qt::ToolTipRole && !point->position.empty()) {
+                return tr("Measured at: %1").arg(QString::fromStdString(point->position));
+            }
+            if (!point->position.empty()) {
+                return tr("%1 · %2").arg(
+                    point->ambient ? tr("%1 · ambient").arg(translatedVerdict(point->verdict))
+                                   : translatedVerdict(point->verdict),
+                    QString::fromStdString(point->position));
+            }
             return point->ambient ? tr("%1 · ambient").arg(translatedVerdict(point->verdict))
                                   : translatedVerdict(point->verdict);
         case DetectorColumn:

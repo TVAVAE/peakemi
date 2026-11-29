@@ -1,6 +1,8 @@
 #include <peakemi/core/Comparison.h>
 
 #include <algorithm>
+#include <cmath>
+#include <cstdint>
 #include <cstdlib>
 
 namespace peakemi {
@@ -58,6 +60,43 @@ std::vector<ComparedPoint> compareResults(const std::vector<MeasurementPoint>& b
         return a.frequency < b.frequency;
     });
     return compared;
+}
+
+std::vector<MeasurementPoint> worstCaseOf(const std::vector<std::vector<MeasurementPoint>>& runs)
+{
+    std::vector<MeasurementPoint> worst;
+    const auto worse = [](const MeasurementPoint& a, const MeasurementPoint& b) {
+        const bool aJudged = std::isfinite(a.marginDb);
+        const bool bJudged = std::isfinite(b.marginDb);
+        if (aJudged && bJudged) {
+            return a.marginDb < b.marginDb;
+        }
+        if (aJudged != bJudged) {
+            return aJudged;
+        }
+        return a.correctedAmplitude > b.correctedAmplitude;
+    };
+    for (const auto& run : runs) {
+        for (const auto& point : run) {
+            const auto same = std::ranges::find_if(worst, [&point](const MeasurementPoint& kept) {
+                const std::int64_t tolerance =
+                    std::max({2 * std::max(kept.rbw.value(), point.rbw.value()),
+                              point.frequency.value() / 1000,
+                              std::int64_t{1}});
+                return kept.detector == point.detector &&
+                       std::llabs(kept.frequency.value() - point.frequency.value()) <= tolerance;
+            });
+            if (same == worst.end()) {
+                worst.push_back(point);
+            } else if (worse(point, *same)) {
+                *same = point;
+            }
+        }
+    }
+    std::ranges::sort(worst, [](const MeasurementPoint& a, const MeasurementPoint& b) {
+        return a.frequency < b.frequency;
+    });
+    return worst;
 }
 
 } // namespace peakemi

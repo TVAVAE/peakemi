@@ -6,6 +6,7 @@
 #include <peakemi/core/NoiseFloor.h>
 #include <peakemi/core/SessionSerializer.h>
 #include <peakemi/core/SetupLibrary.h>
+#include <peakemi/core/TraceMath.h>
 #include <peakemi/core/Version.h>
 #include <peakemi/drivers/SimulatedDriver.h>
 #include <peakemi/hal/DriverRegistry.h>
@@ -36,6 +37,7 @@
 #include <peakemi/ui/Theme.h>
 #include <peakemi/ui/TracesDock.h>
 
+#include <QActionGroup>
 #include <QApplication>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -47,6 +49,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -376,6 +379,11 @@ void MainWindow::createMenus()
     connect(fileMenu, &QMenu::aboutToShow, showCompared, [this, showCompared] {
         showCompared->setEnabled(m_session.before.has_value());
     });
+    auto* worst =
+        fileMenu->addAction(tr("Worst case of sessions…"), this, &MainWindow::worstCaseOfSessions);
+    worst->setObjectName(QStringLiteral("actionWorstCase"));
+    worst->setStatusTip(tr("Horizontal and vertical, or table positions: the worst point per "
+                           "frequency of several runs, with where it was measured"));
     fileMenu->addSeparator();
     fileMenu->addAction(m_exportResultsAction);
     fileMenu->addAction(m_exportResultsJsonAction);
@@ -392,6 +400,34 @@ void MainWindow::createMenus()
     runMenu->addAction(m_maxHoldAction);
     runMenu->addAction(m_pauseAction);
     runMenu->addAction(m_abortAction);
+    runMenu->addSeparator();
+    // Where the next run is made from, carried by its points.
+    auto* positionMenu = runMenu->addMenu(tr("&Position"));
+    positionMenu->setObjectName(QStringLiteral("menuPosition"));
+    auto* positions = new QActionGroup{positionMenu};
+    for (const auto& name : {QString{}, tr("Horizontal"), tr("Vertical")}) {
+        auto* action = positionMenu->addAction(name.isEmpty() ? tr("None") : name);
+        action->setCheckable(true);
+        action->setChecked(name.isEmpty());
+        action->setData(name);
+        positions->addAction(action);
+        connect(action, &QAction::triggered, this, [this, name] { setPosition(name); });
+    }
+    auto* otherPosition = positionMenu->addAction(tr("Other…"));
+    otherPosition->setCheckable(true);
+    positions->addAction(otherPosition);
+    connect(otherPosition, &QAction::triggered, this, [this] {
+        bool ok = false;
+        const auto text = QInputDialog::getText(this,
+                                                tr("Position"),
+                                                tr("Where the next run is made from:"),
+                                                QLineEdit::Normal,
+                                                QString::fromStdString(m_session.meta.position),
+                                                &ok);
+        if (ok) {
+            setPosition(text.trimmed());
+        }
+    });
     runMenu->addSeparator();
     auto* ambient = runMenu->addAction(tr("&Ambient scan…"), this, &MainWindow::runAmbientScan);
     ambient->setObjectName(QStringLiteral("actionAmbientScan"));
@@ -1147,6 +1183,104 @@ void MainWindow::reportNoiseFloor(bool tell)
             .arg(bands.mid(0, 8).join(QLatin1Char('\n'))));
 }
 
+void MainWindow::setPosition(const QString& position)
+{
+    m_session.meta.position = position.toStdString();
+    m_controller->setSessionMeta(m_session.meta);
+    // The menu shows it, whichever way it was set.
+    if (auto* menu = findChild<QMenu*>(QStringLiteral("menuPosition"))) {
+        bool known = false;
+        for (auto* action : menu->actions()) {
+            if (action->data().isValid() && action->data().toString() == position) {
+                action->setChecked(true);
+                known = true;
+            }
+        }
+        if (!known && !menu->actions().isEmpty()) {
+            menu->actions().back()->setChecked(true);
+        }
+    }
+    log(position.isEmpty() ? tr("The next run names no position.")
+                           : tr("The next run is made at: %1.").arg(position));
+}
+
+void MainWindow::worstCaseOfSessions()
+{
+    const auto paths = QFileDialog::getOpenFileNames(
+        this, tr("Worst case of sessions"), {}, tr("PeakEmi sessions (*.json);;All files (*)"));
+    if (paths.isEmpty()) {
+        return;
+    }
+    std::vector<std::vector<MeasurementPoint>> runs;
+    std::vector<Trace> traces;
+    QStringList names;
+    // The session on screen counts too, when it has points.
+    if (!m_session.results.empty()) {
+        runs.push_back(m_session.results);
+        if (!m_session.traces.empty()) {
+            traces.push_back(m_session.traces.back());
+        }
+        names << (m_session.meta.position.empty()
+                      ? tr("this session")
+                      : QString::fromStdString(m_session.meta.position));
+    }
+    for (const auto& path : paths) {
+        auto session = SessionSerializer::load(path);
+        if (!session) {
+            QMessageBox::warning(
+                this,
+                tr("Cannot open session"),
+                tr("%1: %2").arg(QFileInfo{path}.fileName(),
+                                 QString::fromStdString(session.error().message())));
+            return;
+        }
+        // A point names where it was measured, or else its session.
+        const auto position = session->meta.position.empty()
+                                  ? QFileInfo{path}.completeBaseName().toStdString()
+                                  : session->meta.position;
+        for (auto& point : session->results) {
+            if (point.position.empty()) {
+                point.position = position;
+            }
+        }
+        runs.push_back(std::move(session->results));
+        if (!session->traces.empty()) {
+            traces.push_back(session->traces.back());
+        }
+        names << QString::fromStdString(position);
+    }
+    if (runs.size() < 2) {
+        QMessageBox::information(this,
+                                 tr("Worst case of sessions"),
+                                 tr("Choose at least two sessions with verified points, or one "
+                                    "beside the session on screen."));
+        return;
+    }
+
+    Session combined = Session::createNew(std::string{ProjectVersion});
+    combined.meta = m_session.meta;
+    combined.meta.runId = Session::createNew(std::string{ProjectVersion}).meta.runId;
+    combined.meta.position =
+        tr("Worst case of %1").arg(names.join(QStringLiteral(", "))).toStdString();
+    combined.config = m_session.config;
+    combined.setup = m_session.setup;
+    combined.results = worstCaseOf(runs);
+    // The traces' maximum, where they share their frequencies.
+    if (!traces.empty()) {
+        Trace maximum = traces.front();
+        for (std::size_t i = 1; i < traces.size(); ++i) {
+            if (auto both = combineTraces(maximum, traces[i], TraceOperation::Maximum)) {
+                maximum = std::move(*both);
+            }
+        }
+        maximum.label = tr("Worst case").toStdString();
+        combined.traces = {maximum};
+    }
+    showSessionInWindow(std::move(combined), QString{});
+    log(tr("Worst case of %1: %n point(s).", nullptr, static_cast<int>(m_session.results.size()))
+            .arg(names.join(QStringLiteral(", "))));
+}
+
 void MainWindow::compareWithSession()
 {
     const auto path = QFileDialog::getOpenFileName(this,
@@ -1449,7 +1583,7 @@ void MainWindow::onRunFinished(const Session& session)
         const QSignalBlocker blocker{m_liveAction};
         m_liveAction->setChecked(false);
         if (m_maxHold) {
-            m_tracesDock->setCurrentTrace(*m_maxHold);
+            m_tracesDock->setCurrentTrace(m_maxHold);
         }
         updateActionStates();
         return;
@@ -2059,9 +2193,15 @@ void MainWindow::openSessionFile(const QString& path)
         return;
     }
 
-    m_session = std::move(*session);
+    showSessionInWindow(std::move(*session), path);
+    log(tr("Opened %1").arg(path));
+}
+
+void MainWindow::showSessionInWindow(Session session, const QString& path)
+{
+    m_session = std::move(session);
     m_sessionPath = path;
-    m_dirty = false;
+    m_dirty = path.isEmpty();
 
     m_configDock->setConfiguration(m_session.config);
     m_resultsDock->setPoints(m_session.results);
@@ -2104,7 +2244,6 @@ void MainWindow::openSessionFile(const QString& path)
     updatePlotSettings();
     updateActionStates();
     updateWindowTitle();
-    log(tr("Opened %1").arg(path));
 }
 
 bool MainWindow::saveSession()

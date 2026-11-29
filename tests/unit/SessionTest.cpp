@@ -108,6 +108,7 @@ private slots:
     void sweepSegmentsSetEachBandsSettings();
     void pointsNearTheAmbientAreMarked();
     void runsAreComparedPeakByPeak();
+    void theWorstCaseKeepsWhereEachPointCameFrom();
     void phase2UsesTheMandatedBandwidth();
     void configurationValidationCatchesMistakes();
     void capabilityValidationIsActionable();
@@ -254,6 +255,40 @@ void SessionTest::segmentPlanningSplitsWideSpans()
 
     config.span = FrequencyRange{megahertz(60), megahertz(30)};
     QVERIFY(config.planSegments().empty());
+}
+
+void SessionTest::theWorstCaseKeepsWhereEachPointCameFrom()
+{
+    const auto point = [](Hertz frequency, double margin, const char* position) {
+        MeasurementPoint measured;
+        measured.frequency = frequency;
+        measured.correctedAmplitude = 40.0 - margin;
+        measured.marginDb = margin;
+        measured.detector = Detector::QuasiPeak;
+        measured.rbw = kilohertz(120);
+        measured.position = position;
+        return measured;
+    };
+    const std::vector<MeasurementPoint> horizontal{point(megahertz(48), 2.0, "Horizontal"),
+                                                   point(megahertz(144), -1.0, "Horizontal")};
+    const std::vector<MeasurementPoint> vertical{point(Hertz{48'050'000}, -3.0, "Vertical"),
+                                                 point(megahertz(144), 4.0, "Vertical"),
+                                                 point(megahertz(300), 6.0, "Vertical")};
+    const auto worst = worstCaseOf({horizontal, vertical});
+    QCOMPARE(worst.size(), std::size_t{3});
+    QCOMPARE(worst[0].position, std::string{"Vertical"}); // -3 dB beats +2 dB at 48 MHz
+    QCOMPARE(worst[0].marginDb, -3.0);
+    QCOMPARE(worst[1].position, std::string{"Horizontal"}); // -1 dB beats +4 dB at 144 MHz
+    QCOMPARE(worst[2].frequency, megahertz(300));
+
+    // The position is saved with the points and the session.
+    auto session = makeSession();
+    session.meta.position = "Vertical";
+    session.results.front().position = "Vertical";
+    const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
+    QVERIFY(restored.has_value());
+    QCOMPARE(restored->meta.position, std::string{"Vertical"});
+    QCOMPARE(restored->results.front().position, std::string{"Vertical"});
 }
 
 void SessionTest::runsAreComparedPeakByPeak()

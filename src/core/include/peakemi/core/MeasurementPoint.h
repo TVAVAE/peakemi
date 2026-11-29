@@ -35,6 +35,9 @@ struct MeasurementPoint
     /// The ambient comes within a few dB of this level: it may not be the
     /// equipment's own (see markAmbient()).
     bool ambient{false};
+    /// The antenna polarisation or table position it was measured at, as the
+    /// run's session named it; empty when none was.
+    std::string position;
 
     friend bool operator==(const MeasurementPoint&, const MeasurementPoint&) = default;
 };
