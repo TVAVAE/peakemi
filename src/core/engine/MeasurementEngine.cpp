@@ -269,15 +269,17 @@ Result<Trace> MeasurementEngine::acquireSegment(const SweepParams& requested)
     return std::unexpected(lastError);
 }
 
-Result<Trace> MeasurementEngine::runPhase1()
+Result<Trace> MeasurementEngine::runPhase1(bool announce)
 {
     setPhase(Phase::Phase1Sweep);
 
     const auto segments = m_config.phase1Plan();
-    emitLog(tr("Phase 1: scanning %1 MHz to %2 MHz in %3 segment(s).")
-                .arg(toMegahertz(m_config.span.start), 0, 'f', 3)
-                .arg(toMegahertz(m_config.span.stop), 0, 'f', 3)
-                .arg(segments.size()));
+    if (announce) {
+        emitLog(tr("Phase 1: scanning %1 MHz to %2 MHz in %3 segment(s).")
+                    .arg(toMegahertz(m_config.span.start), 0, 'f', 3)
+                    .arg(toMegahertz(m_config.span.stop), 0, 'f', 3)
+                    .arg(segments.size()));
+    }
 
     std::vector<Trace> acquired;
     acquired.reserve(segments.size());
@@ -428,6 +430,38 @@ void MeasurementEngine::start()
         emit runFailed(status.error());
         emit runFinished(session);
         finish(Phase::Failed);
+        return;
+    }
+
+    // Live: the span swept until stopped, each sweep shown and none kept
+    // beyond the last; no peaks, no Phase 2.
+    if (m_config.live) {
+        emitLog(tr("Live: sweeping %1 MHz to %2 MHz until stopped.")
+                    .arg(toMegahertz(m_config.span.start), 0, 'f', 3)
+                    .arg(toMegahertz(m_config.span.stop), 0, 'f', 3));
+        int sweeps = 0;
+        while (waitWhilePaused()) {
+            auto scan = runPhase1(sweeps == 0);
+            if (!scan) {
+                if (scan.error().code == ErrorCode::Cancelled) {
+                    break;
+                }
+                runStopCommands();
+                emit runFailed(scan.error());
+                emit runFinished(session);
+                finish(Phase::Failed);
+                return;
+            }
+            Trace corrected = applyCorrections(*scan, m_config.corrections);
+            corrected.label = tr("Live").toStdString();
+            session.traces = {corrected};
+            emit traceAcquired(makeTracePtr(corrected));
+            ++sweeps;
+        }
+        runStopCommands();
+        emitLog(tr("Live stopped after %n sweep(s).", nullptr, sweeps));
+        emit runFinished(session);
+        finish(Phase::Aborted);
         return;
     }
 

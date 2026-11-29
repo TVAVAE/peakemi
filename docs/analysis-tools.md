@@ -87,6 +87,29 @@ harmonic" -- pinned to the frequency and level clicked. Drag a label to move it;
 for **Edit label…** and **Remove label**. Labels are saved with the session and printed on the
 report's spectrum.
 
+## Live mode
+
+**Live** in the top bar, or F7, sweeps the span again and again with the run settings until it
+is pressed again. There is no peak selection and no Phase 2: it is for watching an emission
+change while a near-field probe is moved over the board, a ferrite is clipped on or a cable is
+rerouted. **Max hold** beside it keeps the highest level of every sweep in orange; switch it
+off and on to start again. Sweep segments, with their bandwidths and commands, apply as in a
+run.
+
+Nothing of a live run goes into the session. When it stops, the last sweep -- or the max-hold,
+when it was on -- is the measurement the traces panel's **Keep current** keeps as a reference.
+
+## Noise floor check
+
+*Run ▸ Noise floor check…* scans the span with the bench's own noise: the analyzer input
+terminated with 50 Ω, or the bench as it measures with the equipment under test switched off
+and unpowered. The scan is corrected with the set-up's antenna factor, LISN and cables, held
+against the chosen limits, and drawn on the graph. PeakEmi says how far under the limit the
+floor stays at worst and lists the bands where it comes within 6 dB: there a reading near the
+limit is as much the analyzer's noise as the equipment's emission, and a pass says little.
+Lowering the attenuation, switching the preamplifier on or narrowing the bandwidth in those
+bands helps. The floor is kept with the session and named in its report.
+
 ## Ambient scan
 
 *Run ▸ Ambient scan…* scans the span with the equipment under test switched off. The scan is

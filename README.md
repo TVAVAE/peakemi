@@ -242,7 +242,8 @@ there on its own. The last step renders pages of the sample reports and needs Py
 * **Analysis on the bench**: reference traces from earlier sessions or exported CSV,
   overlaid in their own colours; trace math (worst case, minimum, average, difference);
   two markers with their delta; harmonic markers at 2f, 3f, ... of a peak; labels on the
-  graph; an ambient scan that marks the points it may explain; an EMC calculator
+  graph; live sweeping with max-hold for debugging; a noise-floor check; an ambient scan that
+  marks the points it may explain; an EMC calculator
   for units, measurement distance, antenna factors and current probes; and re-measuring
   selected peaks with the verification detector, without a new scan. See
   [analysis tools](docs/analysis-tools.md).

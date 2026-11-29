@@ -51,6 +51,8 @@ struct Session
     /// A scan with the equipment switched off, to tell its emissions from
     /// the ambient.
     std::optional<Trace> ambient;
+    /// A scan of the bench's own noise floor, to show it sees what it judges.
+    std::optional<Trace> noiseFloor;
     /// The bench it was measured on, as it was when chosen: a copy, so the
     /// session documents the set-up even after the library's entry changes.
     std::optional<TestSetup> setup;

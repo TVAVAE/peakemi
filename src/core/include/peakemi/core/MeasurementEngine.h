@@ -107,7 +107,9 @@ private:
     void emitLog(const QString& message);
 
     [[nodiscard]] Result<Trace> acquireSegment(const SweepParams& params);
-    [[nodiscard]] Result<Trace> runPhase1();
+    /// @p announce logs the scan's span and segments; a live run's repeated
+    /// sweeps do not.
+    [[nodiscard]] Result<Trace> runPhase1(bool announce = true);
     [[nodiscard]] Result<MeasurementPoint>
     verifyPeak(const PeakCandidate& candidate, int pass, Detector detector);
     void autosave(const Session& session);

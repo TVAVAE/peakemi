@@ -4,6 +4,7 @@
 #include <peakemi/core/LimitEvaluator.h>
 #include <peakemi/core/LimitLine.h>
 #include <peakemi/core/LimitLineIo.h>
+#include <peakemi/core/NoiseFloor.h>
 #include <peakemi/core/RunConfiguration.h>
 
 #include <QTest>
@@ -47,6 +48,7 @@ private slots:
     void evaluatorClassifiesVerdicts();
     void eachDetectorIsJudgedAgainstItsOwnLimit();
     void theCatalogueCoversMoreStandards();
+    void theNoiseFloorIsHeldAgainstTheLimit();
     void bothDetectorsAreVerifiedForAPairOfLimits();
     void worstCasePerBand();
     void csvRoundTrip();
@@ -172,6 +174,34 @@ void LimitsTest::evaluatorClassifiesVerdicts()
     QCOMPARE(evaluator.evaluate(megahertz(100), 36.0).verdict, Verdict::Marginal);
     QCOMPARE(evaluator.evaluate(megahertz(100), 41.0).verdict, Verdict::Fail);
     QCOMPARE(evaluator.evaluate(megahertz(10), 41.0).verdict, Verdict::Unknown);
+}
+
+void LimitsTest::theNoiseFloorIsHeldAgainstTheLimit()
+{
+    const std::vector<LimitLine> limits{*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    // A floor of 20 dBuV/m, rising to 27 over 100 - 120 MHz: 3 dB under the
+    // 30 dBuV/m limit there.
+    Trace floor;
+    floor.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(230)}, 201);
+    floor.amplitudes.assign(201, 20.0);
+    for (int i = 70; i <= 90; ++i) {
+        floor.amplitudes[static_cast<std::size_t>(i)] = 27.0;
+    }
+    const auto check = checkNoiseFloor(floor, limits);
+    QVERIFY(check.valid);
+    QCOMPARE(check.worstMarginDb, 3.0);
+    QCOMPARE(check.worstFrequency, megahertz(100));
+    QCOMPARE(check.limitName, limits.front().name);
+    QVERIFY(!check.sufficient());
+    QCOMPARE(check.tooClose.size(), std::size_t{1});
+    QCOMPARE(check.tooClose.front().start, megahertz(100));
+    QCOMPARE(check.tooClose.front().stop, megahertz(120));
+
+    floor.amplitudes.assign(201, 20.0);
+    QVERIFY(checkNoiseFloor(floor, limits).sufficient());
+    // No limit above 1 GHz covers a scan to 230 MHz.
+    QVERIFY(!checkNoiseFloor(floor, {*builtInLimitLine("CISPR 32 Class B above 1 GHz 3 m (AV)")})
+                 .valid);
 }
 
 void LimitsTest::theCatalogueCoversMoreStandards()

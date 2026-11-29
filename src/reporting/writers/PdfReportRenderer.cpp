@@ -1,6 +1,7 @@
 #include <peakemi/core/CisprBands.h>
 #include <peakemi/core/Disclaimer.h>
 #include <peakemi/core/Logging.h>
+#include <peakemi/core/NoiseFloor.h>
 #include <peakemi/core/Time.h>
 #include <peakemi/reporting/PdfReportRenderer.h>
 #include <peakemi/reporting/SetupDiagram.h>
@@ -279,6 +280,22 @@ Status PdfReportRenderer::render(const Session& session,
                      bodyFont,
                      QObject::tr("Overall result"),
                      qs(verdictKey(session.overallVerdict())).toUpper());
+    }
+    if (session.noiseFloor) {
+        const auto check = checkNoiseFloor(*session.noiseFloor, session.config.limits);
+        if (check.valid) {
+            drawKeyValue(painter,
+                         cursor,
+                         keyFont,
+                         bodyFont,
+                         QObject::tr("Noise floor"),
+                         QObject::tr("%1 dB under the limit at worst, at %2 MHz%3")
+                             .arg(check.worstMarginDb, 0, 'f', 1)
+                             .arg(toMegahertz(check.worstFrequency), 0, 'f', 3)
+                             .arg(check.sufficient() ? QString{}
+                                                     : QObject::tr(" -- less than %1 dB in places")
+                                                           .arg(RequiredNoiseMarginDb, 0, 'f', 0)));
+        }
     }
     cursor.advance(4.0);
 

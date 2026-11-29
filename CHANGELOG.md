@@ -9,6 +9,24 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+Live sweeping for debugging, and a check that the bench sees what it judges.
+
+### Added
+
+- **Live mode**: *Live* in the top bar (F7) sweeps the span again and again until pressed
+  again, with no peak selection and no Phase 2, to watch an emission change while a near-field
+  probe is moved or a fix is tried. *Max hold* keeps the highest level of every sweep; switching
+  it off and on starts it again. Nothing is filed in the session; the last sweep, or the
+  max-hold, can be kept as a reference trace. The sweep segments and their commands apply.
+- **Noise floor check**: *Run ▸ Noise floor check…* scans with the analyzer input terminated,
+  or the bench as it measures with the equipment off and unpowered, and holds the scan against
+  the chosen limits with the set-up's corrections. It says how far under the limit the floor
+  stays at worst, and where it comes closer than 6 dB -- where a reading near the limit is as
+  much noise as emission. The floor is drawn on the graph, kept with the session, and named in
+  the report.
+
 ## [0.7.0] – 2026-11-29
 
 More standards in the catalogue, labels on the graph, the ambient told apart, and commands

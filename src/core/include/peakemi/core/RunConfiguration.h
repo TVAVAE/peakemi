@@ -79,6 +79,10 @@ struct RunConfiguration
     /// re-measured after a change to the equipment under test. Not part of a
     /// saved configuration: it describes one run, not a set-up.
     std::vector<Hertz> verifyOnly;
+    /// Sweep the span again and again until stopped, with no peak selection
+    /// and no Phase 2: watching an emission change while a probe is moved or
+    /// a fix tried. Like `verifyOnly`, it describes one run and is not saved.
+    bool live{false};
 
     // --- Commands around the run (FR-RUN-9) ---------------------------------
     /// Sent, in order, once the instrument is ready and before the first sweep.

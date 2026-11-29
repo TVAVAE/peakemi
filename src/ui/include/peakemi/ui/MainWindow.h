@@ -120,6 +120,12 @@ private:
     void chooseLimits(std::vector<LimitLine> limits);
     /// Compare the verified points with the session's ambient scan, if any.
     void markAmbientPoints();
+    /// Live sweeping, started and stopped by the Live action.
+    void toggleLive(bool on);
+    void runNoiseFloorCheck();
+    /// The noise floor against the limits: a line in the log, and a word
+    /// when it comes too close.
+    void reportNoiseFloor(bool tell);
     bool rejudgeMeasurement();
     /// The chosen span across, the limit lines and the measurement in it up
     /// and down: what a change of limits should show.
@@ -199,9 +205,16 @@ private:
     {
         None,
         Test,
-        Ambient
+        Ambient,
+        NoiseFloor
     };
     CampaignRun m_campaignRun{CampaignRun::None};
+    QAction* m_liveAction{nullptr};
+    QAction* m_maxHoldAction{nullptr};
+    /// A live run in progress, its sweeps so far, and the max-hold of them.
+    bool m_live{false};
+    int m_liveSweeps{0};
+    std::optional<Trace> m_maxHold;
     /// Used instead of the run configuration dock for the next run: the
     /// ambient scan measures the test's configuration without Phase 2.
     std::optional<RunConfiguration> m_runOverride;

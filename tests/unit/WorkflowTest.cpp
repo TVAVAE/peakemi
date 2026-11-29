@@ -77,6 +77,7 @@ private slots:
     void harmonicsAreDrawnAndTheCalculatorOpens();
     void labelsAreDraggedOnTheGraph();
     void anAmbientScanMarksThePointsItExplains();
+    void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
 };
 
 void WorkflowTest::initTestCase()
@@ -545,6 +546,62 @@ void WorkflowTest::anAmbientScanMarksThePointsItExplains()
     for (const auto& point : results->points()) {
         QVERIFY(!point.ambient);
     }
+}
+
+void WorkflowTest::liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    auto* live = window.findChild<QAction*>(QStringLiteral("actionLive"));
+    auto* maxHold = window.findChild<QAction*>(QStringLiteral("actionMaxHold"));
+    auto* noiseFloor = window.findChild<QAction*>(QStringLiteral("actionNoiseFloor"));
+    QVERIFY(instruments != nullptr && config != nullptr && plot != nullptr && start != nullptr &&
+            live != nullptr && maxHold != nullptr && noiseFloor != nullptr);
+
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled() && live->isEnabled(); }, 10000));
+    auto run = config->configuration();
+    run.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    run.span = FrequencyRange{megahertz(30), gigahertz(1.0)};
+    run.dwellTime = std::chrono::milliseconds{20};
+    config->setConfiguration(run);
+
+    // Live with max-hold: sweeps come until stopped, and nothing is filed.
+    maxHold->setChecked(true);
+    live->setChecked(true);
+    QVERIFY(waitUntil([&] { return !start->isEnabled(); }, 5000));
+    QVERIFY(live->isEnabled());
+    QVERIFY(waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:maxhold")); },
+                      30000));
+    live->setChecked(false);
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 30000));
+    QVERIFY(!live->isChecked());
+    QVERIFY(window.session().results.empty());
+    QVERIFY(window.session().traces.empty());
+
+    // The noise floor scan, the operator answering every question with OK.
+    QTimer answer;
+    connect(&answer, &QTimer::timeout, &window, [] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            box->button(QMessageBox::Ok)->click();
+        }
+    });
+    answer.start(50);
+    noiseFloor->trigger();
+    QVERIFY(waitUntil([&] { return window.session().noiseFloor.has_value(); }, 60000));
+    QVERIFY(plot->seriesIds().contains(QStringLiteral("noisefloor")));
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+    answer.stop();
 }
 
 QTEST_MAIN(WorkflowTest)

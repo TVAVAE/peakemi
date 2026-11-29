@@ -41,6 +41,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"results", std::move(results)},
         {"labels", std::move(labels)},
         {"ambient", session.ambient ? json_io::toJson(*session.ambient) : Json(nullptr)},
+        {"noise_floor", session.noiseFloor ? json_io::toJson(*session.noiseFloor) : Json(nullptr)},
         {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
 }
@@ -112,6 +113,13 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
             return std::unexpected(ambient.error());
         }
         session.ambient = std::move(*ambient);
+    }
+    if (document.contains("noise_floor") && document.at("noise_floor").is_object()) {
+        auto floor = json_io::traceFromJson(document.at("noise_floor"));
+        if (!floor) {
+            return std::unexpected(floor.error());
+        }
+        session.noiseFloor = std::move(*floor);
     }
     if (document.contains("setup") && document.at("setup").is_object()) {
         auto setup = json_io::testSetupFromJson(document.at("setup"));

@@ -84,6 +84,7 @@ private slots:
     void resultsExportToCsv();
     void startAndStopCommandsBracketTheRun();
     void eachBandSwitchesItsOwnRelays();
+    void liveSweepsUntilStopped();
     void stopCommandsRunAfterAnAbort();
     void stopCommandsRunAfterAFailure();
     void aFailingStartCommandStopsTheRun();
@@ -465,6 +466,41 @@ void EngineRunTest::eachBandSwitchesItsOwnRelays()
             QVERIFY(!on1 && !on2);
         }
     }
+}
+
+void EngineRunTest::liveSweepsUntilStopped()
+{
+    MeasurementEngine engine;
+    engine.setDriver(makeDriver());
+    auto config = makeConfiguration();
+    config.live = true;
+    config.stopCommands = {"OFF"};
+    engine.setConfiguration(config);
+    std::vector<std::string> sent;
+    engine.setCommandSender([&sent](const std::string& command) -> Status {
+        sent.push_back(command);
+        return {};
+    });
+
+    // Stopped from the third sweep, as the Live button would.
+    int sweeps = 0;
+    connect(&engine, &MeasurementEngine::traceAcquired, &engine, [&](const TracePtr&) {
+        if (++sweeps == 3) {
+            engine.requestAbort();
+        }
+    });
+    QSignalSpy points{&engine, &MeasurementEngine::pointMeasured};
+    QSignalSpy finished{&engine, &MeasurementEngine::runFinished};
+    engine.start();
+
+    QCOMPARE(sweeps, 3);
+    QCOMPARE(points.count(), 0); // no Phase 2
+    QCOMPARE(finished.count(), 1);
+    const auto session = finished.front().front().value<Session>();
+    QVERIFY(session.results.empty());
+    QCOMPARE(session.traces.size(), std::size_t{1}); // the last sweep only
+    QCOMPARE(sent, std::vector<std::string>{"OFF"});
+    QVERIFY(!engine.isRunning());
 }
 
 void EngineRunTest::stopCommandsRunAfterAnAbort()

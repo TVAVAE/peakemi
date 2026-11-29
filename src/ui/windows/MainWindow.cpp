@@ -2,6 +2,7 @@
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/LimitEvaluator.h>
 #include <peakemi/core/Logging.h>
+#include <peakemi/core/NoiseFloor.h>
 #include <peakemi/core/SessionSerializer.h>
 #include <peakemi/core/SetupLibrary.h>
 #include <peakemi/core/Version.h>
@@ -286,6 +287,26 @@ void MainWindow::createActions()
     m_startAction->setShortcut(QKeySequence{Qt::Key_F5});
     connect(m_startAction, &QAction::triggered, this, &MainWindow::startRun);
 
+    m_liveAction = new QAction{tr("&Live"), this};
+    m_liveAction->setObjectName(QStringLiteral("actionLive"));
+    m_liveAction->setCheckable(true);
+    m_liveAction->setShortcut(QKeySequence{Qt::Key_F7});
+    m_liveAction->setToolTip(tr("Sweep the span again and again until stopped, to watch an "
+                                "emission change while a probe is moved or a fix tried (F7)"));
+    connect(m_liveAction, &QAction::toggled, this, &MainWindow::toggleLive);
+
+    m_maxHoldAction = new QAction{tr("&Max hold"), this};
+    m_maxHoldAction->setObjectName(QStringLiteral("actionMaxHold"));
+    m_maxHoldAction->setCheckable(true);
+    m_maxHoldAction->setToolTip(tr("Keep the highest level of every live sweep; switch it off "
+                                   "and on to start again"));
+    connect(m_maxHoldAction, &QAction::toggled, this, [this](bool on) {
+        m_maxHold.reset();
+        if (!on) {
+            m_plot->removeSeries(QStringLiteral("trace:maxhold"));
+        }
+    });
+
     m_pauseAction = new QAction{tr("&Pause run"), this};
     m_pauseAction->setObjectName(QStringLiteral("actionPauseRun"));
     m_pauseAction->setShortcut(QKeySequence{Qt::Key_F6});
@@ -350,6 +371,8 @@ void MainWindow::createMenus()
 
     auto* runMenu = menuBar()->addMenu(tr("&Run"));
     runMenu->addAction(m_startAction);
+    runMenu->addAction(m_liveAction);
+    runMenu->addAction(m_maxHoldAction);
     runMenu->addAction(m_pauseAction);
     runMenu->addAction(m_abortAction);
     runMenu->addSeparator();
@@ -369,6 +392,15 @@ void MainWindow::createMenus()
         updateWindowTitle();
     });
     clearAmbient->setObjectName(QStringLiteral("actionClearAmbient"));
+    auto* noiseFloor =
+        runMenu->addAction(tr("&Noise floor check…"), this, &MainWindow::runNoiseFloorCheck);
+    noiseFloor->setObjectName(QStringLiteral("actionNoiseFloor"));
+    noiseFloor->setStatusTip(tr("Scan the bench's own noise and check it stays 6 dB under the "
+                                "limit, so a pass means something"));
+    noiseFloor->setEnabled(m_startAction->isEnabled());
+    connect(m_startAction, &QAction::changed, noiseFloor, [this, noiseFloor] {
+        noiseFloor->setEnabled(m_startAction->isEnabled());
+    });
     runMenu->addSeparator();
     runMenu->addAction(m_disconnectAction);
     runMenu->addSeparator();
@@ -466,6 +498,8 @@ void MainWindow::createToolBar()
     toolBar->addSeparator();
     toolBar->addAction(m_pauseAction);
     toolBar->addAction(m_abortAction);
+    toolBar->addAction(m_maxHoldAction);
+    toolBar->addAction(m_liveAction);
     toolBar->addAction(m_startAction);
 
     // The one action every run starts with gets the accent colour.
@@ -754,6 +788,7 @@ void MainWindow::updateActionStates()
                          m_phase == MeasurementEngine::Phase::Paused;
 
     m_startAction->setEnabled(m_connected && !running);
+    m_liveAction->setEnabled(m_connected && (!running || m_live));
     m_pauseAction->setEnabled(running);
     m_pauseAction->setText(m_phase == MeasurementEngine::Phase::Paused ? tr("Resu&me run")
                                                                        : tr("&Pause run"));
@@ -930,6 +965,41 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
     if (!trace) {
         return;
     }
+    if (m_live) {
+        // Drawn and gone: a live sweep is not part of the session, though the
+        // last one can be kept as a reference.
+        m_tracesDock->setCurrentTrace(*trace);
+        PlotSeries live;
+        live.id = QStringLiteral("trace:live");
+        live.label = tr("Live");
+        live.colour = traceColour();
+        live.role = PlotRole::Trace;
+        live.points = tracePoints(*trace);
+        m_plot->setSeries(live);
+        if (m_maxHoldAction->isChecked()) {
+            if (!m_maxHold || m_maxHold->amplitudes.size() != trace->amplitudes.size()) {
+                m_maxHold = *trace;
+            } else {
+                for (std::size_t i = 0; i < trace->amplitudes.size(); ++i) {
+                    m_maxHold->amplitudes[i] =
+                        std::max(m_maxHold->amplitudes[i], trace->amplitudes[i]);
+                }
+            }
+            m_maxHold->label = tr("Max hold").toStdString();
+            PlotSeries held;
+            held.id = QStringLiteral("trace:maxhold");
+            held.label = tr("Max hold");
+            held.colour = QColor{0xE6, 0x7E, 0x22};
+            held.points = tracePoints(*m_maxHold);
+            m_plot->setSeries(held);
+        }
+        if (m_liveSweeps++ == 0) {
+            m_plot->setAmplitudeLabel(qs(amplitudeUnitKey(trace->unit)));
+            m_plot->setSettingsSummary(settingsSummary(trace->params, trace->unit));
+            m_plot->autoScale();
+        }
+        return;
+    }
     m_session.traces.push_back(*trace);
     m_tracesDock->setCurrentTrace(*trace);
 
@@ -965,6 +1035,99 @@ void MainWindow::fitView()
     // A measurement from the other band stays in the session but out of view.
     m_plot->autoScale();
     m_plot->setFrequencyRange(m_session.config.span);
+}
+
+void MainWindow::toggleLive(bool on)
+{
+    if (!on) {
+        if (m_live) {
+            m_controller->abort();
+        }
+        return;
+    }
+    if (m_controller->isRunning()) {
+        const QSignalBlocker blocker{m_liveAction};
+        m_liveAction->setChecked(false);
+        return;
+    }
+    auto config = m_configDock->configuration();
+    config.live = true;
+    config.autosave = false;
+    if (auto status = config.validate(); !status) {
+        const QSignalBlocker blocker{m_liveAction};
+        m_liveAction->setChecked(false);
+        QMessageBox::warning(
+            this, tr("Configuration incomplete"), QString::fromStdString(status.error().message()));
+        return;
+    }
+    m_live = true;
+    m_liveSweeps = 0;
+    m_maxHold.reset();
+    m_controller->setConfiguration(config);
+    m_controller->setSessionMeta(m_session.meta);
+    m_controller->start();
+    log(tr("Live started; press Live again, or F7, to stop."));
+    updateActionStates();
+}
+
+void MainWindow::runNoiseFloorCheck()
+{
+    if (QMessageBox::question(
+            this,
+            tr("Noise floor check"),
+            tr("Terminate the analyzer input with 50 Ω -- or leave the bench as it measures, "
+               "with the equipment under test switched off and unpowered -- then start the "
+               "scan. It is held against the chosen limit lines, with the set-up's "
+               "corrections."),
+            QMessageBox::Ok | QMessageBox::Cancel) != QMessageBox::Ok)
+    {
+        return;
+    }
+    // Phase 1 only, as the ambient scan.
+    auto config = m_configDock->configuration();
+    config.peaks.marginThresholdDb = -1000.0;
+    m_runOverride = config;
+    m_campaignRun = CampaignRun::NoiseFloor;
+    startRun();
+}
+
+void MainWindow::reportNoiseFloor(bool tell)
+{
+    if (!m_session.noiseFloor) {
+        return;
+    }
+    const auto check = checkNoiseFloor(*m_session.noiseFloor, m_session.config.limits);
+    if (!check.valid) {
+        log(tr("The noise floor is kept; no chosen limit covers it."));
+        return;
+    }
+    const auto summary = tr("The noise floor is %1 dB under %2 at worst, at %3 MHz.")
+                             .arg(check.worstMarginDb, 0, 'f', 1)
+                             .arg(QString::fromStdString(check.limitName))
+                             .arg(toMegahertz(check.worstFrequency), 0, 'f', 3);
+    log(summary);
+    if (!tell) {
+        return;
+    }
+    if (check.sufficient()) {
+        QMessageBox::information(this, tr("Noise floor check"), summary);
+        return;
+    }
+    QStringList bands;
+    for (const auto& band : check.tooClose) {
+        bands << tr("%1 – %2 MHz")
+                     .arg(toMegahertz(band.start), 0, 'g', 6)
+                     .arg(toMegahertz(band.stop), 0, 'g', 6);
+    }
+    QMessageBox::warning(
+        this,
+        tr("Noise floor check"),
+        tr("%1\n\nLess than %2 dB under the limit in:\n%3\n\nThere a reading near the limit "
+           "may be as much noise as emission. Lower the attenuation, switch the preamplifier "
+           "on, or narrow the bandwidth in those bands.")
+            .arg(summary)
+            .arg(RequiredNoiseMarginDb, 0, 'f', 0)
+            .arg(bands.mid(0, 8).join(QLatin1Char('\n'))));
 }
 
 void MainWindow::markAmbientPoints()
@@ -1138,6 +1301,10 @@ void MainWindow::onRunFailed(const Error& error)
     m_progress->setVisible(false);
     m_campaignRun = CampaignRun::None;
     m_verifyOnly = false;
+    if (std::exchange(m_live, false)) {
+        const QSignalBlocker blocker{m_liveAction};
+        m_liveAction->setChecked(false);
+    }
     const auto message = QString::fromStdString(error.message());
     log(tr("Run failed: %1").arg(message));
     QMessageBox::warning(this, tr("Run failed"), message);
@@ -1146,6 +1313,17 @@ void MainWindow::onRunFailed(const Error& error)
 void MainWindow::onRunFinished(const Session& session)
 {
     m_progress->setVisible(false);
+    if (std::exchange(m_live, false)) {
+        // Nothing of the session changes; the last sweep and the max-hold
+        // stay on the display to be kept as references.
+        const QSignalBlocker blocker{m_liveAction};
+        m_liveAction->setChecked(false);
+        if (m_maxHold) {
+            m_tracesDock->setCurrentTrace(*m_maxHold);
+        }
+        updateActionStates();
+        return;
+    }
     if (std::exchange(m_verifyOnly, false)) {
         // Only the re-measured points came back; the rest of the results stand.
         m_session.results = m_resultsDock->points();
@@ -1182,7 +1360,16 @@ void MainWindow::onRunFinished(const Session& session)
 
     // File what was measured under the campaign test it was measured for.
     const auto campaignRun = std::exchange(m_campaignRun, CampaignRun::None);
-    if (campaignRun == CampaignRun::Ambient && !m_session.traces.empty()) {
+    if (campaignRun == CampaignRun::NoiseFloor && !m_session.traces.empty()) {
+        m_session.noiseFloor = m_session.traces.back();
+        PlotSeries floor;
+        floor.id = QStringLiteral("noisefloor");
+        floor.label = tr("Noise floor");
+        floor.colour = QColor{0x5D, 0x6D, 0x7E};
+        floor.points = tracePoints(*m_session.noiseFloor);
+        m_plot->setSeries(floor);
+        reportNoiseFloor(true);
+    } else if (campaignRun == CampaignRun::Ambient && !m_session.traces.empty()) {
         if (m_campaignDock->activeTest() != nullptr) {
             m_campaignDock->attachAmbient(m_session.traces.back());
         }
@@ -1242,8 +1429,10 @@ void MainWindow::startRun()
         campaignRun = CampaignRun::Test;
     }
     // An ambient scan needs no test: on the bench it is the session's own.
-    m_campaignRun =
-        test != nullptr || campaignRun == CampaignRun::Ambient ? campaignRun : CampaignRun::None;
+    m_campaignRun = test != nullptr || campaignRun == CampaignRun::Ambient ||
+                            campaignRun == CampaignRun::NoiseFloor
+                        ? campaignRun
+                        : CampaignRun::None;
     m_runFirstTrace = m_session.traces.size();
 
     m_controller->setConfiguration(m_session.config);
@@ -1260,6 +1449,9 @@ void MainWindow::startRun()
             } else {
                 log(tr("Ambient scan started; the equipment under test is switched off."));
             }
+            break;
+        case CampaignRun::NoiseFloor:
+            log(tr("Noise floor scan started."));
             break;
         case CampaignRun::None:
             log(tr("Run started."));
@@ -1752,6 +1944,14 @@ void MainWindow::openSessionFile(const QString& path)
     m_plot->setLabels(plotLabels(m_session.labels));
     if (m_session.ambient) {
         m_plot->setSeries(ambientSeries(*m_session.ambient));
+    }
+    if (m_session.noiseFloor) {
+        PlotSeries floor;
+        floor.id = QStringLiteral("noisefloor");
+        floor.label = tr("Noise floor");
+        floor.colour = QColor{0x5D, 0x6D, 0x7E};
+        floor.points = tracePoints(*m_session.noiseFloor);
+        m_plot->setSeries(floor);
     }
     m_plot->setVerdict(
         plotVerdict(m_session.results, m_session.config.limits, !m_session.traces.empty()));
