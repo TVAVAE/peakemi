@@ -178,6 +178,35 @@ back and deletes; this is written from the FSL operating manual and still to be 
 instrument. The simulated analyzer returns a small made-up screen; other analyzers say they
 cannot yet.
 
+## Cable loss with the tracking generator
+
+*Run ▸ Measure a cable or attenuator…* measures a part of the chain with the analyzer's
+tracking generator. Connect the generator output straight to the RF input -- with the adapters
+the part will need -- and **Measure the through**; then put the part in between and **Measure
+with the part**. The difference is what the part loses, averaged over log-spaced frequencies so
+the sweep's noise does not end up in the table. It is shown as a curve, and becomes a correction
+table of the kind chosen -- cable loss, attenuator or other -- to **Save as a file** or **Put on
+the set-up's device**, which corrects every run on that set-up from then on. The analyzer's
+reference level is set 10 dB above the generator's level for the sweeps.
+
+On the R&S FSL this needs a model with the generator (.13, .16 or .28); the commands are from
+the operating manual and still to be tried on an instrument.
+
+## Near-field map
+
+*Tools ▸ Near-field map…* maps where a board radiates. Load a photo of it, taken from straight
+above, and set the band to the emission being chased (or the whole span). Start Live (F7), hold
+the near-field probe over a spot for a sweep or two, and click that spot on the photo: the
+highest level read in the band since the last spot is kept there. Spot by spot, the photo fills
+with a colour map interpolated between them -- dark blue for the quietest, red for the loudest --
+with each spot's level and a scale beside it. **Undo last spot** and **Clear spots** start
+again. The map is kept with the session and printed in its report.
+
+## Scripting
+
+*Tools ▸ Scripting interface* lets a script or test sequencer drive PeakEmi; see
+[scripting](scripting.md).
+
 ## Run history
 
 *File ▸ Run history…* (Ctrl+H) reads every saved run: the autosaves, where every run is kept,

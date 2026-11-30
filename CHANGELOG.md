@@ -14,7 +14,8 @@ kept ready to offer upstream; they stay for the history.
 Live sweeping with a waterfall for debugging, a check that the bench sees what it judges,
 before/after and H/V comparisons, measurement uncertainty in the verdict, radio bands on the
 plot, analyzer marker keys, the whole test plan in one go, the analyzer's own screen in the
-report, an overload warning, a daily bench check, a run history and an Excel export.
+report, an overload warning, a daily bench check, a run history, an Excel export, cable loss
+measured with the tracking generator, a near-field map of the board, and a scripting interface.
 
 ### Added
 
@@ -71,6 +72,25 @@ report, an overload warning, a daily bench check, a run history and an Excel exp
   of that margin run by run against the limit. Double-click opens a run.
 - **Excel export**: *File ▸ Export to Excel…* writes an .xlsx with a sheet each for the summary,
   the verified points, the comparison with an earlier run and the last scan, numbers as numbers.
+- **Cable loss with the tracking generator**: *Run ▸ Measure a cable or attenuator…* sweeps with
+  the analyzer's tracking generator straight to the input, then with the part in between; what
+  the part loses becomes a correction table, shown as a curve, saved as a file or put on a
+  device of the set-up. On the R&S FSL models with the generator (.13, .16, .28), from the
+  operating manual -- to be tried on an instrument.
+- **Near-field map**: *Tools ▸ Near-field map…* takes a photo of the board; with Live running,
+  click the photo where the probe is to keep the highest level read there in the chosen band.
+  The spots are laid over the photo as a colour map, kept with the session and printed in the
+  report.
+- **Scripting interface**: *Tools ▸ Scripting interface* lets a script or test sequencer on this
+  PC set the limit and span, start a run, and read the state, verdict, worst point and results,
+  and save the session, report or workbook, one text command a line on 127.0.0.1:5026. See
+  [docs/scripting.md](docs/scripting.md).
+
+### Fixed
+
+- Zoomed in on a long scan, the trace fell apart into scattered vertical bars and narrow peaks
+  disappeared: the plot thinned it as if the whole scan were in view. It is now one line,
+  thinned only when the points in view outnumber the display's columns.
 
 ## [0.7.0] – 2026-11-29
 
