@@ -4,8 +4,8 @@
 
 * **M8** — a notarised macOS release (the disk image, its icon, the bundle layout and
   ad-hoc signing are done; a Developer ID identity and notarisation credentials are not
-  something the build can supply for itself), code signing for the Windows artifacts, and
-  a Windows installer.
+  something the build can supply for itself), and code signing for the Windows installer and
+  zip (the installer itself is done; signing needs a code-signing certificate).
 
 ## Later, waiting on something
 

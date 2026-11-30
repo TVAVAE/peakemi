@@ -110,6 +110,42 @@ jobs:
             --limit "CISPR 32 Class B radiated 10 m (QP)" \
             --start 30M --stop 60M --points 501 --dwell 20ms --max-peaks 1 > /dev/null
 
+      # The installer is otherwise only built when a release is tagged, which is
+      # a late moment to learn it is broken: build it from this build, install
+      # it silently for this user into a scratch folder, start what it
+      # installed, and uninstall it again.
+      - name: Installer round trip (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          $stage = "installer-stage"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item build/ci/bin/peakemi.exe, build/ci/bin/peakemi-cli.exe $stage
+          Copy-Item README.md, tasklist.md, LICENSE $stage
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --no-compiler-runtime "$stage/peakemi.exe"
+          & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --no-compiler-runtime "$stage/peakemi-cli.exe"
+          Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" "$stage/platforms/" -Force
+          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup --no-progress -y }
+          & $iscc "/DAppVersion=0.0.0" "/DStageDir=$PWD/$stage" "/DOutputDir=$PWD" `
+            "/DOutputBase=PeakEmi-ci-setup" packaging/windows/peakemi.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
+
+          $target = "$env:RUNNER_TEMP/PeakEmi-installed"
+          $setup = Start-Process -FilePath "./PeakEmi-ci-setup.exe" -Wait -PassThru `
+            -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$target`""
+          if ($setup.ExitCode -ne 0) { throw "Installing failed with $($setup.ExitCode)" }
+          foreach ($file in "peakemi.exe", "peakemi-cli.exe", "unins000.exe") {
+            if (-not (Test-Path "$target/$file")) { throw "The installer left out $file" }
+          }
+          & "$target/peakemi-cli.exe" --version
+          if ($LASTEXITCODE -ne 0) { throw "The installed peakemi-cli did not start" }
+          $remove = Start-Process -FilePath "$target/unins000.exe" -Wait -PassThru `
+            -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          if ($remove.ExitCode -ne 0) { throw "Uninstalling failed with $($remove.ExitCode)" }
+
       - name: Upload headless artefacts
         if: always()
         uses: actions/upload-artifact@v4

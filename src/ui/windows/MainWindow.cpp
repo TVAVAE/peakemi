@@ -43,6 +43,7 @@
 #include <peakemi/ui/Theme.h>
 #include <peakemi/ui/TracesDock.h>
 #include <peakemi/ui/TransmissionDialog.h>
+#include <peakemi/ui/UpdateDialog.h>
 #include <peakemi/ui/WaterfallView.h>
 
 #include <QActionGroup>
@@ -73,6 +74,7 @@
 #include <QMessageBox>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
 #include <QSettings>
@@ -478,6 +480,55 @@ void MainWindow::createActions()
     m_aboutQtAction->setObjectName(QStringLiteral("actionAboutQt"));
     m_aboutQtAction->setMenuRole(QAction::AboutQtRole);
     connect(m_aboutQtAction, &QAction::triggered, qApp, &QApplication::aboutQt);
+
+    m_updates = new UpdateChecker{
+        QString::fromUtf8(ProjectVersion.data(), static_cast<qsizetype>(ProjectVersion.size())),
+        this};
+    m_checkUpdatesAction = new QAction{tr("Check for &updates…"), this};
+    m_checkUpdatesAction->setObjectName(QStringLiteral("actionCheckUpdates"));
+    connect(m_checkUpdatesAction, &QAction::triggered, this, [this] { checkForUpdates(false); });
+    m_autoUpdateAction = new QAction{tr("Check for updates at start-up"), this};
+    m_autoUpdateAction->setObjectName(QStringLiteral("actionAutoUpdate"));
+    m_autoUpdateAction->setCheckable(true);
+    m_autoUpdateAction->setChecked(
+        QSettings{}.value(QStringLiteral("updates/checkAtStartup"), true).toBool());
+    m_autoUpdateAction->setToolTip(tr("Once a day, ask GitHub whether a newer PeakEmi is out. "
+                                      "Nothing is downloaded until you ask for it."));
+    connect(m_autoUpdateAction, &QAction::toggled, this, [](bool on) {
+        QSettings{}.setValue(QStringLiteral("updates/checkAtStartup"), on);
+    });
+    const auto checked = [] {
+        QSettings{}.setValue(QStringLiteral("updates/lastCheck"), QDateTime::currentDateTimeUtc());
+    };
+    connect(m_updates,
+            &UpdateChecker::updateAvailable,
+            this,
+            [this, checked](const ReleaseInfo& release) {
+                checked();
+                m_availableUpdate = release;
+                m_updateButton->setText(tr("PeakEmi %1 is available").arg(release.version));
+                m_updateButton->setVisible(true);
+                log(tr("PeakEmi %1 is available: Help ▸ Check for updates.").arg(release.version));
+                if (!m_quietUpdateCheck) {
+                    offerUpdate(release);
+                }
+            });
+    connect(m_updates, &UpdateChecker::upToDate, this, [this, checked](const QString& latest) {
+        checked();
+        if (!m_quietUpdateCheck) {
+            QMessageBox::information(
+                this, tr("Check for updates"), tr("This is the latest PeakEmi (%1).").arg(latest));
+        }
+    });
+    connect(m_updates, &UpdateChecker::checkFailed, this, [this](const QString& reason) {
+        if (m_quietUpdateCheck) {
+            log(tr("Could not check for updates: %1").arg(reason));
+            return;
+        }
+        QMessageBox::warning(this,
+                             tr("Check for updates"),
+                             tr("Could not reach GitHub to check for updates: %1").arg(reason));
+    });
 }
 
 void MainWindow::createMenus()
@@ -798,6 +849,9 @@ void MainWindow::createMenus()
     });
 
     auto* helpMenu = menuBar()->addMenu(tr("&Help"));
+    helpMenu->addAction(m_checkUpdatesAction);
+    helpMenu->addAction(m_autoUpdateAction);
+    helpMenu->addSeparator();
     helpMenu->addAction(m_aboutAction);
     helpMenu->addAction(m_aboutQtAction);
 }
@@ -1125,6 +1179,17 @@ void MainWindow::createStatusBar()
     m_progress = new QProgressBar{this};
     m_progress->setMaximumWidth(220);
     m_progress->setVisible(false);
+
+    // Only there when a newer PeakEmi is out.
+    m_updateButton = new QToolButton{this};
+    m_updateButton->setObjectName(QStringLiteral("updateAvailableButton"));
+    m_updateButton->setVisible(false);
+    connect(m_updateButton, &QToolButton::clicked, this, [this] {
+        if (m_availableUpdate) {
+            offerUpdate(*m_availableUpdate);
+        }
+    });
+    statusBar()->addPermanentWidget(m_updateButton);
 
     // Permanent, so a status message never hides which instrument is connected.
     statusBar()->addPermanentWidget(m_instrumentStatus);
@@ -3415,8 +3480,91 @@ void MainWindow::showAboutDialog()
     dialog.exec();
 }
 
+void MainWindow::checkForUpdatesAtStartup()
+{
+    if (!m_autoUpdateAction->isChecked()) {
+        return;
+    }
+    const auto last = QSettings{}.value(QStringLiteral("updates/lastCheck")).toDateTime();
+    constexpr qint64 Day = 20LL * 60 * 60; // a little under, so a daily start always checks
+    if (last.isValid() && last.secsTo(QDateTime::currentDateTimeUtc()) < Day) {
+        return;
+    }
+    // Once the window is up and settled; the bench is more urgent than this.
+    QTimer::singleShot(5000, this, [this] { checkForUpdates(true); });
+}
+
+void MainWindow::checkForUpdates(bool quietly)
+{
+    m_quietUpdateCheck = quietly;
+    m_updates->check();
+}
+
+void MainWindow::offerUpdate(const ReleaseInfo& release)
+{
+    UpdateDialog dialog{m_updates, release, this};
+    if (dialog.exec() != QDialog::Accepted || dialog.installerPath().isEmpty()) {
+        return;
+    }
+    installUpdate(dialog.installerPath());
+}
+
+void MainWindow::installUpdate(const QString& installerPath)
+{
+    if (m_controller->isRunning()) {
+        QMessageBox::information(this,
+                                 tr("Update PeakEmi"),
+                                 tr("A measurement is running. Stop it, then check for updates "
+                                    "again."));
+        return;
+    }
+    // A copy unpacked from the zip is not the one the installer updates.
+    const QDir here{QCoreApplication::applicationDirPath()};
+    if (!here.exists(QStringLiteral("unins000.exe"))) {
+        const auto answer = QMessageBox::question(
+            this,
+            tr("Update PeakEmi"),
+            tr("This PeakEmi was not put here by the installer: it was unpacked from the zip, "
+               "or built. The installer puts the new version in your own programs folder, "
+               "with a Start-menu entry, and starts it; this copy in %1 stays as it is and "
+               "can be deleted.\n\nInstall?")
+                .arg(QDir::toNativeSeparators(here.absolutePath())));
+        if (answer != QMessageBox::Yes) {
+            return;
+        }
+    }
+    if (!confirmDiscardChanges() || !m_campaignDock->confirmDiscard()) {
+        return;
+    }
+    // Silent: the installer shows its progress, closes this PeakEmi if it is
+    // still open, and starts the new one (/update=1, packaging/windows/peakemi.iss).
+    const QStringList arguments{QStringLiteral("/SILENT"),
+                                QStringLiteral("/SUPPRESSMSGBOXES"),
+                                QStringLiteral("/NORESTART"),
+                                QStringLiteral("/CLOSEAPPLICATIONS"),
+                                QStringLiteral("/update=1")};
+    if (!QProcess::startDetached(installerPath, arguments)) {
+        QMessageBox::warning(this,
+                             tr("Update PeakEmi"),
+                             tr("The installer could not be started. It is in %1; run it "
+                                "from there.")
+                                 .arg(QDir::toNativeSeparators(installerPath)));
+        return;
+    }
+    log(tr("Installing the update; PeakEmi starts again when it is done."));
+    m_closingForUpdate = true;
+    close();
+    QCoreApplication::quit();
+}
+
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+    if (m_closingForUpdate) {
+        // Saved or discarded already, before the installer was started.
+        saveLayout();
+        event->accept();
+        return;
+    }
     if (m_controller->isRunning()) {
         if (QMessageBox::question(
                 this,

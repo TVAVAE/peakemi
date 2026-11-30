@@ -5,6 +5,7 @@
 #include <peakemi/core/PeakDetector.h>
 #include <peakemi/core/Session.h>
 #include <peakemi/python/PluginRegistry.h>
+#include <peakemi/ui/UpdateChecker.h>
 
 #include <QMainWindow>
 #include <QString>
@@ -56,6 +57,13 @@ public:
     /// Loads a session file at start-up, e.g. from the command line.
     void openSessionFile(const QString& path);
 
+    /// At start-up: a quiet look for a newer PeakEmi, at most once a day,
+    /// unless switched off in the Help menu. A newer one shows a button in the
+    /// status bar; nothing is downloaded until it is asked for.
+    void checkForUpdatesAtStartup();
+    /// Help > Check for updates: says what it found, and offers a newer one.
+    void checkForUpdates(bool quietly = false);
+
 protected:
     void closeEvent(QCloseEvent* event) override;
     void changeEvent(QEvent* event) override;
@@ -94,6 +102,7 @@ private slots:
     void abortRun();
 
     void showAboutDialog();
+
 
     void onTestSelected(const peakemi::CampaignTest& test);
     void runCampaignTest();
@@ -186,6 +195,11 @@ private:
     void storeSetup(const TestSetup& setup);
     void log(const QString& message);
     [[nodiscard]] bool confirmDiscardChanges();
+    /// What is new, and on Windows the installer fetched, checked and run.
+    void offerUpdate(const ReleaseInfo& release);
+    /// Save or discard the session, start the installer and close PeakEmi;
+    /// the installer starts it again when it is done.
+    void installUpdate(const QString& installerPath);
     [[nodiscard]] QString autosavePathFor(const QString& runId) const;
 
     QComboBox* m_benchSetup{nullptr};
@@ -227,6 +241,14 @@ private:
     QAction* m_autoScaleAction{nullptr};
     QAction* m_pluginManagerAction{nullptr};
     QAction* m_aboutAction{nullptr};
+    UpdateChecker* m_updates{nullptr};
+    QAction* m_checkUpdatesAction{nullptr};
+    QAction* m_autoUpdateAction{nullptr};
+    QToolButton* m_updateButton{nullptr};
+    std::optional<ReleaseInfo> m_availableUpdate;
+    bool m_quietUpdateCheck{false};
+    /// The installer is running: closing asks nothing more.
+    bool m_closingForUpdate{false};
     QAction* m_aboutQtAction{nullptr};
     QAction* m_setupsAction{nullptr};
 

@@ -18,6 +18,15 @@ kept ready to offer upstream; they stay for the history.
   swept, with a button back to the whole span; *Run ▸ Live follows the zoom* switches it off.
 - Live draws each segment of a sweep as it arrives, over the previous sweep in a faint line,
   instead of nothing until the whole span is in.
+- **Windows installer**: `PeakEmi-<version>-windows-x64-setup.exe` beside the zip in every
+  release. It installs for the current user without administrator rights, adds a Start-menu
+  entry and an uninstaller, and installs a newer version over an older one. The Microsoft C++
+  runtime is included, in the zip too, and peakemi.exe has its icon and version information.
+- **Updates from PeakEmi**: *Help ▸ Check for updates* finds a newer release on GitHub and
+  shows its notes; on an installed Windows copy it downloads the installer, checks it against
+  the SHA256SUMS the release now publishes, offers to save the session, and installs and
+  restarts. A quiet check once a day at start-up shows a button in the status bar when there
+  is one; *Check for updates at start-up* switches it off.
 
 ## [0.8.0] – 2026-11-30
 

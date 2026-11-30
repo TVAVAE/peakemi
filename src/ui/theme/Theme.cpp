@@ -320,6 +320,8 @@ QToolButton#primaryToolButton:pressed { background: @accentPressed; }
 QToolButton#primaryToolButton:disabled { background: @header; color: @muted; border-color: @border; }
 
 QFrame#liveZoomBanner { background: @accent; border: none; }
+QToolButton#updateAvailableButton { background: @accent; color: @accentText; border: none; border-radius: 4px; padding: 1px 10px; font-weight: 600; }
+QToolButton#updateAvailableButton:hover { background: @accentHover; }
 QFrame#liveZoomBanner QLabel { color: @accentText; font-weight: 600; padding: 3px 0; }
 QFrame#liveZoomBanner QToolButton { color: @accentText; background: transparent; border: 1px solid @accentText; border-radius: 4px; padding: 2px 10px; }
 QFrame#liveZoomBanner QToolButton:hover { background: @accentHover; }

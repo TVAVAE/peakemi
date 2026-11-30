@@ -268,10 +268,19 @@ there on its own. The last step renders pages of the sample reports and needs Py
 
 * **Packages**: tagged versions are built for Windows, Linux and macOS on the
   [releases page](https://github.com/TVAVAE/peakemi/releases), and
-  `scripts\windows\build.ps1 -Package` makes the Windows zip locally.
+  `scripts\windows\build.ps1 -Package` makes the Windows zip locally. On Windows, take the
+  installer (`PeakEmi-<version>-windows-x64-setup.exe`): it installs for your own user,
+  without administrator rights, with a Start-menu entry and an uninstaller.
+* **Updates**: *Help ▸ Check for updates* looks for a newer release on GitHub and shows what
+  is new. On an installed Windows copy it downloads the installer, checks it against the
+  release's published SHA-256, saves or discards the session as you choose, installs and
+  starts PeakEmi again; elsewhere it opens the release page. Once a day at start-up it looks
+  quietly and shows a button in the status bar if there is one -- *Check for updates at
+  start-up* switches that off. Only GitHub's public release list is read; nothing about you
+  or your measurements is sent.
 
-Not done yet: a notarised macOS disk image, signed Windows artifacts and a Windows installer,
-see [tasklist.md](tasklist.md).
+Not done yet: a notarised macOS disk image and signed Windows downloads, see
+[tasklist.md](tasklist.md).
 
 ### Instrument buses
 

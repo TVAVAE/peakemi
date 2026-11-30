@@ -75,6 +75,7 @@ int main(int argc, char* argv[])
 
     peakemi::ui::MainWindow window;
     window.show();
+    window.checkForUpdatesAtStartup();
 
     const auto positional = parser.positionalArguments();
     if (!positional.isEmpty()) {

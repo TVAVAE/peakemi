@@ -12,6 +12,7 @@ peakemi_add_module(ui
         dialogs/RunHistoryDialog.cpp
         dialogs/SessionSetupDialog.cpp
         dialogs/TransmissionDialog.cpp
+        dialogs/UpdateDialog.cpp
         dialogs/SetupLibraryDialog.cpp
         docks/CampaignDock.cpp
         docks/InstrumentDock.cpp
@@ -22,6 +23,7 @@ peakemi_add_module(ui
         models/ResultsTableModel.cpp
         models/RunController.cpp
         models/ScriptServer.cpp
+        models/UpdateChecker.cpp
         plot/CampaignPlot.cpp
         plot/PainterPlotBackend.cpp
         plot/SessionPlot.cpp
@@ -53,6 +55,8 @@ peakemi_add_module(ui
         include/peakemi/ui/RunHistoryDialog.h
         include/peakemi/ui/SessionSetupDialog.h
         include/peakemi/ui/TransmissionDialog.h
+        include/peakemi/ui/UpdateChecker.h
+        include/peakemi/ui/UpdateDialog.h
         include/peakemi/ui/SetupDiagramView.h
         include/peakemi/ui/SetupLibraryDialog.h
         include/peakemi/ui/Theme.h

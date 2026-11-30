@@ -168,13 +168,33 @@ jobs:
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --release --no-compiler-runtime "$stage/peakemi-cli.exe"
           # peakemi-cli runs on the offscreen platform, which windeployqt leaves out.
           Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" "$stage/platforms/"
+          # The MSVC runtime beside the binaries, so neither the zip nor the
+          # installer needs the Visual C++ redistributable installed first.
+          $crt = Get-ChildItem "$env:VCToolsRedistDir/x64" -Directory -Filter "Microsoft.VC*.CRT" |
+            Select-Object -First 1
+          if (-not $crt) { throw "No MSVC runtime under $env:VCToolsRedistDir" }
+          Copy-Item "$($crt.FullName)/*.dll" $stage
           Compress-Archive -Path $stage -DestinationPath "${{ matrix.artifact }}"
+
+      - name: Package installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $iscc = "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup --no-progress -y
+          }
+          $version = "${{ needs.verify-tag.outputs.version }}"
+          & $iscc "/DAppVersion=$version" "/DStageDir=$PWD/stage/PeakEmi" "/DOutputDir=$PWD" `
+            "/DOutputBase=PeakEmi-$version-windows-x64-setup" packaging/windows/peakemi.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed with $LASTEXITCODE" }
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.artifact }}
-          path: ${{ matrix.artifact }}
+          # The platform's package, and on Windows the installer beside the zip.
+          path: PeakEmi-${{ needs.verify-tag.outputs.version }}-*
           if-no-files-found: error
 
   release:
@@ -189,6 +209,14 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+
+      # What PeakEmi's own updater checks a download against before running it.
+      - name: Checksums
+        run: |
+          set -euo pipefail
+          cd artifacts
+          sha256sum PeakEmi-* > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Publish
         uses: softprops/action-gh-release@v2
@@ -205,7 +233,11 @@ jobs:
             |---|---|
             | Linux x86_64 | `PeakEmi-${{ needs.verify-tag.outputs.version }}-linux-x86_64.AppImage` |
             | macOS arm64 | `PeakEmi-${{ needs.verify-tag.outputs.version }}-macos-arm64.dmg` |
-            | Windows x64 | `PeakEmi-${{ needs.verify-tag.outputs.version }}-windows-x64.zip` |
+            | Windows x64 | `PeakEmi-${{ needs.verify-tag.outputs.version }}-windows-x64-setup.exe` (installer) or `PeakEmi-${{ needs.verify-tag.outputs.version }}-windows-x64.zip` |
 
-            The macOS disk image and the Windows archive are not code-signed yet
+            On Windows, the installer is the one to take: it installs for your user without
+            administrator rights, and from then on *Help ▸ Check for updates* in PeakEmi installs
+            each new version itself. `SHA256SUMS` lists the checksum of every download.
+
+            The macOS disk image and the Windows downloads are not code-signed yet
             (milestone M8), so both platforms will warn on first launch.

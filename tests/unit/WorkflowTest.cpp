@@ -21,12 +21,14 @@
 #include <peakemi/ui/ScriptServer.h>
 #include <peakemi/ui/SessionPlot.h>
 #include <peakemi/ui/SetupLibraryDialog.h>
+#include <peakemi/ui/UpdateChecker.h>
 #include <peakemi/ui/WaterfallView.h>
 
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
 #include <QComboBox>
+#include <QCryptographicHash>
 #include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
@@ -44,6 +46,7 @@
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTableWidget>
+#include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
@@ -59,6 +62,49 @@
 using namespace peakemi;
 
 namespace {
+
+/// Serves fixed files over HTTP on 127.0.0.1, one request a connection: enough
+/// to stand in for GitHub's release list and downloads.
+class FileServer : public QTcpServer
+{
+public:
+    FileServer()
+    {
+        listen(QHostAddress::LocalHost, 0);
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            while (auto* socket = nextPendingConnection()) {
+                connect(socket, &QTcpSocket::readyRead, socket, [this, socket] {
+                    m_requests[socket].append(socket->readAll());
+                    const auto& request = m_requests[socket];
+                    if (!request.contains("\r\n\r\n")) {
+                        return;
+                    }
+                    const auto path = request.split(' ').value(1);
+                    const auto body = m_files.value(QString::fromUtf8(path));
+                    const QByteArray status =
+                        m_files.contains(QString::fromUtf8(path)) ? "200 OK" : "404 Not Found";
+                    socket->write("HTTP/1.1 " + status +
+                                  "\r\nContent-Length: " + QByteArray::number(body.size()) +
+                                  "\r\nConnection: close\r\n\r\n" + body);
+                    socket->disconnectFromHost();
+                    m_requests.remove(socket);
+                });
+                connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+            }
+        });
+    }
+
+    void setFile(const QString& path, const QByteArray& body) { m_files.insert(path, body); }
+
+    [[nodiscard]] QString url(const QString& path) const
+    {
+        return QStringLiteral("http://127.0.0.1:%1%2").arg(serverPort()).arg(path);
+    }
+
+private:
+    QHash<QString, QByteArray> m_files;
+    QHash<QTcpSocket*, QByteArray> m_requests;
+};
 
 /// Spin the event loop until @p ready holds or @p timeoutMs passes. Not
 /// QTRY_VERIFY_WITH_TIMEOUT: its expansion narrows a chrono duration to int,
@@ -96,6 +142,8 @@ private slots:
     void anAmbientScanMarksThePointsItExplains();
     void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
     void liveFollowsTheZoom();
+    void updateVersionsAndChecksumsAreRead();
+    void anUpdateIsDownloadedAndCheckedBeforeUse();
     void theWaterfallStacksSweeps();
     void markerKeysStepFromPeakToPeak();
     void theWholeTestPlanRunsTestByTest();
@@ -704,6 +752,114 @@ void WorkflowTest::liveFollowsTheZoom()
     auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
     QVERIFY(waitUntil([&] { return start->isEnabled(); }, 30000));
     QVERIFY(banner->isHidden());
+}
+
+void WorkflowTest::updateVersionsAndChecksumsAreRead()
+{
+    using ui::UpdateChecker;
+    QVERIFY(UpdateChecker::isNewer(u"0.9.1", u"0.9.0"));
+    QVERIFY(UpdateChecker::isNewer(u"v1.0.0", u"0.9.9"));
+    QVERIFY(UpdateChecker::isNewer(u"0.10.0", u"0.9.0")); // numbers, not text
+    QVERIFY(!UpdateChecker::isNewer(u"0.9.0", u"0.9.0"));
+    QVERIFY(!UpdateChecker::isNewer(u"0.8.0", u"0.9.0"));
+    QVERIFY(!UpdateChecker::isNewer(u"0.9.0-rc1", u"0.9.0"));
+
+    const auto release = UpdateChecker::parseRelease(R"({
+        "tag_name": "v0.9.1",
+        "html_url": "https://github.com/TVAVAE/peakemi/releases/tag/v0.9.1",
+        "body": "### Added\n- Something",
+        "assets": [
+            {"name": "PeakEmi-0.9.1-windows-x64.zip", "size": 1,
+             "browser_download_url": "https://example.invalid/zip"},
+            {"name": "PeakEmi-0.9.1-windows-x64-setup.exe", "size": 4242,
+             "browser_download_url": "https://example.invalid/setup"},
+            {"name": "SHA256SUMS", "size": 300,
+             "browser_download_url": "https://example.invalid/sums"}
+        ]})");
+    QVERIFY(release.has_value());
+    QCOMPARE(release->version, QStringLiteral("0.9.1"));
+    QCOMPARE(release->installerName, QStringLiteral("PeakEmi-0.9.1-windows-x64-setup.exe"));
+    QCOMPARE(release->installerSize, 4242);
+    QCOMPARE(release->checksumsUrl, QUrl{QStringLiteral("https://example.invalid/sums")});
+    QVERIFY(!UpdateChecker::parseRelease("not json").has_value());
+
+    const QByteArray hash(64, 'a');
+    const QByteArray sums = QByteArray(64, 'b') + "  PeakEmi-0.9.1-windows-x64.zip\n" + hash +
+                            " *PeakEmi-0.9.1-windows-x64-setup.exe\n";
+    QCOMPARE(
+        UpdateChecker::checksumFor(sums, QStringLiteral("PeakEmi-0.9.1-windows-x64-setup.exe")),
+        std::optional<QByteArray>{hash});
+    QVERIFY(!UpdateChecker::checksumFor(sums, QStringLiteral("other.exe")).has_value());
+}
+
+void WorkflowTest::anUpdateIsDownloadedAndCheckedBeforeUse()
+{
+    FileServer server;
+    QVERIFY(server.isListening());
+    const QByteArray installer = QByteArray{"pretend installer "}.repeated(5000);
+    const QString name = QStringLiteral("PeakEmi-9.9.9-windows-x64-setup.exe");
+    const auto setSums = [&](const QByteArray& content) {
+        server.setFile(QStringLiteral("/SHA256SUMS"),
+                       QCryptographicHash::hash(content, QCryptographicHash::Sha256).toHex() +
+                           "  " + name.toUtf8() + "\n");
+    };
+    server.setFile(QStringLiteral("/latest"),
+                   QStringLiteral(R"({"tag_name": "v9.9.9", "html_url": "%1", "body": "New",
+                       "assets": [{"name": "%2", "size": %3, "browser_download_url": "%4"},
+                                  {"name": "SHA256SUMS", "size": 100, "browser_download_url": "%5"}]})")
+                       .arg(server.url(QStringLiteral("/page")),
+                            name,
+                            QString::number(installer.size()),
+                            server.url(QStringLiteral("/setup.exe")),
+                            server.url(QStringLiteral("/SHA256SUMS")))
+                       .toUtf8());
+    server.setFile(QStringLiteral("/setup.exe"), installer);
+    setSums(installer);
+
+    QTemporaryDir folder;
+    ui::UpdateChecker checker{QStringLiteral("0.9.0")};
+    checker.setApiUrl(QUrl{server.url(QStringLiteral("/latest"))});
+    checker.setDownloadDirectory(folder.path());
+
+    std::optional<ui::ReleaseInfo> found;
+    connect(&checker, &ui::UpdateChecker::updateAvailable, this, [&](const ui::ReleaseInfo& r) {
+        found = r;
+    });
+    checker.check();
+    QVERIFY(waitUntil([&] { return found.has_value(); }, 10000));
+    QCOMPARE(found->version, QStringLiteral("9.9.9"));
+
+    // A download that matches its checksum is kept.
+    QString path;
+    QString failure;
+    connect(&checker, &ui::UpdateChecker::downloaded, this, [&](const QString& p) { path = p; });
+    connect(&checker, &ui::UpdateChecker::downloadFailed, this, [&](const QString& reason) {
+        failure = reason;
+    });
+    checker.download(*found);
+    QVERIFY(waitUntil([&] { return !path.isEmpty() || !failure.isEmpty(); }, 10000));
+    QVERIFY2(failure.isEmpty(), qPrintable(failure));
+    QFile file{path};
+    QVERIFY(file.open(QIODevice::ReadOnly));
+    QCOMPARE(file.readAll(), installer);
+    file.close();
+
+    // One that does not -- the file was swapped on the way -- is deleted, not run.
+    path.clear();
+    server.setFile(QStringLiteral("/setup.exe"), installer + "tampered");
+    checker.download(*found);
+    QVERIFY(waitUntil([&] { return !path.isEmpty() || !failure.isEmpty(); }, 10000));
+    QVERIFY(path.isEmpty());
+    QVERIFY(failure.contains(QStringLiteral("checksum")));
+    QVERIFY(!QFile::exists(QDir{folder.path()}.filePath(name)));
+
+    // A check finds nothing newer than itself.
+    ui::UpdateChecker current{QStringLiteral("9.9.9")};
+    current.setApiUrl(QUrl{server.url(QStringLiteral("/latest"))});
+    QString latest;
+    connect(&current, &ui::UpdateChecker::upToDate, this, [&](const QString& v) { latest = v; });
+    current.check();
+    QVERIFY(waitUntil([&] { return !latest.isEmpty(); }, 10000));
 }
 
 void WorkflowTest::theWaterfallStacksSweeps()

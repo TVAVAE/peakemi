@@ -121,6 +121,15 @@ if(APPLE)
     set_target_properties(dmg PROPERTIES FOLDER "app")
 endif()
 
+# ---------------------------------------------------------------------------
+# Windows: the icon and version information of peakemi.exe
+# ---------------------------------------------------------------------------
+if(WIN32)
+    set(PEAKEMI_ICO "${PROJECT_SOURCE_DIR}/resources/peakemi.ico")
+    configure_file(peakemi.rc.in "${CMAKE_CURRENT_BINARY_DIR}/peakemi.rc" @ONLY)
+    target_sources(peakemi PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/peakemi.rc")
+endif()
+
 install(TARGETS peakemi peakemi-cli
     BUNDLE  DESTINATION .
     RUNTIME DESTINATION bin)
