@@ -588,6 +588,35 @@ Status PdfReportRenderer::render(const Session& session,
         }
     }
 
+    // --- Caught intermittent emissions ---------------------------------------------
+    if (!session.catches.empty()) {
+        cursor.advance(3.0);
+        cursor.text(QObject::tr("Caught intermittent emissions"), headingFont);
+        const std::array<QString, 7> catchHeaders{QObject::tr("Time"),
+                                                  QObject::tr("What"),
+                                                  QObject::tr("Frequency [MHz]"),
+                                                  QObject::tr("Level"),
+                                                  QObject::tr("Margin [dB]"),
+                                                  QObject::tr("Above usual [dB]"),
+                                                  QString{}};
+        drawRow(catchHeaders, QColor{0xEE, 0xEE, 0xEE}, keyFont);
+        for (const auto& caught : session.catches) {
+            const auto when = QDateTime::fromSecsSinceEpoch(
+                std::chrono::duration_cast<std::chrono::seconds>(caught.at.time_since_epoch())
+                    .count());
+            const bool over = caught.reason == CatchReason::OverLimit;
+            drawRow({when.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
+                     over ? QObject::tr("over the limit") : QObject::tr("above the usual"),
+                     number(toMegahertz(caught.frequency), 3),
+                     number(caught.level, 1),
+                     caught.marginDb ? number(*caught.marginDb, 1) : QStringLiteral("—"),
+                     number(caught.riseDb, 1),
+                     QString{}},
+                    over ? verdictColour(Verdict::Fail) : QColor{Qt::white},
+                    tableFont);
+        }
+    }
+
     // --- Fixes tried -------------------------------------------------------------
     if (!session.fixes.empty()) {
         cursor.advance(3.0);

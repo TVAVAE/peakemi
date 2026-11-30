@@ -132,6 +132,23 @@ Average start again on a new span.
 While a sweep of several segments comes in, each segment is drawn as it arrives, over the
 previous sweep in a faint line.
 
+### Catching intermittent emissions
+
+An emission that comes and goes -- a relay, a radio burst, a motor starting -- is easily missed
+between two glances at the screen. With *Run ▸ Catch intermittent emissions* on, Live learns
+each frequency's usual level and how much it usually wobbles from the first sweeps, and then
+keeps every sweep in which something
+
+- goes over the limit where it is usually under it, or
+- rises at least 6 dB above its usual level, and five times its usual wobble, so noise does
+  not count.
+
+Each catch is logged with its time, frequency, level, margin and rise, with a beep, and the
+status bar counts them; *Run ▸ Caught emissions…* lists them, and **Keep as a reference** puts a
+caught sweep on the graph beside the live one. A level that stays up becomes the usual after a
+while, and one that is over the limit all along is a failure to fix, not a catch. The catches
+are kept with the session and listed in the report.
+
 ### Live view on a tablet
 
 *Tools ▸ Live view on a tablet* shares the spectrum as a web page on the lab network, for a

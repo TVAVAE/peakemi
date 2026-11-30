@@ -9,6 +9,15 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Added
+
+- **Catch intermittent emissions**: in Live, *Run ▸ Catch intermittent emissions* keeps every
+  sweep in which something goes over the limit where it usually is under it, or rises well
+  above its usual level, with the time; *Run ▸ Caught emissions…* lists them and shows any on
+  the graph, and the report lists them too.
+
 ## [0.10.0] – 2026-11-30
 
 Tools for finding and fixing what fails: the culprit clock named, a fix journal, a probe tone

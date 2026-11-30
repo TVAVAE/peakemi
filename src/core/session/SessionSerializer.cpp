@@ -85,6 +85,17 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
                              {"before", outcomeJson(fix.before)},
                              {"after", outcomeJson(fix.after)}});
     }
+    Json catches = Json::array();
+    for (const auto& caught : session.catches) {
+        catches.push_back(
+            Json{{"at", toIso8601(caught.at)},
+                 {"reason", caught.reason == CatchReason::OverLimit ? "over_limit" : "above_usual"},
+                 {"frequency_hz", caught.frequency.value()},
+                 {"level", caught.level},
+                 {"margin_db", caught.marginDb ? Json(*caught.marginDb) : Json(nullptr)},
+                 {"rise_db", caught.riseDb},
+                 {"sweep", json_io::toJson(caught.sweep)}});
+    }
     Json screens = Json::array();
     for (const auto& screen : session.screens) {
         const QByteArray bytes{reinterpret_cast<const char*>(screen.image.data()),
@@ -115,6 +126,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"bench_check", std::move(check)},
         {"near_field", std::move(nearField)},
         {"fixes", std::move(fixes)},
+        {"catches", std::move(catches)},
         {"noise_floor", session.noiseFloor ? json_io::toJson(*session.noiseFloor) : Json(nullptr)},
         {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
@@ -254,6 +266,29 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
                 fix.after = outcomeFrom(entry.at("after"));
             }
             session.fixes.push_back(std::move(fix));
+        }
+    }
+    if (document.contains("catches") && document.at("catches").is_array()) {
+        for (const auto& entry : document.at("catches")) {
+            Catch caught;
+            caught.at = fromIso8601(entry.value("at", std::string{})).value_or(TimePoint{});
+            caught.reason = entry.value("reason", std::string{}) == "over_limit"
+                                ? CatchReason::OverLimit
+                                : CatchReason::AboveUsual;
+            caught.frequency = Hertz{entry.value("frequency_hz", std::int64_t{0})};
+            caught.level = entry.value("level", 0.0);
+            if (entry.contains("margin_db") && entry.at("margin_db").is_number()) {
+                caught.marginDb = entry.at("margin_db").get<double>();
+            }
+            caught.riseDb = entry.value("rise_db", 0.0);
+            if (entry.contains("sweep")) {
+                auto sweep = json_io::traceFromJson(entry.at("sweep"));
+                if (!sweep) {
+                    return std::unexpected(sweep.error());
+                }
+                caught.sweep = std::move(*sweep);
+            }
+            session.catches.push_back(std::move(caught));
         }
     }
     if (document.contains("bench_check") && document.at("bench_check").is_object()) {

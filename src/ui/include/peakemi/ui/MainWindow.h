@@ -219,6 +219,11 @@ private:
     [[nodiscard]] bool runInProgress() const;
     /// Start the run set up in the controller, and count it as going from now.
     void startController();
+    /// A Live sweep to the intermittent catcher, if it is on.
+    void feedCatcher(const Trace& sweep);
+    /// Run > Caught emissions: the list, each sweep to show on the graph.
+    void showCatches();
+    void refreshCatchStatus();
     /// Run > Fix journal.
     void showFixJournal();
     /// After a run: the fixes waiting for one get its outcome, and the log says
@@ -320,6 +325,9 @@ private:
     QAction* m_followZoomAction{nullptr};
     QAction* m_probeToneAction{nullptr};
     bool m_runPending{false};
+    QAction* m_catchAction{nullptr};
+    QToolButton* m_catchStatus{nullptr};
+    IntermittentCatcher m_catcher;
     LiveViewServer* m_liveView{nullptr};
     QAction* m_liveViewAction{nullptr};
     QLabel* m_liveViewStatus{nullptr};

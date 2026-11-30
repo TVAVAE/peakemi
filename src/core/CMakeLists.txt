@@ -16,6 +16,7 @@ peakemi_add_module(core
         engine/Comparison.cpp
         engine/FixJournal.cpp
         engine/HarmonicFamilies.cpp
+        engine/IntermittentCatcher.cpp
         engine/NoiseFloor.cpp
         domain/Capabilities.cpp
         domain/InstrumentId.cpp
@@ -51,6 +52,7 @@ peakemi_add_module(core
         include/peakemi/core/Comparison.h
         include/peakemi/core/FixJournal.h
         include/peakemi/core/HarmonicFamilies.h
+        include/peakemi/core/IntermittentCatcher.h
         include/peakemi/core/NoiseFloor.h
         include/peakemi/core/AtomicFileWriter.h
         include/peakemi/core/Campaign.h

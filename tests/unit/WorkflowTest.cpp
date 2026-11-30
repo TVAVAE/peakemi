@@ -152,6 +152,7 @@ private slots:
     void liveFollowsTheZoom();
     void theCulpritClockIsNamed();
     void theFixJournalFollowsTheRuns();
+    void aSteadySpectrumIsNotCaught();
     void theLiveViewServesTheSpectrumReadOnly();
     void updateVersionsAndChecksumsAreRead();
     void anUpdateIsDownloadedAndCheckedBeforeUse();
@@ -1076,6 +1077,44 @@ void WorkflowTest::theFixJournalFollowsTheRuns()
     QVERIFY(window.session().fixes.front().gainDb().has_value());
     QVERIFY2(logDock->logText().contains(QStringLiteral("Fix journal: Ferrite on the USB cable")),
              qPrintable(logDock->logText().right(400)));
+}
+
+void WorkflowTest::aSteadySpectrumIsNotCaught()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* live = window.findChild<QAction*>(QStringLiteral("actionLive"));
+    auto* catcher = window.findChild<QAction*>(QStringLiteral("actionCatcher"));
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    QVERIFY(instruments != nullptr && config != nullptr && live != nullptr && catcher != nullptr &&
+            start != nullptr);
+    catcher->setChecked(true);
+
+    auto run = config->configuration();
+    run.span = FrequencyRange{megahertz(30), gigahertz(1.0)};
+    run.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    config->setConfiguration(run);
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return live->isEnabled(); }, 10000));
+
+    // The simulated bench: noise and emitters that stay as they are, some of
+    // them over the limit all along. Nothing comes and goes, so nothing is caught.
+    auto* waterfall = window.findChild<ui::WaterfallView*>();
+    QVERIFY(waterfall != nullptr);
+    live->setChecked(true);
+    QVERIFY(waitUntil([&] { return waterfall->rowCount() >= 12; }, 60000));
+    live->setChecked(false);
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 30000));
+    QVERIFY(window.session().catches.empty());
+    catcher->setChecked(false);
 }
 
 void WorkflowTest::theWaterfallStacksSweeps()

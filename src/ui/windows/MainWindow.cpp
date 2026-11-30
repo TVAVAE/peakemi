@@ -426,6 +426,25 @@ void MainWindow::createActions()
         tr("This PeakEmi was built without Qt Multimedia, so it plays no sound."));
 #endif
 
+    m_catchAction = new QAction{tr("&Catch intermittent emissions"), this};
+    m_catchAction->setObjectName(QStringLiteral("actionCatcher"));
+    m_catchAction->setCheckable(true);
+    m_catchAction->setChecked(QSettings{}.value(QStringLiteral("live/catch"), false).toBool());
+    m_catchAction->setToolTip(
+        tr("In Live, keep every sweep in which something goes over the limit where it usually "
+           "is under it, or rises %1 dB above its usual level, with the time it happened")
+            .arg(m_catcher.riseThreshold(), 0, 'f', 0));
+    connect(m_catchAction, &QAction::toggled, this, [this](bool on) {
+        QSettings{}.setValue(QStringLiteral("live/catch"), on);
+        m_catcher.reset();
+        if (on && m_live) {
+            log(tr("Catching intermittent emissions: the usual level is learnt from the next "
+                   "%n sweep(s).",
+                   nullptr,
+                   IntermittentCatcher::LearningSweeps));
+        }
+    });
+
     m_followZoomAction = new QAction{tr("Live &follows the zoom"), this};
     m_followZoomAction->setObjectName(QStringLiteral("actionFollowZoom"));
     m_followZoomAction->setCheckable(true);
@@ -636,6 +655,9 @@ void MainWindow::createMenus()
     runMenu->addAction(m_liveAction);
     runMenu->addAction(m_followZoomAction);
     runMenu->addAction(m_probeToneAction);
+    runMenu->addAction(m_catchAction);
+    auto* caught = runMenu->addAction(tr("Caught &emissions…"), this, &MainWindow::showCatches);
+    caught->setObjectName(QStringLiteral("actionCaughtEmissions"));
     runMenu->addSeparator();
     auto* journal = runMenu->addAction(tr("Fix &journal…"), this, &MainWindow::showFixJournal);
     journal->setObjectName(QStringLiteral("actionFixJournal"));
@@ -1230,6 +1252,14 @@ void MainWindow::createStatusBar()
     m_progress->setMaximumWidth(220);
     m_progress->setVisible(false);
 
+    // How many sweeps the catcher kept, once it has kept one.
+    m_catchStatus = new QToolButton{this};
+    m_catchStatus->setObjectName(QStringLiteral("catchStatus"));
+    m_catchStatus->setAutoRaise(true);
+    m_catchStatus->setVisible(false);
+    connect(m_catchStatus, &QToolButton::clicked, this, &MainWindow::showCatches);
+    statusBar()->addPermanentWidget(m_catchStatus);
+
     // Only there while the live view is shared.
     m_liveViewStatus = new QLabel{this};
     m_liveViewStatus->setObjectName(QStringLiteral("liveViewStatus"));
@@ -1477,6 +1507,7 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
         }
         feedProbeTone(*trace);
         feedLiveView(*trace);
+        feedCatcher(*trace);
         PlotSeries live;
         live.id = QStringLiteral("trace:live");
         live.label = tr("Live");
@@ -1597,6 +1628,8 @@ void MainWindow::toggleLive(bool on)
     m_liveSweeps = 0;
     m_maxHold.reset();
     m_liveFullSpan = config.span;
+    m_catcher.reset();
+    m_catcher.setLimits(config.limits, config.marginalThresholdDb);
     m_liveZoomedByUser = false;
     m_liveSpan = config.span;
     m_liveSegments = static_cast<int>(config.phase1Plan().size());
@@ -3187,6 +3220,7 @@ void MainWindow::newSession()
     m_session = Session::createNew(std::string{ProjectVersion});
     m_session.config = m_configDock->configuration();
     m_sessionPath.clear();
+    refreshCatchStatus();
     m_resultsDock->clear();
     m_plot->clearSeries();
     m_plot->setLabels({});
@@ -3232,6 +3266,7 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
     m_session = std::move(session);
     m_sessionPath = path;
     m_dirty = path.isEmpty();
+    refreshCatchStatus();
 
     m_configDock->setConfiguration(m_session.config);
     m_resultsDock->setPoints(m_session.results);
@@ -3679,6 +3714,123 @@ void MainWindow::startController()
     m_runPending = true;
     m_controller->start();
     updateActionStates();
+}
+
+void MainWindow::feedCatcher(const Trace& sweep)
+{
+    if (!m_catchAction->isChecked()) {
+        return;
+    }
+    auto caught = m_catcher.feed(sweep, std::chrono::system_clock::now());
+    if (!caught) {
+        return;
+    }
+    // The most recent ones: a catch an hour all night is still a short list.
+    constexpr std::size_t MaximumCatches = 200;
+    if (m_session.catches.size() >= MaximumCatches) {
+        m_session.catches.erase(m_session.catches.begin());
+    }
+    const auto frequency = QLocale{}.toString(toMegahertz(caught->frequency), 'f', 3);
+    log(caught->reason == CatchReason::OverLimit
+            ? tr("Caught: %1 MHz went %2 dB over the limit, %3 dB above its usual level.")
+                  .arg(frequency)
+                  .arg(QLocale{}.toString(-caught->marginDb.value_or(0.0), 'f', 1))
+                  .arg(QLocale{}.toString(caught->riseDb, 'f', 1))
+            : tr("Caught: %1 MHz rose %2 dB above its usual level.")
+                  .arg(frequency)
+                  .arg(QLocale{}.toString(caught->riseDb, 'f', 1)));
+    m_session.catches.push_back(std::move(*caught));
+    m_dirty = true;
+    QApplication::beep();
+    refreshCatchStatus();
+}
+
+void MainWindow::refreshCatchStatus()
+{
+    m_catchStatus->setText(tr("%n caught", nullptr, static_cast<int>(m_session.catches.size())));
+    m_catchStatus->setToolTip(tr("Sweeps that caught an emission coming and going: click to "
+                                 "list them"));
+    m_catchStatus->setVisible(!m_session.catches.empty());
+}
+
+void MainWindow::showCatches()
+{
+    if (m_session.catches.empty()) {
+        QMessageBox::information(
+            this,
+            tr("Caught emissions"),
+            tr("Nothing caught yet. Switch on Run ▸ Catch intermittent emissions and start Live: "
+               "after a few sweeps to learn the usual level, every sweep in which something "
+               "comes and goes is kept here."));
+        return;
+    }
+    QDialog dialog{this};
+    dialog.setObjectName(QStringLiteral("catchesDialog"));
+    dialog.setWindowTitle(tr("Caught emissions"));
+    dialog.resize(760, 360);
+    auto* layout = new QVBoxLayout{&dialog};
+    auto* table = new QTableWidget{static_cast<int>(m_session.catches.size()), 6, &dialog};
+    table->setObjectName(QStringLiteral("catchesTable"));
+    table->setHorizontalHeaderLabels({tr("Time"),
+                                      tr("What"),
+                                      tr("Frequency [MHz]"),
+                                      tr("Level"),
+                                      tr("Margin [dB]"),
+                                      tr("Above usual [dB]")});
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setStretchLastSection(true);
+    for (std::size_t i = 0; i < m_session.catches.size(); ++i) {
+        const auto& caught = m_session.catches[i];
+        const auto row = static_cast<int>(i);
+        const auto when = QDateTime::fromSecsSinceEpoch(
+            std::chrono::duration_cast<std::chrono::seconds>(caught.at.time_since_epoch()).count());
+        table->setItem(row, 0, new QTableWidgetItem{QLocale{}.toString(when, QLocale::LongFormat)});
+        table->setItem(row,
+                       1,
+                       new QTableWidgetItem{caught.reason == CatchReason::OverLimit
+                                                ? tr("Over the limit")
+                                                : tr("Above the usual")});
+        table->setItem(
+            row,
+            2,
+            new QTableWidgetItem{QLocale{}.toString(toMegahertz(caught.frequency), 'f', 3)});
+        table->setItem(row, 3, new QTableWidgetItem{QLocale{}.toString(caught.level, 'f', 1)});
+        table->setItem(row,
+                       4,
+                       new QTableWidgetItem{caught.marginDb
+                                                ? QLocale{}.toString(*caught.marginDb, 'f', 1)
+                                                : QStringLiteral("—")});
+        table->setItem(row, 5, new QTableWidgetItem{QLocale{}.toString(caught.riseDb, 'f', 1)});
+    }
+    table->resizeColumnsToContents();
+    layout->addWidget(table, 1);
+
+    auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, &dialog};
+    auto* show = buttons->addButton(tr("Keep as a reference"), QDialogButtonBox::ActionRole);
+    show->setObjectName(QStringLiteral("catchAsReference"));
+    show->setToolTip(tr("The caught sweep on the graph, beside the live one"));
+    auto* clear = buttons->addButton(tr("Clear all"), QDialogButtonBox::DestructiveRole);
+    connect(show, &QPushButton::clicked, &dialog, [this, table] {
+        const int row = table->currentRow();
+        if (row < 0 || row >= static_cast<int>(m_session.catches.size())) {
+            return;
+        }
+        const auto& caught = m_session.catches[static_cast<std::size_t>(row)];
+        m_tracesDock->addReference(
+            caught.sweep,
+            tr("Caught at %1 MHz").arg(QLocale{}.toString(toMegahertz(caught.frequency), 'f', 3)));
+    });
+    connect(clear, &QPushButton::clicked, &dialog, [this, &dialog] {
+        m_session.catches.clear();
+        m_dirty = true;
+        refreshCatchStatus();
+        dialog.accept();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
 }
 
 void MainWindow::showFixJournal()

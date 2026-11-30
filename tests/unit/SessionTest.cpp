@@ -108,6 +108,7 @@ class SessionTest : public QObject
 private slots:
     void jsonRoundTripPreservesEverything();
     void theFixJournalRecordsWhatEachFixGained();
+    void anIntermittentEmissionIsCaught();
     void newerSchemaIsRejected();
     void garbageIsRejected();
     void missingLimitIsStoredAsNull();
@@ -652,6 +653,98 @@ void SessionTest::theFixJournalRecordsWhatEachFixGained()
     const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
     QVERIFY2(restored.has_value(), test::errorText(restored).constData());
     QCOMPARE(restored->fixes, session.fixes);
+}
+
+void SessionTest::anIntermittentEmissionIsCaught()
+{
+    // A quiet board at 30 dBuV/m, with a 40 dBuV/m class B limit.
+    Trace quiet;
+    quiet.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(230)}, 201);
+    quiet.amplitudes.assign(201, 30.0);
+    quiet.unit = AmplitudeUnit::dBuV_per_m;
+    LimitLine limit{.name = "flat 40",
+                    .kind = EmissionKind::Radiated,
+                    .unit = AmplitudeUnit::dBuV_per_m,
+                    .points = {{.frequency = megahertz(30), .amplitude = 40.0},
+                               {.frequency = megahertz(230), .amplitude = 40.0}}};
+    IntermittentCatcher catcher{6.0};
+    catcher.setLimits({limit});
+    const auto now =
+        std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
+
+    // While the usual level is learnt, nothing is caught, a burst neither.
+    auto burst = quiet;
+    burst.amplitudes[100] = 45.0;
+    for (int i = 0; i < IntermittentCatcher::LearningSweeps; ++i) {
+        QVERIFY(!catcher.feed(i == 1 ? burst : quiet, now).has_value());
+    }
+    QVERIFY(!catcher.feed(quiet, now).has_value());
+
+    // A burst over the limit, where it is usually quiet.
+    const auto over = catcher.feed(burst, now);
+    QVERIFY(over.has_value());
+    QCOMPARE(over->reason, CatchReason::OverLimit);
+    QCOMPARE(over->frequency, megahertz(130));
+    QCOMPARE(over->level, 45.0);
+    QVERIFY(over->marginDb.has_value());
+    QVERIFY(*over->marginDb < -4.9 && *over->marginDb > -5.1);
+    QVERIFY(over->riseDb > 10.0);
+
+    // A rise of 8 dB under the limit: above the usual.
+    for (int i = 0; i < 6; ++i) {
+        [[maybe_unused]] const auto settle = catcher.feed(quiet, now);
+    }
+    auto rise = quiet;
+    rise.amplitudes[50] = 38.0;
+    const auto above = catcher.feed(rise, now);
+    QVERIFY(above.has_value());
+    QCOMPARE(above->reason, CatchReason::AboveUsual);
+    QCOMPARE(above->frequency, megahertz(80));
+    QVERIFY(above->riseDb > 6.0);
+    // A rise of 3 dB is the usual wobble.
+    rise.amplitudes[50] = 33.0;
+    QVERIFY(!catcher.feed(rise, now).has_value());
+
+    // Noise wobbling by a few dB on every sweep is not caught; a 12 dB step
+    // standing out of it is.
+    IntermittentCatcher noisy{6.0};
+    unsigned seed = 12345U;
+    const auto wobble = [&seed] {
+        seed = seed * 1103515245U + 12345U;
+        return (static_cast<double>((seed >> 16U) % 1000U) / 1000.0 - 0.5) * 6.0; // +-3 dB
+    };
+    auto floor = quiet;
+    for (int sweep = 0; sweep < 60; ++sweep) {
+        for (auto& level : floor.amplitudes) {
+            level = 30.0 + wobble();
+        }
+        QVERIFY2(!noisy.feed(floor, now).has_value(), qPrintable(QString::number(sweep)));
+    }
+    floor.amplitudes[150] = 42.0;
+    const auto stepped = noisy.feed(floor, now);
+    QVERIFY(stepped.has_value());
+    QCOMPARE(stepped->frequency, megahertz(180));
+
+    // Always over the limit is a failure, not something to catch.
+    IntermittentCatcher steady{6.0};
+    steady.setLimits({limit});
+    auto failing = quiet;
+    failing.amplitudes[20] = 48.0;
+    for (int i = 0; i < 10; ++i) {
+        QVERIFY(!steady.feed(failing, now).has_value());
+    }
+
+    // Kept with the session.
+    Session session = Session::createNew("test");
+    session.catches = {*over, *above};
+    const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
+    QVERIFY2(restored.has_value(), test::errorText(restored).constData());
+    QCOMPARE(restored->catches.size(), std::size_t{2});
+    QCOMPARE(restored->catches.front().reason, CatchReason::OverLimit);
+    QCOMPARE(restored->catches.front().frequency, megahertz(130));
+    QCOMPARE(restored->catches.front().marginDb, over->marginDb);
+    QCOMPARE(restored->catches.front().sweep.amplitudes, over->sweep.amplitudes);
+    QCOMPARE(restored->catches.back().at, now);
 }
 
 void SessionTest::isoTimestampsRoundTrip()
