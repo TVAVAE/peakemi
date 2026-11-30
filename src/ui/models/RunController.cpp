@@ -111,6 +111,41 @@ void RunController::captureScreen()
         Qt::QueuedConnection);
 }
 
+void RunController::measureTransmission(const SweepParams& params, double levelDbm)
+{
+    if (!m_driver) {
+        emit transmissionFailed(tr("No analyzer is connected."));
+        return;
+    }
+    QMetaObject::invokeMethod(
+        m_engine,
+        [this, driver = m_driver, params, levelDbm] {
+            const auto fail = [this](const Error& error) {
+                emit transmissionFailed(QString::fromStdString(error.message()));
+            };
+            if (auto on = driver->setTrackingGenerator(true, levelDbm); !on) {
+                fail(on.error());
+                return;
+            }
+            // Whatever happens, the generator goes off again.
+            Result<Trace> trace = std::unexpected(Error{ErrorCode::None, {}});
+            if (auto configured = driver->configureSweep(params); !configured) {
+                trace = std::unexpected(configured.error());
+            } else if (auto armed = driver->armAndTrigger(CancelToken{}); !armed) {
+                trace = std::unexpected(armed.error());
+            } else {
+                trace = driver->fetchTrace(CancelToken{});
+            }
+            [[maybe_unused]] const auto off = driver->setTrackingGenerator(false, levelDbm);
+            if (!trace) {
+                fail(trace.error());
+                return;
+            }
+            emit transmissionMeasured(makeTracePtr(std::move(*trace)));
+        },
+        Qt::QueuedConnection);
+}
+
 void RunController::disconnectInstrument()
 {
     if (!m_driver) {

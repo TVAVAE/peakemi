@@ -70,6 +70,15 @@ public:
     /// Set the timeout for subsequent operations.
     virtual void setTimeout(std::chrono::milliseconds timeout) = 0;
 
+    /// Switch the tracking generator on at @p levelDbm, or off. Optional: an
+    /// analyzer without one says so.
+    [[nodiscard]] virtual Status setTrackingGenerator(bool on, double levelDbm)
+    {
+        (void)on;
+        (void)levelDbm;
+        return fail(ErrorCode::UnsupportedSetting, "this analyzer has no tracking generator");
+    }
+
     /// The instrument's own screen as an image file (PNG, or what the
     /// instrument writes), for the session and the report. Optional: an
     /// analyzer that cannot hand its screen over says so.

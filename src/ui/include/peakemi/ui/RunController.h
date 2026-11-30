@@ -50,6 +50,9 @@ public slots:
     /// Ask the analyzer for its screen, on the worker thread; the answer is
     /// screenCaptured() or screenCaptureFailed().
     void captureScreen();
+    /// One sweep with the tracking generator on at @p levelDbm, switched off
+    /// after; the answer is transmissionMeasured() or transmissionFailed().
+    void measureTransmission(const SweepParams& params, double levelDbm);
 
     /// Raw SCPI console (FR-COM-6). Refused while a run is in progress, so the
     /// console can never interleave with the engine's own traffic.
@@ -61,6 +64,8 @@ signals:
     void phaseChanged(peakemi::MeasurementEngine::Phase phase);
     void traceAcquired(peakemi::TracePtr trace);
     void screenCaptured(const QByteArray& image);
+    void transmissionMeasured(const peakemi::TracePtr& trace);
+    void transmissionFailed(const QString& reason);
     void overloadDetected(const QString& message);
     void screenCaptureFailed(const QString& reason);
     void peaksFlagged(std::vector<peakemi::PeakCandidate> peaks);

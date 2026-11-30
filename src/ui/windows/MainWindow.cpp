@@ -40,6 +40,7 @@
 #include <peakemi/ui/SetupLibraryDialog.h>
 #include <peakemi/ui/Theme.h>
 #include <peakemi/ui/TracesDock.h>
+#include <peakemi/ui/TransmissionDialog.h>
 #include <peakemi/ui/WaterfallView.h>
 
 #include <QActionGroup>
@@ -548,6 +549,45 @@ void MainWindow::createMenus()
         updateWindowTitle();
     });
     clearAmbient->setObjectName(QStringLiteral("actionClearAmbient"));
+    auto* transmission = runMenu->addAction(tr("Measure a &cable or attenuator…"), this, [this] {
+        const auto unit = m_controller->configuration().limits.empty()
+                              ? AmplitudeUnit::dBuV
+                              : m_controller->configuration().limits.front().unit;
+        TransmissionDialog dialog{m_controller,
+                                  m_configDock->configuration(),
+                                  m_session.setup,
+                                  unit == AmplitudeUnit::dBm ? AmplitudeUnit::dBm
+                                                             : AmplitudeUnit::dBuV,
+                                  this};
+        connect(
+            &dialog,
+            &TransmissionDialog::correctionForDevice,
+            this,
+            [this](const CorrectionTable& table, int device) {
+                if (!m_session.setup ||
+                    device >= static_cast<int>(m_session.setup->devices.size()) || device < 0)
+                {
+                    return;
+                }
+                auto setup = *m_session.setup;
+                setup.devices[static_cast<std::size_t>(device)].correction = table;
+                setup.modifiedAt = std::chrono::system_clock::now();
+                storeSetup(setup);
+                applySetupToSession(setup);
+                log(tr("'%1' measured with the tracking generator is on the set-up's %2.")
+                        .arg(QString::fromStdString(table.name),
+                             QString::fromStdString(
+                                 setup.devices[static_cast<std::size_t>(device)].equipment.role)));
+            });
+        dialog.exec();
+    });
+    transmission->setObjectName(QStringLiteral("actionMeasureTransmission"));
+    transmission->setStatusTip(tr("A cable, attenuator or limiter measured with the analyzer's "
+                                  "tracking generator, as a correction table"));
+    transmission->setEnabled(m_startAction->isEnabled());
+    connect(m_startAction, &QAction::changed, transmission, [this, transmission] {
+        transmission->setEnabled(m_startAction->isEnabled());
+    });
     auto* benchCheck = runMenu->addAction(tr("&Bench check…"), this, &MainWindow::runBenchCheck);
     benchCheck->setObjectName(QStringLiteral("actionBenchCheck"));
     benchCheck->setStatusTip(tr("Measure the reference source -- a comb generator -- and check the "

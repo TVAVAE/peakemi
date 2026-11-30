@@ -10,6 +10,7 @@ peakemi_add_module(ui
         dialogs/CalculatorDialog.cpp
         dialogs/RunHistoryDialog.cpp
         dialogs/SessionSetupDialog.cpp
+        dialogs/TransmissionDialog.cpp
         dialogs/SetupLibraryDialog.cpp
         docks/CampaignDock.cpp
         docks/InstrumentDock.cpp
@@ -47,6 +48,7 @@ peakemi_add_module(ui
         include/peakemi/ui/CalculatorDialog.h
         include/peakemi/ui/RunHistoryDialog.h
         include/peakemi/ui/SessionSetupDialog.h
+        include/peakemi/ui/TransmissionDialog.h
         include/peakemi/ui/SetupDiagramView.h
         include/peakemi/ui/SetupLibraryDialog.h
         include/peakemi/ui/Theme.h

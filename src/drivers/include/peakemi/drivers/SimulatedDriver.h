@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace peakemi::drivers {
@@ -37,6 +38,10 @@ struct SimulatedInstrumentConfig
     /// which is what makes a Phase 2 verification worth doing.
     double quasiPeakOffsetDb{-2.0};
     double averageOffsetDb{-8.0};
+    /// What lies between the tracking generator and the input: the loss at
+    /// 1 GHz of a part that loses with the square root of frequency, as a
+    /// cable does. 0 is a through connection.
+    double insertedLossAt1GHzDb{0.0};
 
     /// A spectrum that fails CISPR 32 class B in a few places: switching noise
     /// plus the harmonics of a 48 MHz clock.
@@ -76,6 +81,7 @@ public:
     /// A small made-up screen: a PNG, so the path through to the report is
     /// the real one.
     [[nodiscard]] Result<std::vector<std::byte>> captureScreen(const CancelToken& cancel) override;
+    [[nodiscard]] Status setTrackingGenerator(bool on, double levelDbm) override;
 
 private:
     [[nodiscard]] double amplitudeAt(Hertz frequency, Detector detector) const;
@@ -85,6 +91,7 @@ private:
     Capabilities m_capabilities;
     bool m_open{false};
     bool m_armed{false};
+    std::optional<double> m_generatorDbm; ///< the tracking generator's level, when on
     std::atomic_bool m_abortRequested{false};
     std::chrono::milliseconds m_timeout{5000};
     std::vector<InstrumentError> m_errors;

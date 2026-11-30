@@ -414,4 +414,20 @@ Result<std::vector<std::byte>> RohdeSchwarzFslDriver::captureScreen(const Cancel
     return image;
 }
 
+Status RohdeSchwarzFslDriver::setTrackingGenerator(bool on, double levelDbm)
+{
+    if (!m_fslCapabilities.trackingGenerator) {
+        return fail(ErrorCode::UnsupportedSetting,
+                    "this FSL has no tracking generator; the .13, .16 and .28 models do");
+    }
+    if (on) {
+        // The FSL's generator covers -20 to 0 dBm.
+        const double level = std::clamp(levelDbm, -20.0, 0.0);
+        if (auto status = send("SOUR:POW " + std::to_string(level)); !status) {
+            return status;
+        }
+    }
+    return send(on ? "OUTP ON" : "OUTP OFF");
+}
+
 } // namespace peakemi::drivers

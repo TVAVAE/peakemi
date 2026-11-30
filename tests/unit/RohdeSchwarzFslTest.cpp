@@ -58,6 +58,7 @@ class RohdeSchwarzFslTest : public QObject
     Q_OBJECT
 
 private slots:
+    void theTrackingGeneratorIsSwitchedOnTheModelsThatHaveIt();
     void theScreenIsCopiedAsAHardcopyFile();
     void modelsComeFromTheIdentity();
     void optionsAndFirmwareNarrowTheCapabilities();
@@ -214,6 +215,33 @@ void RohdeSchwarzFslTest::driverNarrowsItsCapabilitiesAfterIdentifying()
     refused = driver->configureSweep(params);
     QVERIFY(!refused.has_value());
     QCOMPARE(refused.error().code, ErrorCode::UnsupportedSetting);
+}
+
+void RohdeSchwarzFslTest::theTrackingGeneratorIsSwitchedOnTheModelsThatHaveIt()
+{
+    // An FSL6 without the generator refuses.
+    {
+        auto transport = fslTransport(Fsl6Idn, "B10");
+        auto driver = drivers::makeRohdeSchwarzFslDriver();
+        QVERIFY(driver->open(transport).has_value());
+        QVERIFY(driver->identify().has_value());
+        const auto refused = driver->setTrackingGenerator(true, -10.0);
+        QVERIFY(!refused.has_value());
+        QCOMPARE(refused.error().code, ErrorCode::UnsupportedSetting);
+        QVERIFY(!transport->sawCommandStartingWith("OUTP"));
+    }
+    // Before *IDN? the family's widest, which has one: the level first, then
+    // the output on; off after, and the level kept within -20 to 0 dBm.
+    auto transport = fslTransport();
+    auto driver = drivers::makeRohdeSchwarzFslDriver();
+    QVERIFY(driver->open(transport).has_value());
+    QVERIFY(driver->setTrackingGenerator(true, -30.0).has_value());
+    QVERIFY(driver->setTrackingGenerator(false, -30.0).has_value());
+    QVERIFY(transport->indexOfCommandStartingWith("SOUR:POW -20") >= 0);
+    QVERIFY(transport->indexOfCommandStartingWith("OUTP ON") >
+            transport->indexOfCommandStartingWith("SOUR:POW"));
+    QVERIFY(transport->indexOfCommandStartingWith("OUTP OFF") >
+            transport->indexOfCommandStartingWith("OUTP ON"));
 }
 
 void RohdeSchwarzFslTest::theScreenIsCopiedAsAHardcopyFile()

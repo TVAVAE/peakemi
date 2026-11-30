@@ -4,6 +4,7 @@
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/MeasurementEngine.h>
 #include <peakemi/core/SessionSerializer.h>
+#include <peakemi/core/Transmission.h>
 #include <peakemi/drivers/SimulatedDriver.h>
 #include <peakemi/reporting/CsvExporter.h>
 
@@ -86,6 +87,7 @@ private slots:
     void eachBandSwitchesItsOwnRelays();
     void liveSweepsUntilStopped();
     void aSweepAtTheReferenceLevelIsReported();
+    void aCableIsMeasuredWithTheTrackingGenerator();
     void stopCommandsRunAfterAnAbort();
     void stopCommandsRunAfterAFailure();
     void aFailingStartCommandStopsTheRun();
@@ -467,6 +469,51 @@ void EngineRunTest::eachBandSwitchesItsOwnRelays()
             QVERIFY(!on1 && !on2);
         }
     }
+}
+
+void EngineRunTest::aCableIsMeasuredWithTheTrackingGenerator()
+{
+    auto driver = makeDriver();
+    QVERIFY(driver->open(nullptr).has_value());
+    SweepParams params;
+    params.span = FrequencyRange{megahertz(10), gigahertz(1.0)};
+    params.points = 1001;
+    params.rbw = kilohertz(100);
+    params.detector = Detector::Peak;
+    const auto sweep = [&driver, &params](double lossAt1GHz) {
+        auto config = driver->config();
+        config.insertedLossAt1GHzDb = lossAt1GHz;
+        driver->setConfig(config);
+        Trace trace;
+        if (driver->setTrackingGenerator(true, -10.0) && driver->configureSweep(params) &&
+            driver->armAndTrigger(CancelToken{}))
+        {
+            if (auto fetched = driver->fetchTrace(CancelToken{})) {
+                trace = std::move(*fetched);
+            }
+        }
+        (void)driver->setTrackingGenerator(false, -10.0);
+        return trace;
+    };
+    const auto through = sweep(0.0);
+    const auto withCable = sweep(4.0); // 4 dB at 1 GHz, 1 dB at 62.5 MHz
+    QCOMPARE(through.size(), 1001);
+    // -10 dBm is 97 dBuV at the input.
+    QVERIFY(std::abs(through.amplitudes[500] - 97.0) < 0.5);
+
+    const auto table =
+        lossFromTransmission(through, withCable, "Cable 2 m", CorrectionKind::CableLoss, 51);
+    QVERIFY2(table.has_value(), table ? "" : table.error().message().c_str());
+    QCOMPARE(table->kind, CorrectionKind::CableLoss);
+    QVERIFY(table->points.size() <= 51);
+    QVERIFY(std::abs(table->valueAt(gigahertz(1.0)) - 4.0) < 0.2);
+    QVERIFY(std::abs(table->valueAt(Hertz{62'500'000}) - 1.0) < 0.2);
+    // A loss adds to the reading.
+    QVERIFY(table->contributionAt(gigahertz(1.0)) > 3.5);
+
+    // Different sweeps cannot be compared.
+    params.points = 501;
+    QVERIFY(!lossFromTransmission(through, sweep(4.0), "x", CorrectionKind::CableLoss).has_value());
 }
 
 void EngineRunTest::aSweepAtTheReferenceLevelIsReported()

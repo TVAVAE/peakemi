@@ -10,6 +10,7 @@ peakemi_add_module(core
         campaign/CampaignSerializer.cpp
         calc/EmcCalculator.cpp
         corrections/CorrectionTable.cpp
+        corrections/Transmission.cpp
         engine/Ambient.cpp
         engine/BenchCheck.cpp
         engine/Comparison.cpp
@@ -78,6 +79,7 @@ peakemi_add_module(core
         include/peakemi/core/SweepParams.h
         include/peakemi/core/Time.h
         include/peakemi/core/TestSetup.h
+        include/peakemi/core/Transmission.h
         include/peakemi/core/Trace.h
         include/peakemi/core/TraceMath.h
         include/peakemi/core/Units.h

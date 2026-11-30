@@ -102,6 +102,9 @@ public:
     /// HCOPy to a PNG file on the instrument, read back with MMEMory:DATA?
     /// and deleted. From the FSL operating manual; not yet tried on one.
     [[nodiscard]] Result<std::vector<std::byte>> captureScreen(const CancelToken& cancel) override;
+    /// OUTPut[:STATe] and SOURce:POWer, on the models with the generator
+    /// (.13, .16, .28). From the operating manual; not yet tried on one.
+    [[nodiscard]] Status setTrackingGenerator(bool on, double levelDbm) override;
 
 private:
     Capabilities m_fslCapabilities;

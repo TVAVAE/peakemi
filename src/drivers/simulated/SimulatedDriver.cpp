@@ -119,7 +119,7 @@ SimulatedDriver::SimulatedDriver(SimulatedInstrumentConfig config) : m_config{st
                                   .minimumRefLevel = decibel(-100.0),
                                   .maximumRefLevel = decibel(120.0),
                                   .preamp = true,
-                                  .trackingGenerator = false,
+                                  .trackingGenerator = true,
                                   .zeroSpan = true,
                                   .nativeUnit = m_config.unit};
 }
@@ -274,6 +274,17 @@ Result<Trace> SimulatedDriver::fetchTrace(const CancelToken& cancel)
             return fail(ErrorCode::Cancelled, "trace fetch aborted");
         }
         const Hertz frequency = trace.axis.frequencyAt(i);
+        // With the generator on, its level less what lies in the path, and
+        // a little noise; in the instrument's unit (dBm + 107 for dBuV).
+        if (m_generatorDbm) {
+            const double gigahertzes = static_cast<double>(frequency.value()) / 1e9;
+            const double loss =
+                m_config.insertedLossAt1GHzDb * std::sqrt(std::max(gigahertzes, 0.0));
+            const double offset = m_config.unit == AmplitudeUnit::dBm ? 0.0 : 107.0;
+            trace.amplitudes.push_back(*m_generatorDbm + offset - loss +
+                                       0.02 * (noise(generator) - m_config.noiseFloor));
+            continue;
+        }
         const double floorLevel = noise(generator);
         const double signal = amplitudeAt(frequency, m_params.detector);
         // Powers add, not decibels.
@@ -365,6 +376,15 @@ Result<std::vector<std::byte>> SimulatedDriver::captureScreen(const CancelToken&
     std::vector<std::byte> bytes(static_cast<std::size_t>(png.size()));
     std::memcpy(bytes.data(), png.constData(), bytes.size());
     return bytes;
+}
+
+Status SimulatedDriver::setTrackingGenerator(bool on, double levelDbm)
+{
+    if (!m_open) {
+        return fail(ErrorCode::NotConnected, "the simulated analyzer is not open");
+    }
+    m_generatorDbm = on ? std::optional<double>{levelDbm} : std::nullopt;
+    return {};
 }
 
 } // namespace peakemi::drivers
