@@ -93,6 +93,7 @@ private slots:
     void theAnalyzerScreenIsKeptWithTheSession();
     void theRunHistoryShowsTheMarginOverTime();
     void aNearFieldMapIsBuiltSpotBySpot();
+    void aZoomedTraceStaysOneLine();
 };
 
 void WorkflowTest::initTestCase()
@@ -902,6 +903,57 @@ void WorkflowTest::aNearFieldMapIsBuiltSpotBySpot()
     const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
     QVERIFY(restored.has_value());
     QCOMPARE(restored->nearField, session.nearField);
+}
+
+void WorkflowTest::aZoomedTraceStaysOneLine()
+{
+    ui::PainterPlotBackend plot;
+    plot.resize(1200, 600);
+    plot.setLogarithmicFrequency(false);
+    plot.setDisplayScheme(ui::Scheme::Light);
+    // A long scan: 4001 points over 150 kHz - 30 MHz, a floor of 10 dBuV and
+    // a narrow peak of 60 dBuV at 5 MHz.
+    ui::PlotSeries trace;
+    trace.id = QStringLiteral("trace:live");
+    trace.role = ui::PlotRole::Trace;
+    trace.colour = QColor{0x1A, 0x73, 0xE8};
+    trace.width = 1.0;
+    for (int i = 0; i <= 4000; ++i) {
+        const double frequency = 150e3 + i * (30e6 - 150e3) / 4000.0;
+        trace.points.append(QPointF{frequency, std::abs(frequency - 5e6) < 4e3 ? 60.0 : 10.0});
+    }
+    plot.setSeries(trace);
+    plot.setAmplitudeRange(0.0, 80.0);
+    // Zoomed to 4 - 6 MHz: some 270 points across 1100 or so columns.
+    plot.setFrequencyRange(FrequencyRange{megahertz(4), megahertz(6)});
+    const QImage image = plot.renderToImage(QSize{1200, 600});
+    const auto isTrace = [](QRgb pixel) {
+        return qBlue(pixel) > 150 && qRed(pixel) < 120 && qGreen(pixel) < 170;
+    };
+    const int left = static_cast<int>(plot.pixelFor(4.01e6, 0.0).x());
+    const int right = static_cast<int>(plot.pixelFor(5.99e6, 0.0).x());
+    const int top = static_cast<int>(plot.pixelFor(4e6, 80.0).y());
+    const int bottom = static_cast<int>(plot.pixelFor(4e6, 0.0).y());
+    int gaps = 0;
+    for (int x = left; x <= right; ++x) {
+        bool found = false;
+        for (int y = top; y <= bottom && !found; ++y) {
+            found = isTrace(image.pixel(x, y));
+        }
+        gaps += found ? 0 : 1;
+    }
+    // Every column of the view has the line in it: no breaks.
+    QCOMPARE(gaps, 0);
+    // And the peak reaches its level, not lost between columns.
+    const int peakX = static_cast<int>(plot.pixelFor(5e6, 0.0).x());
+    const int peakY = static_cast<int>(plot.pixelFor(5e6, 58.0).y());
+    bool peak = false;
+    for (int x = peakX - 2; x <= peakX + 2 && !peak; ++x) {
+        for (int y = peakY - 3; y <= peakY + 3 && !peak; ++y) {
+            peak = isTrace(image.pixel(x, y));
+        }
+    }
+    QVERIFY(peak);
 }
 
 QTEST_MAIN(WorkflowTest)

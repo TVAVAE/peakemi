@@ -818,16 +818,32 @@ void PainterPlotBackend::drawSeries(QPainter& painter,
         return;
     }
 
+    // The points in view, and one either side so a line runs on to the
+    // edge: zoomed in, most of a scan lies outside and only these count.
+    const auto& points = series.points;
+    qsizetype first = 0;
+    qsizetype last = points.size() - 1;
+    const auto byFrequency = [](const QPointF& a, const QPointF& b) { return a.x() < b.x(); };
+    if (std::is_sorted(points.begin(), points.end(), byFrequency)) {
+        const auto begin = std::lower_bound(
+            points.begin(), points.end(), QPointF{layout.frequencyStart, 0.0}, byFrequency);
+        const auto end = std::upper_bound(
+            points.begin(), points.end(), QPointF{layout.frequencyStop, 0.0}, byFrequency);
+        first = std::max<qsizetype>(0, (begin - points.begin()) - 1);
+        last = std::min<qsizetype>(points.size() - 1, end - points.begin());
+    }
+    const qsizetype visible = last - first + 1;
+
     // One vertical min/max bar per pixel column keeps redraw cost proportional
-    // to the widget width rather than to the trace length (NFR-PERF-2).
-    if (series.points.size() > static_cast<qsizetype>(columns) * 2 &&
-        series.style != PlotStyle::Points)
-    {
+    // to the widget width rather than to the trace length (NFR-PERF-2) -- when
+    // there are more points in view than columns to draw them in.
+    if (visible > static_cast<qsizetype>(columns) * 2 && series.style != PlotStyle::Points) {
         std::vector<double> minima(static_cast<std::size_t>(columns),
                                    std::numeric_limits<double>::max());
         std::vector<double> maxima(static_cast<std::size_t>(columns),
                                    std::numeric_limits<double>::lowest());
-        for (const auto& point : series.points) {
+        for (qsizetype i = first; i <= last; ++i) {
+            const auto& point = points[i];
             if (!std::isfinite(point.y())) {
                 continue;
             }
@@ -845,8 +861,9 @@ void PainterPlotBackend::drawSeries(QPainter& painter,
         bool open = false;
         for (int column = 0; column < columns; ++column) {
             const auto index = static_cast<std::size_t>(column);
+            // A column with no point of its own is bridged, not a break in the
+            // trace: the line goes on to the next column that has one.
             if (maxima[index] < minima[index]) {
-                open = false;
                 continue;
             }
             const double x = layout.plotArea.left() + column;
@@ -905,7 +922,8 @@ void PainterPlotBackend::drawSeries(QPainter& painter,
         }
         QPainterPath path;
         bool started = false;
-        for (const auto& point : series.points) {
+        for (qsizetype i = first; i <= last; ++i) {
+            const auto& point = points[i];
             if (!std::isfinite(point.y())) {
                 started = false;
                 continue;
