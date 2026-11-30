@@ -16,7 +16,7 @@ namespace {
 
 constexpr int BytesPerSample = 2;
 /// About 50 ms of audio a read: short enough for the pitch to follow at once.
-constexpr qint64 ChunkBytes = ToneGenerator::SampleRate / 20 * BytesPerSample;
+constexpr qint64 ChunkBytes = qint64{ToneGenerator::SampleRate / 20} * BytesPerSample;
 /// Comfortable, not startling, at the system's volume.
 constexpr double Loudness = 0.25;
 /// Per sample: the pitch glides to a new one over roughly a tenth of a second,

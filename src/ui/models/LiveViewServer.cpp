@@ -17,7 +17,7 @@ namespace peakemi::ui {
 namespace {
 
 /// A request line and headers longer than this are not a browser's.
-constexpr qsizetype MaximumRequest = 16 * 1024;
+constexpr qsizetype MaximumRequest = qsizetype{16} * 1024;
 
 [[nodiscard]] QByteArray
 response(const QByteArray& status, const QByteArray& type, const QByteArray& body)
@@ -74,7 +74,7 @@ std::optional<QString> LiveViewServer::start(quint16 port)
     stop();
     m_server = new QTcpServer{this};
     if (!m_server->listen(QHostAddress::Any, port)) {
-        const auto reason = m_server->errorString();
+        auto reason = m_server->errorString();
         delete m_server;
         m_server = nullptr;
         return reason;
