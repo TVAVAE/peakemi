@@ -277,7 +277,7 @@ void SessionTest::theBenchIsCheckedAgainstItsReference()
         trace.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(230)}, 2001);
         trace.amplitudes.assign(2001, 20.0);
         for (int line = 0; line < 20; ++line) {
-            trace.amplitudes[static_cast<std::size_t>(line * 100 + 50)] =
+            trace.amplitudes[(static_cast<std::size_t>(line) * 100) + 50] =
                 60.0 + offsetDb - (line == weakLine ? 5.0 : 0.0);
         }
         trace.unit = AmplitudeUnit::dBuV;

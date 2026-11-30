@@ -17,8 +17,8 @@ namespace {
     const auto count = static_cast<int>(levels.size());
     for (int i = 0; i < count; ++i) {
         const double level = levels[static_cast<std::size_t>(i)];
-        if (!std::isfinite(level) || (i > 0 && levels[static_cast<std::size_t>(i - 1)] > level) ||
-            (i + 1 < count && levels[static_cast<std::size_t>(i + 1)] >= level))
+        if (!std::isfinite(level) || (i > 0 && levels[static_cast<std::size_t>(i) - 1] > level) ||
+            (i + 1 < count && levels[static_cast<std::size_t>(i) + 1] >= level))
         {
             continue;
         }
