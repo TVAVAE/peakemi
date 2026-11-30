@@ -391,10 +391,33 @@ Result<std::vector<std::byte>> Vxi11Transport::readBinaryBlock(std::chrono::mill
     return payload;
 }
 
+bool Vxi11Transport::clearDevice(const std::string& host, std::chrono::milliseconds timeout)
+{
+    Vxi11Transport transport{TransportDescriptor{.kind = TransportKind::Vxi11,
+                                                 .address = host,
+                                                 .port = 0,
+                                                 .baudRate = 0,
+                                                 .terminator = "\n",
+                                                 .defaultTimeout = timeout}};
+    if (auto status = transport.open(); !status) {
+        qCDebug(lcTransport) << "no VXI-11 link to" << QString::fromStdString(host) << ":"
+                             << QString::fromStdString(status.error().message());
+        return false;
+    }
+    const bool cleared = transport.sendDeviceClear();
+    transport.close();
+    return cleared;
+}
+
 void Vxi11Transport::clear()
 {
+    [[maybe_unused]] const bool cleared = sendDeviceClear();
+}
+
+bool Vxi11Transport::sendDeviceClear()
+{
     if (!isOpen()) {
-        return;
+        return false;
     }
     const CancelToken cancel;
     auto reply = coreCall(
@@ -406,7 +429,9 @@ void Vxi11Transport::clear()
     if (!reply) {
         qCDebug(lcTransport) << "device_clear failed:"
                              << QString::fromStdString(reply.error().message());
+        return false;
     }
+    return true;
 }
 
 } // namespace peakemi::hal

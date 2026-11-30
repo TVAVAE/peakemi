@@ -93,6 +93,9 @@ private:
     /// Narrow the capabilities and dialect to the model that just identified
     /// itself, if one is known.
     void adoptProfileFor(const InstrumentId& identity);
+    /// Check the instrument answers; over a raw socket, try a VXI-11 device
+    /// clear on the same host if it does not.
+    [[nodiscard]] Status checkItAnswers();
 
     DriverInfo m_info;
     Capabilities m_capabilities;

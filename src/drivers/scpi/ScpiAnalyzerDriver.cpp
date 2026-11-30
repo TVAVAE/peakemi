@@ -2,7 +2,9 @@
 #include <peakemi/drivers/InstrumentProfiles.h>
 #include <peakemi/drivers/ScpiAnalyzerDriver.h>
 #include <peakemi/hal/Scpi.h>
+#include <peakemi/hal/Vxi11Transport.h>
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
@@ -44,10 +46,51 @@ Status ScpiAnalyzerDriver::open(TransportPtr transport)
     m_abortRequested.store(false);
     m_abortToken.reset();
 
+    // A session cut off half-way can leave the analyzer's remote interface
+    // waiting for the rest of a command: it takes the connection and answers
+    // nothing. A device clear empties its buffers before anything is sent.
+    m_transport->clear();
     if (auto status = send(m_dialect.clearStatus); !status) {
         return status;
     }
+    if (auto status = checkItAnswers(); !status) {
+        return status;
+    }
     return sendValue(m_dialect.continuousSweep, "OFF");
+}
+
+Status ScpiAnalyzerDriver::checkItAnswers()
+{
+    constexpr std::chrono::milliseconds AnswerTimeout{3000};
+    const auto answers = [this, AnswerTimeout] {
+        return m_transport->query("*IDN?", std::min(m_timeout, AnswerTimeout), m_abortToken)
+            .has_value();
+    };
+    if (answers()) {
+        return {};
+    }
+    const auto descriptor = m_transport->descriptor();
+    if (descriptor.kind == TransportKind::Tcp) {
+        // A raw socket has no device clear, but the same instrument's VXI-11
+        // channel has, and it frees the remote interface for both.
+        qCInfo(lcScpi) << "no answer from" << QString::fromStdString(descriptor.displayName())
+                       << "- trying a VXI-11 device clear";
+        if (hal::Vxi11Transport::clearDevice(descriptor.address, AnswerTimeout)) {
+            m_transport->close();
+            if (auto status = m_transport->open(); !status) {
+                return status;
+            }
+            if (answers()) {
+                qCInfo(lcScpi) << "the device clear freed it";
+                return {};
+            }
+        }
+    }
+    return fail(ErrorCode::Timeout,
+                descriptor.displayName() +
+                    " takes the connection but does not answer. Its remote interface may be "
+                    "stuck: press LOCAL on the analyzer, or switch it off and on, and connect "
+                    "again.");
 }
 
 bool ScpiAnalyzerDriver::isOpen() const

@@ -31,6 +31,7 @@ private slots:
     void scpiDriverParsesTheTrace();
     void scpiDriverReportsTransportFailures();
     void scpiDriverDrainsTheErrorQueue();
+    void aSilentAnalyzerIsReportedOnConnect();
     void profilesCoverTheSupportedModels();
     void profilesAreSelectedByModel();
     void profilesFallBackToTheFamily();
@@ -267,6 +268,19 @@ void DriversTest::scpiDriverDrainsTheErrorQueue()
     const auto errors = driver->lastErrors();
     QCOMPARE(errors.size(), 16U); // the scripted instrument never clears its queue
     QCOMPARE(errors.front().code, -113);
+}
+
+void DriversTest::aSilentAnalyzerIsReportedOnConnect()
+{
+    // Takes the connection, answers nothing: what a stuck remote interface does.
+    auto transport = std::make_shared<test::ScriptedTransport>();
+    auto driver = drivers::makeSiglentSsaDriver();
+    const auto status = driver->open(transport);
+    QVERIFY(!status.has_value());
+    QCOMPARE(status.error().code, ErrorCode::Timeout);
+    QVERIFY(status.error().message().find("does not answer") != std::string::npos);
+    // The buffers were cleared before anything was sent.
+    QVERIFY(transport->sawCommandStartingWith("*CLS"));
 }
 
 void DriversTest::profilesCoverTheSupportedModels()
