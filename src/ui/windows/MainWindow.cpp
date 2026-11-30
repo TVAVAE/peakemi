@@ -28,6 +28,7 @@
 #include <peakemi/ui/InstrumentDock.h>
 #include <peakemi/ui/LogDock.h>
 #include <peakemi/ui/MainWindow.h>
+#include <peakemi/ui/NearFieldDialog.h>
 #include <peakemi/ui/PainterPlotBackend.h>
 #include <peakemi/ui/PluginManagerDialog.h>
 #include <peakemi/ui/ReportTemplateDialog.h>
@@ -663,6 +664,30 @@ void MainWindow::createMenus()
     viewMenu->addSeparator();
 
     auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));
+    auto* nearField = toolsMenu->addAction(tr("&Near-field map…"));
+    nearField->setObjectName(QStringLiteral("actionNearField"));
+    nearField->setStatusTip(tr("Readings of a near-field probe on a photo of the board, as a "
+                               "colour map of where it radiates"));
+    connect(nearField, &QAction::triggered, this, [this] {
+        // One, kept open beside the spectrum while the probe is moved.
+        auto* dialog = findChild<NearFieldDialog*>();
+        if (dialog == nullptr) {
+            dialog = new NearFieldDialog{this};
+            if (m_session.nearField) {
+                dialog->setMap(*m_session.nearField);
+            } else {
+                dialog->setBand(m_configDock->configuration().span);
+            }
+            connect(dialog, &NearFieldDialog::mapChanged, this, [this](const NearFieldMap& map) {
+                m_session.nearField = map;
+                m_dirty = true;
+                updateWindowTitle();
+            });
+        }
+        dialog->show();
+        dialog->raise();
+        dialog->activateWindow();
+    });
     auto* calculator = toolsMenu->addAction(tr("EMC &calculator…"));
     calculator->setObjectName(QStringLiteral("actionCalculator"));
     calculator->setStatusTip(tr("Levels in every unit, another measurement distance, a reading "
@@ -1231,6 +1256,9 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
         // last one can be kept as a reference.
         m_tracesDock->setCurrentTrace(*trace);
         m_waterfall->addSweep(*trace);
+        if (auto* map = findChild<NearFieldDialog*>(); map != nullptr && map->isVisible()) {
+            map->addSweep(*trace);
+        }
         PlotSeries live;
         live.id = QStringLiteral("trace:live");
         live.label = tr("Live");

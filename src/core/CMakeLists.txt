@@ -65,6 +65,7 @@ peakemi_add_module(core
         include/peakemi/core/LimitCatalogue.h
         include/peakemi/core/LimitEvaluator.h
         include/peakemi/core/MeasurementUncertainty.h
+        include/peakemi/core/NearFieldMap.h
         include/peakemi/core/RadioBands.h
         include/peakemi/core/LimitLine.h
         include/peakemi/core/LimitLineIo.h

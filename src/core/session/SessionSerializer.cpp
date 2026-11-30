@@ -49,6 +49,22 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
                      {"tolerance_db", session.benchCheck->toleranceDb},
                      {"lines", std::move(lines)}};
     }
+    Json nearField = nullptr;
+    if (session.nearField) {
+        const auto& map = *session.nearField;
+        Json spots = Json::array();
+        for (const auto& spot : map.spots) {
+            spots.push_back(Json{{"x", spot.x}, {"y", spot.y}, {"level", spot.level}});
+        }
+        const QByteArray photo{reinterpret_cast<const char*>(map.photo.data()),
+                               static_cast<qsizetype>(map.photo.size())};
+        nearField = Json{{"title", map.title},
+                         {"photo_base64", photo.toBase64().toStdString()},
+                         {"start_hz", map.band.start.value()},
+                         {"stop_hz", map.band.stop.value()},
+                         {"unit", std::string{amplitudeUnitKey(map.unit)}},
+                         {"spots", std::move(spots)}};
+    }
     Json screens = Json::array();
     for (const auto& screen : session.screens) {
         const QByteArray bytes{reinterpret_cast<const char*>(screen.image.data()),
@@ -77,6 +93,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"screens", std::move(screens)},
         {"warnings", session.warnings},
         {"bench_check", std::move(check)},
+        {"near_field", std::move(nearField)},
         {"noise_floor", session.noiseFloor ? json_io::toJson(*session.noiseFloor) : Json(nullptr)},
         {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
@@ -164,6 +181,28 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
             }
         }
         session.before = std::move(baseline);
+    }
+    if (document.contains("near_field") && document.at("near_field").is_object()) {
+        const auto& entry = document.at("near_field");
+        NearFieldMap map;
+        map.title = entry.value("title", std::string{});
+        const auto encoded = entry.value("photo_base64", std::string{});
+        const auto photo = QByteArray::fromBase64(
+            QByteArray{encoded.data(), static_cast<qsizetype>(encoded.size())});
+        map.photo.resize(static_cast<std::size_t>(photo.size()));
+        std::memcpy(map.photo.data(), photo.constData(), map.photo.size());
+        map.band = FrequencyRange{Hertz{entry.value("start_hz", std::int64_t{0})},
+                                  Hertz{entry.value("stop_hz", std::int64_t{0})}};
+        map.unit = amplitudeUnitFromKey(entry.value("unit", std::string{"dBuV"}))
+                       .value_or(AmplitudeUnit::dBuV);
+        if (entry.contains("spots") && entry.at("spots").is_array()) {
+            for (const auto& spot : entry.at("spots")) {
+                map.spots.push_back(NearFieldSpot{.x = spot.value("x", 0.0),
+                                                  .y = spot.value("y", 0.0),
+                                                  .level = spot.value("level", 0.0)});
+            }
+        }
+        session.nearField = std::move(map);
     }
     if (document.contains("bench_check") && document.at("bench_check").is_object()) {
         const auto& check = document.at("bench_check");

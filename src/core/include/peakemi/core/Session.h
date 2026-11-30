@@ -2,6 +2,7 @@
 
 #include <peakemi/core/BenchCheck.h>
 #include <peakemi/core/MeasurementPoint.h>
+#include <peakemi/core/NearFieldMap.h>
 #include <peakemi/core/RunConfiguration.h>
 #include <peakemi/core/TestSetup.h>
 #include <peakemi/core/Trace.h>
@@ -86,6 +87,8 @@ struct Session
     std::vector<std::string> warnings;
     /// The bench check made before the measurement, if one was.
     std::optional<BenchCheckResult> benchCheck;
+    /// A near-field scan of the board, if one was made.
+    std::optional<NearFieldMap> nearField;
     /// The bench it was measured on, as it was when chosen: a copy, so the
     /// session documents the set-up even after the library's entry changes.
     std::optional<TestSetup> setup;

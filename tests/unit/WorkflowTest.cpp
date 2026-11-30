@@ -8,10 +8,12 @@
 #include <peakemi/core/SessionSerializer.h>
 #include <peakemi/core/SetupLibrary.h>
 #include <peakemi/drivers/SimulatedDriver.h>
+#include <peakemi/reporting/NearFieldRender.h>
 #include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/InstrumentDock.h>
 #include <peakemi/ui/MainWindow.h>
+#include <peakemi/ui/NearFieldDialog.h>
 #include <peakemi/ui/PainterPlotBackend.h>
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/RunConfigDock.h>
@@ -90,6 +92,7 @@ private slots:
     void theWholeTestPlanRunsTestByTest();
     void theAnalyzerScreenIsKeptWithTheSession();
     void theRunHistoryShowsTheMarginOverTime();
+    void aNearFieldMapIsBuiltSpotBySpot();
 };
 
 void WorkflowTest::initTestCase()
@@ -848,6 +851,57 @@ void WorkflowTest::theRunHistoryShowsTheMarginOverTime()
 
     equipment->setCurrentIndex(equipment->count() - 1); // all
     QCOMPARE(history.shownRuns().size(), std::size_t{3});
+}
+
+void WorkflowTest::aNearFieldMapIsBuiltSpotBySpot()
+{
+    ui::NearFieldDialog dialog;
+    dialog.setBand(FrequencyRange{megahertz(100), megahertz(200)});
+    QVector<NearFieldMap> changes;
+    connect(&dialog, &ui::NearFieldDialog::mapChanged, &dialog, [&changes](const auto& map) {
+        changes.append(map);
+    });
+    const auto sweep = [](double inBand, double outOfBand) {
+        Trace trace;
+        trace.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(300)}, 271);
+        trace.amplitudes.assign(271, 20.0);
+        for (int i = 0; i < 271; ++i) {
+            if (i < 70 || i > 170) { // outside 100 - 200 MHz
+                trace.amplitudes[static_cast<std::size_t>(i)] = outOfBand;
+            }
+        }
+        trace.amplitudes[120] = inBand; // 150 MHz
+        trace.unit = AmplitudeUnit::dBuV;
+        return trace;
+    };
+
+    // No reading yet: a click keeps nothing.
+    QVERIFY(!dialog.addSpot(0.5, 0.5));
+    // The highest in the band over the sweeps since the last spot; what is
+    // outside the band does not count.
+    dialog.addSweep(sweep(40.0, 70.0));
+    dialog.addSweep(sweep(48.0, 70.0));
+    dialog.addSweep(sweep(44.0, 70.0));
+    QCOMPARE(dialog.heldLevel(), std::optional<double>{48.0});
+    QVERIFY(dialog.addSpot(0.25, 0.4));
+    QVERIFY(!dialog.heldLevel().has_value());
+    dialog.addSweep(sweep(30.0, 70.0));
+    QVERIFY(dialog.addSpot(0.75, 0.6));
+    QCOMPARE(dialog.map().spots.size(), std::size_t{2});
+    QCOMPARE(dialog.map().spots.front().level, 48.0);
+    QCOMPARE(changes.size(), 2);
+
+    // Drawn without a photo too, and kept with a session.
+    const auto image = reporting::renderNearFieldMap(dialog.map(), 600);
+    QCOMPARE(image.width(), 600);
+    QVERIFY(reporting::heatColour(48.0, 30.0, 48.0).red() >
+            reporting::heatColour(30.0, 30.0, 48.0).red());
+    Session session = Session::createNew("test");
+    session.nearField = dialog.map();
+    session.nearField->photo = {std::byte{1}, std::byte{2}, std::byte{3}};
+    const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
+    QVERIFY(restored.has_value());
+    QCOMPARE(restored->nearField, session.nearField);
 }
 
 QTEST_MAIN(WorkflowTest)

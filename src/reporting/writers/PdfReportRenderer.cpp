@@ -4,6 +4,7 @@
 #include <peakemi/core/Logging.h>
 #include <peakemi/core/NoiseFloor.h>
 #include <peakemi/core/Time.h>
+#include <peakemi/reporting/NearFieldRender.h>
 #include <peakemi/reporting/PdfReportRenderer.h>
 #include <peakemi/reporting/SetupDiagram.h>
 #include <peakemi/reporting/SetupSheetRenderer.h>
@@ -464,6 +465,20 @@ Status PdfReportRenderer::render(const Session& session,
         cursor.text(QObject::tr("Spectrum"), headingFont);
         painter.drawImage(QPoint{cursor.left(), cursor.y()}, scaled);
         cursor.advance(static_cast<double>(scaled.height()) / Resolution * 25.4 + 3.0);
+    }
+
+    // --- The near-field map -----------------------------------------------------
+    if (session.nearField && !session.nearField->spots.empty()) {
+        const auto& map = *session.nearField;
+        const QImage image = renderNearFieldMap(map, cursor.width());
+        cursor.advance(3.0);
+        cursor.ensure(LineHeightMm + static_cast<double>(image.height()) / Resolution * 25.4);
+        cursor.text(QObject::tr("Near-field map, %1 – %2 MHz")
+                        .arg(toMegahertz(map.band.start), 0, 'g', 6)
+                        .arg(toMegahertz(map.band.stop), 0, 'g', 6),
+                    headingFont);
+        painter.drawImage(QPoint{cursor.left(), cursor.y()}, image);
+        cursor.advance(static_cast<double>(image.height()) / Resolution * 25.4 + 3.0);
     }
 
     // --- The analyzer's own screens ------------------------------------------

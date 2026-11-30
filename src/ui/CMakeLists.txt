@@ -8,6 +8,7 @@ peakemi_add_module(ui
         dialogs/PluginManagerDialog.cpp
         dialogs/ReportTemplateDialog.cpp
         dialogs/CalculatorDialog.cpp
+        dialogs/NearFieldDialog.cpp
         dialogs/RunHistoryDialog.cpp
         dialogs/SessionSetupDialog.cpp
         dialogs/TransmissionDialog.cpp
@@ -46,6 +47,7 @@ peakemi_add_module(ui
         include/peakemi/ui/SessionPlot.h
         include/peakemi/ui/WaterfallView.h
         include/peakemi/ui/CalculatorDialog.h
+        include/peakemi/ui/NearFieldDialog.h
         include/peakemi/ui/RunHistoryDialog.h
         include/peakemi/ui/SessionSetupDialog.h
         include/peakemi/ui/TransmissionDialog.h
