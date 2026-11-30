@@ -354,13 +354,15 @@ void RunHistoryDialog::showRuns()
             m_table->setItem(row, column, item);
         }
     }
-    if (shown.size() >= 2 && shown.front().worstMarginDb && shown.back().worstMarginDb) {
-        const double change = *shown.back().worstMarginDb - *shown.front().worstMarginDb;
+    const auto first = shown.empty() ? std::nullopt : shown.front().worstMarginDb;
+    const auto last = shown.empty() ? std::nullopt : shown.back().worstMarginDb;
+    if (shown.size() >= 2 && first && last) {
+        const double change = *last - *first;
         m_summary->setText(tr("%n run(s); the worst margin went from %1 dB to %2 dB (%3%4 dB).",
                               nullptr,
                               static_cast<int>(shown.size()))
-                               .arg(*shown.front().worstMarginDb, 0, 'f', 1)
-                               .arg(*shown.back().worstMarginDb, 0, 'f', 1)
+                               .arg(*first, 0, 'f', 1)
+                               .arg(*last, 0, 'f', 1)
                                .arg(change >= 0.0 ? QStringLiteral("+") : QString{})
                                .arg(change, 0, 'f', 1));
     } else {

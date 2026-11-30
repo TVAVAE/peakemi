@@ -1520,8 +1520,9 @@ void MainWindow::runBenchCheck()
         return;
     }
     const auto& setup = *m_session.setup;
-    bool asReference = !setup.checkReference;
-    if (asReference) {
+    const auto reference = setup.checkReference;
+    bool asReference = !reference;
+    if (!reference) {
         if (QMessageBox::question(
                 this,
                 tr("Bench check"),
@@ -1536,14 +1537,14 @@ void MainWindow::runBenchCheck()
     } else {
         const auto when =
             QDateTime::fromSecsSinceEpoch(std::chrono::duration_cast<std::chrono::seconds>(
-                                              setup.checkReference->measuredAt.time_since_epoch())
+                                              reference->measuredAt.time_since_epoch())
                                               .count());
         QMessageBox ask{QMessageBox::Question,
                         tr("Bench check"),
                         tr("Connect the reference source, then measure it. Its lines are held "
                            "against the reference of %1, within ±%2 dB.")
                             .arg(QLocale{}.toString(when, QLocale::ShortFormat))
-                            .arg(setup.checkReference->toleranceDb, 0, 'f', 1),
+                            .arg(reference->toleranceDb, 0, 'f', 1),
                         QMessageBox::NoButton,
                         this};
         auto* check = ask.addButton(tr("Check"), QMessageBox::AcceptRole);
@@ -1585,7 +1586,11 @@ void MainWindow::finishBenchCheck(const Trace& measured, bool asReference)
                                     "measuring, with Run > Bench check."));
         return;
     }
-    const auto result = checkBench(*setup.checkReference, measured);
+    const auto reference = setup.checkReference;
+    if (!reference) {
+        return;
+    }
+    const auto result = checkBench(*reference, measured);
     m_session.benchCheck = result;
     m_dirty = true;
     updateWindowTitle();
@@ -1802,27 +1807,25 @@ void MainWindow::compareWithSession()
     const auto when = QDateTime::fromSecsSinceEpoch(
         std::chrono::duration_cast<std::chrono::seconds>(earlier->meta.createdAt.time_since_epoch())
             .count());
-    m_session.before = Baseline{.name = tr("%1 (%2)")
-                                            .arg(QFileInfo{path}.completeBaseName(),
-                                                 QLocale{}.toString(when, QLocale::ShortFormat))
-                                            .toStdString(),
-                                .results = std::move(earlier->results)};
+    const auto name = tr("%1 (%2)").arg(QFileInfo{path}.completeBaseName(),
+                                        QLocale{}.toString(when, QLocale::ShortFormat));
+    m_session.before = Baseline{.name = name.toStdString(), .results = std::move(earlier->results)};
     m_dirty = true;
     updateWindowTitle();
-    log(tr("Compared with %1.").arg(QString::fromStdString(m_session.before->name)));
+    log(tr("Compared with %1.").arg(name));
     showComparison();
 }
 
 void MainWindow::showComparison()
 {
-    if (!m_session.before) {
+    const auto before = m_session.before;
+    if (!before) {
         return;
     }
-    const auto compared = compareResults(m_session.before->results, m_session.results);
+    const auto compared = compareResults(before->results, m_session.results);
     QDialog dialog{this};
     dialog.setObjectName(QStringLiteral("comparisonDialog"));
-    dialog.setWindowTitle(
-        tr("Compared with %1").arg(QString::fromStdString(m_session.before->name)));
+    dialog.setWindowTitle(tr("Compared with %1").arg(QString::fromStdString(before->name)));
     dialog.resize(720, 460);
     auto* layout = new QVBoxLayout{&dialog};
     auto* table = new QTableWidget{static_cast<int>(compared.size()), 7, &dialog};

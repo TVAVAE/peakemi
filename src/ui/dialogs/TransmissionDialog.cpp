@@ -130,11 +130,12 @@ TransmissionDialog::TransmissionDialog(RunController* controller,
     connect(m_partButton, &QPushButton::clicked, this, [this] { measure(false); });
     connect(m_save, &QPushButton::clicked, this, &TransmissionDialog::saveFile);
     connect(m_apply, &QPushButton::clicked, this, [this] {
-        if (m_table) {
-            emit correctionForDevice(*m_table, m_device->currentData().toInt());
+        const auto table = m_table;
+        if (table) {
+            emit correctionForDevice(*table, m_device->currentData().toInt());
             m_status->setText(
                 tr("'%1' is on the set-up's %2 now.")
-                    .arg(QString::fromStdString(m_table->name), m_device->currentText()));
+                    .arg(QString::fromStdString(table->name), m_device->currentText()));
         }
     });
     connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -211,45 +212,47 @@ void TransmissionDialog::showLoss()
         m_status->setText(QString::fromStdString(table.error().message()));
         return;
     }
-    m_table = std::move(*table);
+    const CorrectionTable& measured = *table;
     PlotSeries loss;
     loss.id = QStringLiteral("trace:live");
     loss.label = tr("Loss");
     loss.role = PlotRole::Trace;
     loss.colour = QColor{0x1A, 0x73, 0xE8};
-    for (const auto& [frequency, value] : m_table->points) {
+    for (const auto& [frequency, value] : measured.points) {
         loss.points.append(QPointF{static_cast<double>(frequency.value()), value});
     }
     m_plot->setSeries(loss);
     m_plot->setFrequencyRange(
-        FrequencyRange{m_table->points.front().first, m_table->points.back().first});
+        FrequencyRange{measured.points.front().first, measured.points.back().first});
     m_plot->autoScale();
-    const auto& lowest = m_table->points.front();
-    const auto& highest = m_table->points.back();
+    const auto& lowest = measured.points.front();
+    const auto& highest = measured.points.back();
     m_status->setText(tr("'%1' loses %2 dB at %3 MHz and %4 dB at %5 MHz.")
-                          .arg(QString::fromStdString(m_table->name))
+                          .arg(QString::fromStdString(measured.name))
                           .arg(lowest.second, 0, 'f', 2)
                           .arg(toMegahertz(lowest.first), 0, 'g', 6)
                           .arg(highest.second, 0, 'f', 2)
                           .arg(toMegahertz(highest.first), 0, 'g', 6));
+    m_table = measured;
     m_apply->setEnabled(m_device->count() > 0);
     m_save->setEnabled(true);
 }
 
 void TransmissionDialog::saveFile()
 {
-    if (!m_table) {
+    const auto table = m_table;
+    if (!table) {
         return;
     }
     const auto path =
         QFileDialog::getSaveFileName(this,
                                      tr("Save the correction table"),
-                                     QString::fromStdString(m_table->name) + QStringLiteral(".csv"),
+                                     QString::fromStdString(table->name) + QStringLiteral(".csv"),
                                      tr("Correction tables (*.csv *.json)"));
     if (path.isEmpty()) {
         return;
     }
-    if (auto status = correction_io::save(*m_table, path); !status) {
+    if (auto status = correction_io::save(*table, path); !status) {
         QMessageBox::warning(this, windowTitle(), QString::fromStdString(status.error().message()));
         return;
     }
