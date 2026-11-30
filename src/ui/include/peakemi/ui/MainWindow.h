@@ -57,8 +57,8 @@ public:
     /// Loads a session file at start-up, e.g. from the command line.
     void openSessionFile(const QString& path);
 
-    /// At start-up: a quiet look for a newer PeakEmi, at most once a day,
-    /// unless switched off in the Help menu. A newer one shows a button in the
+    /// At start-up: a quiet look for a newer PeakEmi, at every start unless
+    /// switched off in the Help menu. A newer one shows a button in the
     /// status bar; nothing is downloaded until it is asked for.
     void checkForUpdatesAtStartup();
     /// Help > Check for updates: says what it found, and offers a newer one.

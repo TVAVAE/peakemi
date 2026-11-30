@@ -498,29 +498,21 @@ void MainWindow::createActions()
     m_autoUpdateAction->setCheckable(true);
     m_autoUpdateAction->setChecked(
         QSettings{}.value(QStringLiteral("updates/checkAtStartup"), true).toBool());
-    m_autoUpdateAction->setToolTip(tr("Once a day, ask GitHub whether a newer PeakEmi is out. "
-                                      "Nothing is downloaded until you ask for it."));
+    m_autoUpdateAction->setToolTip(tr("At every start, ask GitHub whether a newer PeakEmi is "
+                                      "out. Nothing is downloaded until you ask for it."));
     connect(m_autoUpdateAction, &QAction::toggled, this, [](bool on) {
         QSettings{}.setValue(QStringLiteral("updates/checkAtStartup"), on);
     });
-    const auto checked = [] {
-        QSettings{}.setValue(QStringLiteral("updates/lastCheck"), QDateTime::currentDateTimeUtc());
-    };
-    connect(m_updates,
-            &UpdateChecker::updateAvailable,
-            this,
-            [this, checked](const ReleaseInfo& release) {
-                checked();
-                m_availableUpdate = release;
-                m_updateButton->setText(tr("PeakEmi %1 is available").arg(release.version));
-                m_updateButton->setVisible(true);
-                log(tr("PeakEmi %1 is available: Help ▸ Check for updates.").arg(release.version));
-                if (!m_quietUpdateCheck) {
-                    offerUpdate(release);
-                }
-            });
-    connect(m_updates, &UpdateChecker::upToDate, this, [this, checked](const QString& latest) {
-        checked();
+    connect(m_updates, &UpdateChecker::updateAvailable, this, [this](const ReleaseInfo& release) {
+        m_availableUpdate = release;
+        m_updateButton->setText(tr("PeakEmi %1 is available").arg(release.version));
+        m_updateButton->setVisible(true);
+        log(tr("PeakEmi %1 is available: Help ▸ Check for updates.").arg(release.version));
+        if (!m_quietUpdateCheck) {
+            offerUpdate(release);
+        }
+    });
+    connect(m_updates, &UpdateChecker::upToDate, this, [this](const QString& latest) {
         if (!m_quietUpdateCheck) {
             QMessageBox::information(
                 this, tr("Check for updates"), tr("This is the latest PeakEmi (%1).").arg(latest));
@@ -3491,15 +3483,10 @@ void MainWindow::checkForUpdatesAtStartup()
     if (!m_autoUpdateAction->isChecked()) {
         return;
     }
+    // Every start: one small request, and a newer version is seen the first
+    // time PeakEmi is opened after it is out.
     if (const auto url = qEnvironmentVariable("PEAKEMI_UPDATE_URL"); !url.isEmpty()) {
-        // A release list of one's own is being tried: every start checks.
         log(tr("Updates are looked for at %1 (PEAKEMI_UPDATE_URL), not on GitHub.").arg(url));
-    } else {
-        const auto last = QSettings{}.value(QStringLiteral("updates/lastCheck")).toDateTime();
-        constexpr qint64 Day = 20LL * 60 * 60; // a little under, so a daily start always checks
-        if (last.isValid() && last.secsTo(QDateTime::currentDateTimeUtc()) < Day) {
-            return;
-        }
     }
     // Once the window is up and settled; the bench is more urgent than this.
     QTimer::singleShot(5000, this, [this] { checkForUpdates(true); });

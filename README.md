@@ -274,7 +274,7 @@ there on its own. The last step renders pages of the sample reports and needs Py
 * **Updates**: *Help ▸ Check for updates* looks for a newer release on GitHub and shows what
   is new. On an installed Windows copy it downloads the installer, checks it against the
   release's published SHA-256, saves or discards the session as you choose, installs and
-  starts PeakEmi again; elsewhere it opens the release page. Once a day at start-up it looks
+  starts PeakEmi again; elsewhere it opens the release page. At every start it looks
   quietly and shows a button in the status bar if there is one -- *Check for updates at
   start-up* switches that off. Only GitHub's public release list is read; nothing about you
   or your measurements is sent. See [docs/updates.md](docs/updates.md).

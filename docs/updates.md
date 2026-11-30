@@ -28,9 +28,9 @@ running, its release notes are shown, with:
 - **Open the release page**, on Linux and macOS, where the new AppImage or disk image is
   downloaded by hand.
 
-Once a day at start-up PeakEmi looks for a newer release by itself, without asking anything;
-when there is one, a *PeakEmi x.y is available* button appears in the status bar. *Help ▸ Check
-for updates at start-up* switches that off.
+At every start PeakEmi looks for a newer release by itself, a few seconds after the window
+opens, without asking anything; when there is one, a *PeakEmi x.y is available* button appears
+in the status bar. *Help ▸ Check for updates at start-up* switches that off.
 
 Only GitHub's public list of releases is read. The request says it is PeakEmi and which
 version; nothing about you, the bench or the measurements is sent.
@@ -41,10 +41,10 @@ version; nothing about you, the bench or the measurements is sent.
 JSON file in the shape of GitHub's
 [latest release](https://docs.github.com/en/rest/releases/releases#get-the-latest-release)
 answer, whose assets name an installer (`…-windows-x64-setup.exe`) and a `SHA256SUMS` beside
-it. With the variable set, every start checks, and the log says where. The checksum is checked
+it. With the variable set, the log says where updates are looked for. The checksum is checked
 as always.
 
 ```powershell
-$env:PEAKEMI_UPDATE_URL = "http://127.0.0.1:8000/latest.json"
+$env:PEAKEMI_UPDATE_URL = "http://127.0.0.1:18765/latest.json"
 & "$env:LOCALAPPDATA\Programs\PeakEmi\peakemi.exe"
 ```
