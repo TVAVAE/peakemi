@@ -492,7 +492,7 @@ void EngineRunTest::aCableIsMeasuredWithTheTrackingGenerator()
                 trace = std::move(*fetched);
             }
         }
-        (void)driver->setTrackingGenerator(false, -10.0);
+        [[maybe_unused]] const auto off = driver->setTrackingGenerator(false, -10.0);
         return trace;
     };
     const auto through = sweep(0.0);
