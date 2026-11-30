@@ -9,7 +9,9 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.9.1] – 2026-11-30
+
+The first update installed from PeakEmi itself, and a fix found while trying it.
 
 ### Fixed
 
