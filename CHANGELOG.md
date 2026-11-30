@@ -91,6 +91,12 @@ measured with the tracking generator, a near-field map of the board, and a scrip
 - Zoomed in on a long scan, the trace fell apart into scattered vertical bars and narrow peaks
   disappeared: the plot thinned it as if the whole scan were in view. It is now one line,
   thinned only when the points in view outnumber the display's columns.
+- An analyzer whose remote interface was stuck -- it takes the connection but answers nothing,
+  as an R&S FSL did after an earlier session was cut off -- left the connection waiting. PeakEmi
+  now clears the instrument on connect (a VXI-11 device clear, also tried when connected over the
+  raw socket), and if it still does not answer, says so and what to do.
+- Choosing a set-up in the top bar could read it after the list of set-ups was reloaded, and
+  crash on macOS.
 
 ## [0.7.0] – 2026-11-29
 

@@ -163,7 +163,7 @@ private:
     /// The bench a plain session is measured on: its run settings and
     /// corrections into the run configuration, a copy into the session, and
     /// with @p connect, its analyzer connected.
-    void applySetupToSession(const TestSetup& setup, bool connect = true);
+    void applySetupToSession(const TestSetup& chosen, bool connect = true);
     /// The set-ups the top bar offers, re-read from the library.
     void refreshBenches(const QString& selectId);
     void chooseBench(int index);

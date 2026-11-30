@@ -2423,8 +2423,11 @@ void MainWindow::applySetupFromLibrary(const TestSetup& setup)
     applySetupToSession(setup);
 }
 
-void MainWindow::applySetupToSession(const TestSetup& setup, bool connect)
+void MainWindow::applySetupToSession(const TestSetup& chosen, bool connect)
 {
+    // A copy: the set-up is often one of m_benches, which refreshBenches()
+    // below reloads, freeing what a reference would still point at.
+    const TestSetup setup = chosen;
     // No campaign test: the set-up's run settings and corrections go into the
     // run configuration, its name into the session's test set-up field, and a
     // copy of it into the session, which the report draws.
