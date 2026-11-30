@@ -5,6 +5,7 @@
 #include <peakemi/core/InstrumentId.h>
 #include <peakemi/core/Trace.h>
 
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -77,6 +78,15 @@ public:
         (void)on;
         (void)levelDbm;
         return fail(ErrorCode::UnsupportedSetting, "this analyzer has no tracking generator");
+    }
+
+    /// How long the analyzer would take for one sweep with @p params, as it
+    /// works it out itself: for estimating a run before it starts. Optional;
+    /// it may leave the analyzer set up for that sweep.
+    [[nodiscard]] virtual Result<std::chrono::milliseconds> sweepTimeFor(const SweepParams& params)
+    {
+        (void)params;
+        return fail(ErrorCode::NotImplemented, "this analyzer does not say its sweep time");
     }
 
     /// The instrument's own screen as an image file (PNG, or what the

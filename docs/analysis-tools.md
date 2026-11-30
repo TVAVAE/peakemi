@@ -228,6 +228,16 @@ back and deletes; this is written from the FSL operating manual and still to be 
 instrument. The simulated analyzer returns a small made-up screen; other analyzers say they
 cannot yet.
 
+## How long a run will take
+
+Next to **Start** stands how long the run would take with the settings as they are, worked out
+again a moment after they change. With an analyzer connected and idle, PeakEmi sets each scan
+segment up on it and asks the analyzer its sweep time -- with the CISPR filters an R&S FSL needs
+seconds for what a Gaussian filter sweeps in milliseconds -- and adds the transfers and, for
+Phase 2, the most peaks it may verify, each with every detector, at the dwell time. Without
+one it uses a rule of thumb and says it is rough. The tooltip gives the scan and the
+verification apart.
+
 ## Fix journal
 
 *Run ▸ Fix journal…* keeps what was tried to make the equipment pass. Before the run that

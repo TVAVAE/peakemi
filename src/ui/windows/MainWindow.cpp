@@ -997,6 +997,11 @@ void MainWindow::createToolBar()
     toolBar->addAction(m_averageAction);
     toolBar->addAction(m_liveAction);
     toolBar->addAction(m_startAction);
+    // How long the run the Start button starts would take.
+    m_estimateLabel = new QLabel{toolBar};
+    m_estimateLabel->setObjectName(QStringLiteral("runEstimate"));
+    m_estimateLabel->setContentsMargins(6, 0, 6, 0);
+    toolBar->addWidget(m_estimateLabel);
 
     // The one action every run starts with gets the accent colour.
     if (auto* start = toolBar->widgetForAction(m_startAction)) {
@@ -1105,6 +1110,15 @@ void MainWindow::createDocks()
         connect(buttons, &QDialogButtonBox::rejected, m_settingsDialog, &QDialog::close);
         connect(keep, &QPushButton::clicked, this, &MainWindow::saveRunSettingsToSetup);
     }
+    m_estimateTimer = new QTimer{this};
+    m_estimateTimer->setSingleShot(true);
+    m_estimateTimer->setInterval(1500);
+    connect(m_estimateTimer, &QTimer::timeout, this, &MainWindow::requestEstimate);
+    connect(m_controller, &RunController::runEstimated, this, &MainWindow::showEstimate);
+    connect(m_configDock, &RunConfigDock::configurationChanged, m_estimateTimer, [this] {
+        m_estimateTimer->start();
+    });
+    m_estimateTimer->start();
     connect(m_configDock, &RunConfigDock::configurationChanged, this, [this] {
         m_session.config = m_configDock->configuration();
         m_controller->setConfiguration(m_session.config);
@@ -1452,6 +1466,7 @@ void MainWindow::onConnectRequested(const TransportDescriptor& descriptor, const
 void MainWindow::onConnectionChanged(bool connected)
 {
     m_connected = connected;
+    m_estimateTimer->start();
     if (connected) {
         m_configDock->applyCapabilities(m_controller->capabilities());
         m_instrumentDialog->close();
@@ -3714,6 +3729,49 @@ void MainWindow::startController()
     m_runPending = true;
     m_controller->start();
     updateActionStates();
+}
+
+void MainWindow::requestEstimate()
+{
+    if (runInProgress()) {
+        return; // asked again when the settings next change
+    }
+    auto config = m_configDock->configuration();
+    if (!config.validate()) {
+        m_estimateLabel->clear();
+        return;
+    }
+    m_controller->estimate(config);
+}
+
+void MainWindow::showEstimate(
+    qint64 scanMs, qint64 verifyMs, int segments, int peaks, int detectors, bool fromAnalyzer)
+{
+    const auto duration = [](qint64 milliseconds) {
+        const qint64 seconds = (milliseconds + 500) / 1000;
+        if (seconds < 60) {
+            return tr("%1 s").arg(seconds);
+        }
+        if (seconds < 3600) {
+            return seconds % 60 == 0 || seconds >= 600
+                       ? tr("%1 min").arg((seconds + 30) / 60)
+                       : tr("%1 min %2 s").arg(seconds / 60).arg(seconds % 60);
+        }
+        return tr("%1 h %2 min").arg(seconds / 3600).arg((seconds % 3600 + 30) / 60);
+    };
+    m_estimateLabel->setText(fromAnalyzer ? tr("≈ %1").arg(duration(scanMs + verifyMs))
+                                          : tr("≈ %1, roughly").arg(duration(scanMs + verifyMs)));
+    m_estimateLabel->setToolTip(
+        tr("Scan: %n segment(s), %1\nVerifying: up to %2 peaks × %3 detector(s), %4\n%5",
+           nullptr,
+           segments)
+            .arg(duration(scanMs))
+            .arg(peaks)
+            .arg(detectors)
+            .arg(duration(verifyMs))
+            .arg(fromAnalyzer ? tr("Sweep times from the analyzer.")
+                              : tr("Sweep times from a rule of thumb: connect the analyzer for "
+                                   "its own.")));
 }
 
 void MainWindow::feedCatcher(const Trace& sweep)

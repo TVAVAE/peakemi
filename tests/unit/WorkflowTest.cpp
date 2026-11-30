@@ -153,6 +153,7 @@ private slots:
     void theCulpritClockIsNamed();
     void theFixJournalFollowsTheRuns();
     void aSteadySpectrumIsNotCaught();
+    void theRunTimeIsShownBeforeStarting();
     void theLiveViewServesTheSpectrumReadOnly();
     void updateVersionsAndChecksumsAreRead();
     void anUpdateIsDownloadedAndCheckedBeforeUse();
@@ -1077,6 +1078,30 @@ void WorkflowTest::theFixJournalFollowsTheRuns()
     QVERIFY(window.session().fixes.front().gainDb().has_value());
     QVERIFY2(logDock->logText().contains(QStringLiteral("Fix journal: Ferrite on the USB cable")),
              qPrintable(logDock->logText().right(400)));
+}
+
+void WorkflowTest::theRunTimeIsShownBeforeStarting()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* estimate = window.findChild<QLabel*>(QStringLiteral("runEstimate"));
+    QVERIFY(instruments != nullptr && estimate != nullptr);
+    // Without an analyzer: a rough figure.
+    QVERIFY(waitUntil([&] { return estimate->text().contains(QStringLiteral("roughly")); }, 10000));
+    QVERIFY(estimate->toolTip().contains(QStringLiteral("rule of thumb")));
+
+    // The simulated analyzer does not say its sweep times either; the figure
+    // is asked again once it is connected, and still answers.
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    estimate->clear();
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return estimate->text().startsWith(QStringLiteral("≈")); }, 10000));
 }
 
 void WorkflowTest::aSteadySpectrumIsNotCaught()

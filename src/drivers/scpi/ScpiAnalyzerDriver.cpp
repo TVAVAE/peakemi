@@ -294,6 +294,31 @@ Status ScpiAnalyzerDriver::configureSweep(const SweepParams& requested)
     return {};
 }
 
+Result<std::chrono::milliseconds> ScpiAnalyzerDriver::sweepTimeFor(const SweepParams& params)
+{
+    if (!isOpen()) {
+        return fail(ErrorCode::NotConnected, m_info.name);
+    }
+    if (m_dialect.sweepTime.empty()) {
+        return fail(ErrorCode::NotImplemented, m_info.name + " has no sweep time query");
+    }
+    // The model's own settings first: an override of configureSweep sets the
+    // filter type, which changes the sweep time.
+    if (auto status = configureSweep(params); !status) {
+        return std::unexpected(status.error());
+    }
+    auto answer = query(m_dialect.sweepTime + '?', m_abortToken);
+    if (!answer) {
+        return std::unexpected(answer.error());
+    }
+    const auto values = scpi::parseAsciiTrace(*answer);
+    if (!values || values->empty() || !(values->front() > 0.0)) {
+        return fail(ErrorCode::ProtocolViolation, "sweep time '" + *answer + "'");
+    }
+    return std::chrono::milliseconds{
+        static_cast<std::int64_t>(std::ceil(values->front() * 1000.0))};
+}
+
 Status ScpiAnalyzerDriver::armAndTrigger(const CancelToken& cancel)
 {
     if (!isOpen()) {

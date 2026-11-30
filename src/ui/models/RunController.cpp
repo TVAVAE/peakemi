@@ -1,4 +1,5 @@
 #include <peakemi/core/Logging.h>
+#include <peakemi/core/RunEstimate.h>
 #include <peakemi/ui/RunController.h>
 
 #include <QMetaObject>
@@ -234,6 +235,38 @@ void RunController::resume()
 void RunController::abort()
 {
     m_engine->requestAbort();
+}
+
+void RunController::estimate(const RunConfiguration& config)
+{
+    const auto report = [this](const RunEstimate& estimate) {
+        emit runEstimated(estimate.scan.count(),
+                          estimate.verify.count(),
+                          estimate.segments,
+                          estimate.peaks,
+                          estimate.detectors,
+                          estimate.fromAnalyzer);
+    };
+    if (!m_driver || isRunning()) {
+        report(estimateRun(config, {}));
+        return;
+    }
+    // On the worker thread, like every other conversation with the analyzer.
+    QMetaObject::invokeMethod(
+        m_engine,
+        [driver = m_driver, config, report] {
+            const auto capabilities = driver->capabilities();
+            report(estimateRun(config,
+                               [&driver, &capabilities](const SweepParams& params)
+                                   -> std::optional<std::chrono::milliseconds> {
+                                   auto time = driver->sweepTimeFor(capabilities.coerce(params));
+                                   if (!time) {
+                                       return std::nullopt;
+                                   }
+                                   return *time;
+                               }));
+        },
+        Qt::QueuedConnection);
 }
 
 void RunController::setLiveSpan(FrequencyRange span)

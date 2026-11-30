@@ -49,6 +49,9 @@ public slots:
     void abort();
     /// Live: sweep @p span from the next segment on.
     void setLiveSpan(peakemi::FrequencyRange span);
+    /// How long @p config would take: the analyzer's own sweep times when one
+    /// is connected and idle, else the rule of thumb. Answers runEstimated().
+    void estimate(const peakemi::RunConfiguration& config);
     /// Ask the analyzer for its screen, on the worker thread; the answer is
     /// screenCaptured() or screenCaptureFailed().
     void captureScreen();
@@ -71,6 +74,8 @@ signals:
     void overloadDetected(const QString& message);
     void liveSweepProgress(const peakemi::TracePtr& partial);
     void liveSpanApplied(double startHz, double stopHz, int segments);
+    void runEstimated(
+        qint64 scanMs, qint64 verifyMs, int segments, int peaks, int detectors, bool fromAnalyzer);
     void screenCaptureFailed(const QString& reason);
     void peaksFlagged(std::vector<peakemi::PeakCandidate> peaks);
     void pointMeasured(peakemi::MeasurementPoint point);

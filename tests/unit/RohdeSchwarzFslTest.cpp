@@ -72,6 +72,7 @@ private slots:
     void quasiPeakRefusesAVideoBandwidth();
     void zeroSpanIsSetAsZeroSpan();
     void driverCompletesASweep();
+    void theSweepTimeComesFromTheAnalyzer();
 };
 
 void RohdeSchwarzFslTest::modelsComeFromTheIdentity()
@@ -434,6 +435,20 @@ void RohdeSchwarzFslTest::driverCompletesASweep()
         QVERIFY(tg->identify().has_value());
         QVERIFY(tg->capabilities().trackingGenerator);
     }
+}
+
+void RohdeSchwarzFslTest::theSweepTimeComesFromTheAnalyzer()
+{
+    auto transport = fslTransport();
+    transport->setResponse(":SENSe:SWEep:TIME?", "+4.500000000E+000");
+    auto driver = drivers::makeRohdeSchwarzFslDriver();
+    QVERIFY(driver->open(transport).has_value());
+    const auto time = driver->sweepTimeFor(cisprBandC());
+    QVERIFY2(time.has_value(), test::errorText(time).constData());
+    QCOMPARE(*time, std::chrono::milliseconds{4500});
+    // Set up as the run would sweep it, the EMI filters included.
+    QVERIFY(transport->sawCommandStartingWith(":SENSe:BANDwidth:RESolution:TYPE PULSe"));
+    QVERIFY(transport->sawCommandStartingWith(":SENSe:SWEep:TIME:AUTO ON"));
 }
 
 QTEST_APPLESS_MAIN(RohdeSchwarzFslTest)

@@ -17,6 +17,10 @@ kept ready to offer upstream; they stay for the history.
   sweep in which something goes over the limit where it usually is under it, or rises well
   above its usual level, with the time; *Run ▸ Caught emissions…* lists them and shows any on
   the graph, and the report lists them too.
+- **How long a run will take**, next to *Start*: the analyzer's own sweep time for each
+  segment when one is connected and idle (on the FSL, `:SENSe:SWEep:TIME?` with the run's
+  settings), the peaks to verify with each detector, and an allowance for the transfers; a rule
+  of thumb, said to be rough, without an analyzer. The tooltip breaks it down.
 
 ## [0.10.0] – 2026-11-30
 

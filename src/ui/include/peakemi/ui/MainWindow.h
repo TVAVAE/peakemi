@@ -224,6 +224,11 @@ private:
     /// Run > Caught emissions: the list, each sweep to show on the graph.
     void showCatches();
     void refreshCatchStatus();
+    /// The estimate of the next run, asked again shortly after the settings
+    /// or the analyzer change.
+    void requestEstimate();
+    void showEstimate(
+        qint64 scanMs, qint64 verifyMs, int segments, int peaks, int detectors, bool fromAnalyzer);
     /// Run > Fix journal.
     void showFixJournal();
     /// After a run: the fixes waiting for one get its outcome, and the log says
@@ -327,6 +332,8 @@ private:
     bool m_runPending{false};
     QAction* m_catchAction{nullptr};
     QToolButton* m_catchStatus{nullptr};
+    QLabel* m_estimateLabel{nullptr};
+    QTimer* m_estimateTimer{nullptr};
     IntermittentCatcher m_catcher;
     LiveViewServer* m_liveView{nullptr};
     QAction* m_liveViewAction{nullptr};

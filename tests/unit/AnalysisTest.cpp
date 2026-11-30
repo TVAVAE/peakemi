@@ -3,6 +3,7 @@
 #include <peakemi/core/HarmonicFamilies.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/MeasurementEngine.h>
+#include <peakemi/core/RunEstimate.h>
 #include <peakemi/core/Session.h>
 #include <peakemi/core/TraceMath.h>
 #include <peakemi/drivers/SimulatedDriver.h>
@@ -58,6 +59,7 @@ private slots:
     void initTestCase();
     void aDraggedBoxZoomsBothAxes();
     void harmonicFamiliesAreFound();
+    void aRunIsEstimatedBeforeItStarts();
     void scatteredPeaksMakeNoFamily();
     void theProbeToneRisesWithTheLevel();
     void amplitudeIsInterpolatedBetweenBins();
@@ -334,6 +336,49 @@ void AnalysisTest::editorRoundTripsALimitAndACorrection()
     ui::CurveEditorDialog correctionEditor{ui::CurveEditorDialog::Mode::Correction};
     correctionEditor.setCorrection(cable);
     QCOMPARE(correctionEditor.correction(), cable);
+}
+
+void AnalysisTest::aRunIsEstimatedBeforeItStarts()
+{
+    RunConfiguration config;
+    config.span = FrequencyRange{megahertz(30), gigahertz(1.0)};
+    config.phase1Points = 1001;
+    config.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    config.verificationDetector = Detector::QuasiPeak;
+    config.dwellTime = std::chrono::milliseconds{1000};
+    config.peaks.maximumCount = 6;
+    const auto segments = static_cast<int>(config.phase1Plan().size());
+    QVERIFY(segments > 1);
+
+    // Every sweep 4.5 s by the analyzer's own account, as the FSL said.
+    const auto fromAnalyzer = estimateRun(
+        config, [](const SweepParams&) { return std::optional{std::chrono::milliseconds{4500}}; });
+    QVERIFY(fromAnalyzer.fromAnalyzer);
+    QCOMPARE(fromAnalyzer.segments, segments);
+    QCOMPARE(fromAnalyzer.scan, std::chrono::milliseconds{4800} * segments); // + transfer
+    QCOMPARE(fromAnalyzer.peaks, 6);
+    QCOMPARE(fromAnalyzer.detectors, 1);
+    QCOMPARE(fromAnalyzer.verify, std::chrono::milliseconds{1500} * 6); // dwell + commands
+    QCOMPARE(fromAnalyzer.total(), fromAnalyzer.scan + fromAnalyzer.verify);
+
+    // Without an analyzer: the rule of thumb, said to be rough.
+    const auto rough = estimateRun(config, {});
+    QVERIFY(!rough.fromAnalyzer);
+    QVERIFY(rough.scan > std::chrono::milliseconds{0});
+    // 108 MHz at 120 kHz with EMI filters, the FSL's 4.5 s: the rule is close.
+    SweepParams fsl;
+    fsl.span = FrequencyRange{megahertz(30), megahertz(138)};
+    fsl.rbw = kilohertz(120);
+    const auto guessed = roughSweepTime(fsl);
+    QVERIFY2(guessed >= std::chrono::milliseconds{3000} &&
+                 guessed <= std::chrono::milliseconds{6000},
+             qPrintable(QString::number(guessed.count())));
+
+    // Re-measuring chosen peaks: no scan.
+    config.verifyOnly = {megahertz(48), megahertz(96)};
+    const auto remeasure = estimateRun(config, {});
+    QCOMPARE(remeasure.segments, 0);
+    QCOMPARE(remeasure.peaks, 2);
 }
 
 void AnalysisTest::harmonicFamiliesAreFound()

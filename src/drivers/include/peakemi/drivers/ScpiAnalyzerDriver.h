@@ -81,6 +81,9 @@ public:
 
     [[nodiscard]] Result<InstrumentId> identify() override;
     [[nodiscard]] Status configureSweep(const SweepParams& params) override;
+    /// Sets the sweep up and asks the analyzer its sweep time ("...:TIME?").
+    [[nodiscard]] Result<std::chrono::milliseconds>
+    sweepTimeFor(const SweepParams& params) override;
     [[nodiscard]] Status armAndTrigger(const CancelToken& cancel) override;
     [[nodiscard]] Result<Trace> fetchTrace(const CancelToken& cancel) override;
     void abort() override;
