@@ -75,7 +75,7 @@ peakemi_add_test(analysis
 
 peakemi_add_test(workflow
     SOURCES WorkflowTest.cpp
-    LIBS    peakemi::ui)
+    LIBS    peakemi::ui Qt6::Network)
 
 peakemi_add_test(mainwindow
     SOURCES MainWindowTest.cpp

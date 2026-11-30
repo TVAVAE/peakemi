@@ -24,6 +24,7 @@ class QToolButton;
 
 namespace peakemi::ui {
 
+class ScriptServer;
 class WaterfallView;
 
 class CampaignDock;
@@ -125,6 +126,10 @@ private:
     /// Live sweeping, started and stopped by the Live action.
     void toggleLive(bool on);
     void runNoiseFloorCheck();
+    /// One line from a script: its answer, "OK", or "ERR" and why.
+    [[nodiscard]] QString handleScriptCommand(const QString& command);
+    /// The report of the session on screen, written to @p path.
+    [[nodiscard]] Status writeReport(const QString& path);
     /// The reference source measured and held against the set-up's reference.
     void runBenchCheck();
     void finishBenchCheck(const Trace& measured, bool asReference);
@@ -239,6 +244,7 @@ private:
     int m_planSkipped{0};
     int m_planTotal{0};
     QAction* m_liveAction{nullptr};
+    ScriptServer* m_scriptServer{nullptr};
     QDockWidget* m_waterfallDock{nullptr};
     WaterfallView* m_waterfall{nullptr};
     QAction* m_maxHoldAction{nullptr};

@@ -18,6 +18,7 @@
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/RunConfigDock.h>
 #include <peakemi/ui/RunHistoryDialog.h>
+#include <peakemi/ui/ScriptServer.h>
 #include <peakemi/ui/SessionPlot.h>
 #include <peakemi/ui/SetupLibraryDialog.h>
 #include <peakemi/ui/WaterfallView.h>
@@ -31,13 +32,17 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QHostAddress>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTableWidget>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
@@ -94,6 +99,7 @@ private slots:
     void theRunHistoryShowsTheMarginOverTime();
     void aNearFieldMapIsBuiltSpotBySpot();
     void aZoomedTraceStaysOneLine();
+    void aScriptRunsAMeasurement();
 };
 
 void WorkflowTest::initTestCase()
@@ -954,6 +960,73 @@ void WorkflowTest::aZoomedTraceStaysOneLine()
         }
     }
     QVERIFY(peak);
+}
+
+void WorkflowTest::aScriptRunsAMeasurement()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    QSettings{}.setValue(QStringLiteral("scripting/port"), 0); // any free port
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* scripting = window.findChild<QAction*>(QStringLiteral("actionScripting"));
+    auto* server = window.findChild<ui::ScriptServer*>();
+    QVERIFY(instruments != nullptr && scripting != nullptr && server != nullptr);
+    QVERIFY(!server->isListening()); // off until switched on
+    scripting->setChecked(true);
+    QVERIFY(server->isListening());
+
+    QTcpSocket socket;
+    socket.connectToHost(QHostAddress::LocalHost, server->port());
+    QVERIFY(socket.waitForConnected(5000));
+    const auto ask = [&socket](const QString& command) {
+        socket.write(command.toUtf8() + '\n');
+        socket.flush();
+        QString reply;
+        [[maybe_unused]] const bool answered = waitUntil(
+            [&] {
+                if (socket.canReadLine()) {
+                    reply = QString::fromUtf8(socket.readLine()).trimmed();
+                    return true;
+                }
+                socket.waitForReadyRead(10);
+                return false;
+            },
+            10000);
+        return reply;
+    };
+
+    QVERIFY(ask(QStringLiteral("*IDN?")).startsWith(QStringLiteral("PeakEmi,")));
+    QCOMPARE(ask(QStringLiteral("CONNECTED?")), QStringLiteral("0"));
+    QVERIFY(ask(QStringLiteral("RUN")).startsWith(QStringLiteral("ERR")));
+    QVERIFY(ask(QStringLiteral("NONSENSE")).startsWith(QStringLiteral("ERR")));
+
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(
+        waitUntil([&] { return ask(QStringLiteral("CONNECTED?")) == QLatin1String("1"); }, 10000));
+    QCOMPARE(ask(QStringLiteral("LIMIT CISPR 32 Class B radiated 10 m (QP)")),
+             QStringLiteral("OK"));
+    QCOMPARE(ask(QStringLiteral("SPAN 30000000,1000000000")), QStringLiteral("OK"));
+    QCOMPARE(ask(QStringLiteral("SPAN?")), QStringLiteral("30000000,1000000000"));
+    QCOMPARE(ask(QStringLiteral("LIMIT?")), QStringLiteral("CISPR 32 Class B radiated 10 m (QP)"));
+    QCOMPARE(ask(QStringLiteral("RUN")), QStringLiteral("OK"));
+    QVERIFY(
+        waitUntil([&] { return ask(QStringLiteral("STATE?")) == QLatin1String("IDLE"); }, 90000));
+    QCOMPARE(ask(QStringLiteral("VERDICT?")),
+             QStringLiteral("FAIL")); // the simulator fails class B
+    QVERIFY(ask(QStringLiteral("WORST?")).contains(QLatin1Char(',')));
+    const auto results = QJsonDocument::fromJson(ask(QStringLiteral("RESULTS?")).toUtf8());
+    QVERIFY(results.isArray() && !results.array().isEmpty());
+
+    scripting->setChecked(false);
+    QVERIFY(!server->isListening());
+    QSettings{}.remove(QStringLiteral("scripting/port"));
+    QSettings{}.remove(QStringLiteral("scripting/enabled"));
 }
 
 QTEST_MAIN(WorkflowTest)

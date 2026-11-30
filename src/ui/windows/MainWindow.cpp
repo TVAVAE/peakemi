@@ -36,6 +36,7 @@
 #include <peakemi/ui/RunConfigDock.h>
 #include <peakemi/ui/RunController.h>
 #include <peakemi/ui/RunHistoryDialog.h>
+#include <peakemi/ui/ScriptServer.h>
 #include <peakemi/ui/SessionPlot.h>
 #include <peakemi/ui/SessionSetupDialog.h>
 #include <peakemi/ui/SetupLibraryDialog.h>
@@ -59,6 +60,9 @@
 #include <QHeaderView>
 #include <QImage>
 #include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QLocale>
@@ -144,6 +148,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     m_reportTemplate = reporting::report_template::loadDefault();
 
     m_plot = new PainterPlotBackend{this};
+    m_scriptServer = new ScriptServer{
+        [this](const QString& command) { return handleScriptCommand(command); }, this};
+    connect(m_scriptServer, &ScriptServer::commandReceived, this, [this](const QString& command) {
+        log(tr("Script: %1").arg(command));
+    });
     setCentralWidget(m_plot);
 
     createActions();
@@ -664,6 +673,28 @@ void MainWindow::createMenus()
     viewMenu->addSeparator();
 
     auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));
+    auto* scripting = toolsMenu->addAction(tr("&Scripting interface"));
+    scripting->setObjectName(QStringLiteral("actionScripting"));
+    scripting->setCheckable(true);
+    scripting->setStatusTip(tr("Let scripts on this PC drive PeakEmi over TCP port %1 (127.0.0.1)")
+                                .arg(ScriptServer::DefaultPort));
+    connect(scripting, &QAction::toggled, this, [this](bool on) {
+        QSettings{}.setValue(QStringLiteral("scripting/enabled"), on);
+        if (!on) {
+            m_scriptServer->stop();
+            log(tr("Scripting interface off."));
+            return;
+        }
+        const auto port = static_cast<quint16>(
+            QSettings{}
+                .value(QStringLiteral("scripting/port"), ScriptServer::DefaultPort)
+                .toUInt());
+        if (m_scriptServer->start(port)) {
+            log(tr("Scripting interface on 127.0.0.1:%1.").arg(m_scriptServer->port()));
+        } else {
+            log(tr("The scripting interface could not listen on port %1.").arg(port));
+        }
+    });
     auto* nearField = toolsMenu->addAction(tr("&Near-field map…"));
     nearField->setObjectName(QStringLiteral("actionNearField"));
     nearField->setStatusTip(tr("Readings of a near-field probe on a photo of the board, as a "
@@ -2969,6 +3000,16 @@ void MainWindow::exportPdfReport()
         return;
     }
 
+    if (auto status = writeReport(path); !status) {
+        QMessageBox::warning(
+            this, tr("Report failed"), QString::fromStdString(status.error().message()));
+        return;
+    }
+    log(tr("Report written to %1").arg(path));
+}
+
+Status MainWindow::writeReport(const QString& path)
+{
     m_session.results = m_resultsDock->points();
 
     // The session's own company name wins over the stored template, so a report
@@ -2980,12 +3021,168 @@ void MainWindow::exportPdfReport()
 
     reporting::PdfReportRenderer renderer;
     renderer.setPlotImage(m_plot->renderToImage(QSize{1600, 900}));
-    if (auto status = renderer.render(m_session, reportTemplate, path); !status) {
-        QMessageBox::warning(
-            this, tr("Report failed"), QString::fromStdString(status.error().message()));
-        return;
+    return renderer.render(m_session, reportTemplate, path);
+}
+
+QString MainWindow::handleScriptCommand(const QString& command)
+{
+    const auto space = command.indexOf(QLatin1Char(' '));
+    const auto head = (space < 0 ? command : command.left(space)).toUpper();
+    const auto argument = space < 0 ? QString{} : command.mid(space + 1).trimmed();
+    const auto error = [](const QString& why) { return QStringLiteral("ERR %1").arg(why); };
+    const auto status = [&error](const Status& done) {
+        return done ? QStringLiteral("OK") : error(QString::fromStdString(done.error().message()));
+    };
+    const bool running = m_controller->isRunning();
+
+    if (head == QLatin1String("*IDN?")) {
+        return QStringLiteral("PeakEmi,%1").arg(qs(ProjectVersion));
     }
-    log(tr("Report written to %1").arg(path));
+    if (head == QLatin1String("CONNECTED?")) {
+        return m_connected ? QStringLiteral("1") : QStringLiteral("0");
+    }
+    if (head == QLatin1String("STATE?")) {
+        return m_phase == MeasurementEngine::Phase::Paused ? QStringLiteral("PAUSED")
+               : running                                   ? QStringLiteral("RUNNING")
+                                                           : QStringLiteral("IDLE");
+    }
+    if (head == QLatin1String("RUN")) {
+        if (!m_connected) {
+            return error(tr("no analyzer is connected"));
+        }
+        if (running) {
+            return error(tr("a run is in progress"));
+        }
+        const auto config = m_configDock->configuration();
+        if (config.limits.empty()) {
+            return error(tr("choose a limit first, with LIMIT"));
+        }
+        if (auto valid = config.validate(); !valid) {
+            return status(valid);
+        }
+        startRun();
+        return QStringLiteral("OK");
+    }
+    if (head == QLatin1String("ABORT")) {
+        stopPlan(tr("stopped by a script"));
+        m_controller->abort();
+        return QStringLiteral("OK");
+    }
+    if (head == QLatin1String("SPAN?")) {
+        const auto span = m_configDock->configuration().span;
+        return QStringLiteral("%1,%2").arg(span.start.value()).arg(span.stop.value());
+    }
+    if (head == QLatin1String("SPAN")) {
+        const auto parts = argument.split(QLatin1Char(','));
+        bool startOk = false;
+        bool stopOk = false;
+        const auto start = parts.value(0).trimmed().toLongLong(&startOk);
+        const auto stop = parts.value(1).trimmed().toLongLong(&stopOk);
+        if (parts.size() != 2 || !startOk || !stopOk || stop <= start || running) {
+            return error(tr("SPAN <start Hz>,<stop Hz>, with no run in progress"));
+        }
+        auto config = m_configDock->configuration();
+        config.span = FrequencyRange{Hertz{start}, Hertz{stop}};
+        m_configDock->setConfiguration(config);
+        m_session.config = m_configDock->configuration();
+        m_controller->setConfiguration(m_session.config);
+        fitView();
+        return QStringLiteral("OK");
+    }
+    if (head == QLatin1String("LIMITS?")) {
+        QStringList names;
+        for (const auto& name : builtInLimitLineNames()) {
+            names << qs(name);
+        }
+        return names.join(QLatin1Char(';'));
+    }
+    if (head == QLatin1String("LIMIT?")) {
+        QStringList names;
+        for (const auto& limit : m_configDock->configuration().limits) {
+            names << qs(limit.name);
+        }
+        return names.join(QLatin1Char(';'));
+    }
+    if (head == QLatin1String("LIMIT")) {
+        // One name, or several separated by ';': a quasi-peak and an average.
+        std::vector<LimitLine> limits;
+        for (const auto& name : argument.split(QLatin1Char(';'), Qt::SkipEmptyParts)) {
+            const auto limit = builtInLimitLine(name.trimmed().toStdString());
+            if (!limit) {
+                return error(tr("no built-in limit line is called '%1'").arg(name.trimmed()));
+            }
+            limits.push_back(*limit);
+        }
+        if (limits.empty() || running) {
+            return error(tr("LIMIT <name>[;<name>], with no run in progress"));
+        }
+        chooseLimits(std::move(limits));
+        return QStringLiteral("OK");
+    }
+    if (head == QLatin1String("POSITION")) {
+        setPosition(argument);
+        return QStringLiteral("OK");
+    }
+    const auto results = m_resultsDock->points();
+    if (head == QLatin1String("VERDICT?")) {
+        if (results.empty()) {
+            return QStringLiteral("NONE");
+        }
+        Session judged = m_session;
+        judged.results = results;
+        return qs(verdictKey(judged.overallVerdict())).toUpper();
+    }
+    if (head == QLatin1String("WORST?")) {
+        const MeasurementPoint* worst = nullptr;
+        for (const auto& point : results) {
+            if (std::isfinite(point.marginDb) &&
+                (worst == nullptr || point.marginDb < worst->marginDb))
+            {
+                worst = &point;
+            }
+        }
+        return worst == nullptr ? QStringLiteral("NONE")
+                                : QStringLiteral("%1,%2")
+                                      .arg(worst->marginDb, 0, 'f', 2)
+                                      .arg(worst->frequency.value());
+    }
+    if (head == QLatin1String("RESULTS?")) {
+        QJsonArray points;
+        for (const auto& point : results) {
+            points.append(QJsonObject{
+                {QStringLiteral("frequency_hz"), static_cast<double>(point.frequency.value())},
+                {QStringLiteral("level"), point.correctedAmplitude},
+                {QStringLiteral("unit"), qs(amplitudeUnitKey(point.unit))},
+                {QStringLiteral("limit"), point.limitValue},
+                {QStringLiteral("margin_db"), point.marginDb},
+                {QStringLiteral("detector"), qs(detectorKey(point.detector))},
+                {QStringLiteral("verdict"), qs(verdictKey(point.verdict))},
+                {QStringLiteral("ambient"), point.ambient},
+                {QStringLiteral("position"), qs(point.position)}});
+        }
+        return QString::fromUtf8(QJsonDocument{points}.toJson(QJsonDocument::Compact));
+    }
+    if (head == QLatin1String("SAVE")) {
+        if (argument.isEmpty() || running) {
+            return error(tr("SAVE <path>, with no run in progress"));
+        }
+        m_sessionPath = argument;
+        return saveSession() ? QStringLiteral("OK") : error(tr("the session could not be saved"));
+    }
+    if (head == QLatin1String("REPORT")) {
+        if (argument.isEmpty() || running) {
+            return error(tr("REPORT <path.pdf>, with no run in progress"));
+        }
+        return status(writeReport(argument));
+    }
+    if (head == QLatin1String("EXCEL")) {
+        if (argument.isEmpty()) {
+            return error(tr("EXCEL <path.xlsx>"));
+        }
+        m_session.results = results;
+        return status(reporting::xlsx::write(m_session, argument));
+    }
+    return error(tr("unknown command '%1'").arg(head));
 }
 
 bool MainWindow::confirmDiscardChanges()

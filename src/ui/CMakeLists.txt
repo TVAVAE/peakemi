@@ -21,6 +21,7 @@ peakemi_add_module(ui
         docks/TracesDock.cpp
         models/ResultsTableModel.cpp
         models/RunController.cpp
+        models/ScriptServer.cpp
         plot/CampaignPlot.cpp
         plot/PainterPlotBackend.cpp
         plot/SessionPlot.cpp
@@ -44,6 +45,7 @@ peakemi_add_module(ui
         include/peakemi/ui/ResultsTableModel.h
         include/peakemi/ui/RunConfigDock.h
         include/peakemi/ui/RunController.h
+        include/peakemi/ui/ScriptServer.h
         include/peakemi/ui/SessionPlot.h
         include/peakemi/ui/WaterfallView.h
         include/peakemi/ui/CalculatorDialog.h
@@ -61,5 +63,6 @@ peakemi_add_module(ui
         peakemi::drivers
         peakemi::python
         peakemi::reporting
+        Qt6::Network
         Qt6::Widgets
         Qt6::Svg)
