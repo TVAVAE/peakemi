@@ -22,3 +22,4 @@
   one's programming manual, so a driver sends the commands the instrument expects.
 * **Real-time mode** and **RF coverage mapping with GPS** -- only when an analyzer or a use
   needs them; the FSL has no real-time mode.
+* **Dutch interface** -- PeakEmi and its report in Dutch as well as English, chosen in the settings; a few hundred texts to translate and read through. Chosen, then put off for later.
