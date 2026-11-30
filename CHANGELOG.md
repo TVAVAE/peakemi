@@ -97,6 +97,11 @@ measured with the tracking generator, a near-field map of the board, and a scrip
   raw socket), and if it still does not answer, says so and what to do.
 - Choosing a set-up in the top bar could read it after the list of set-ups was reloaded, and
   crash on macOS.
+- On an R&S FSL left with a sweep count above 1 or a fixed sweep time, every sweep timed out:
+  one single sweep was many. PeakEmi now sets the sweep count to 1 and the trace to clear/write
+  on connect, and the sweep time to automatic when the run sets none. Tried on an FSL3.
+- Stopping a run cleared the analyzer connection from the window's thread while the measurement
+  thread was using it; it is now cleared on the measurement thread, before its next command.
 
 ## [0.7.0] – 2026-11-29
 

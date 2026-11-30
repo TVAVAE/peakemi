@@ -19,6 +19,15 @@ struct ScpiDialect
     std::string videoBandwidth{":SENSe:BANDwidth:VIDeo"};
     std::string sweepPoints{":SENSe:SWEep:POINts"};
     std::string sweepTime{":SENSe:SWEep:TIME"};
+    // Left empty where an instrument has no such setting; nothing is sent then.
+    /// Automatic sweep time, switched on when a run sets none.
+    std::string sweepTimeAuto;
+    /// Sweeps per single sweep, set to 1 on connect: a count left at 50 on the
+    /// front panel makes every "single" sweep fifty.
+    std::string sweepCount;
+    /// Trace mode, set to clear/write on connect rather than max hold or average.
+    std::string traceMode;
+    std::string traceModeWrite{"WRITe"};
     std::string detector{":SENSe:DETector:FUNCtion"};
     std::string attenuation{":SENSe:POWer:RF:ATTenuation"};
     std::string attenuationAuto{":SENSe:POWer:RF:ATTenuation:AUTO"};
@@ -96,6 +105,8 @@ private:
     /// Check the instrument answers; over a raw socket, try a VXI-11 device
     /// clear on the same host if it does not.
     [[nodiscard]] Status checkItAnswers();
+    /// Clear the transport if abort() asked for it, on the worker's thread.
+    void clearAfterAbort();
 
     DriverInfo m_info;
     Capabilities m_capabilities;
@@ -105,6 +116,7 @@ private:
     InstrumentId m_identity;
     std::chrono::milliseconds m_timeout{5000};
     std::atomic_bool m_abortRequested{false};
+    std::atomic_bool m_clearPending{false};
     CancelToken m_abortToken;
 };
 

@@ -66,6 +66,7 @@ private slots:
     void registryChoosesTheFslDriver();
     void driverNarrowsItsCapabilitiesAfterIdentifying();
     void driverSpeaksTheRohdeSchwarzDialect();
+    void frontPanelSweepSettingsAreUndone();
     void filterTypeIsSentBeforeTheBandwidth();
     void preamplifierIsNotSentWithoutTheOption();
     void quasiPeakRefusesAVideoBandwidth();
@@ -296,6 +297,27 @@ void RohdeSchwarzFslTest::driverSpeaksTheRohdeSchwarzDialect()
         transport->indexOfCommandStartingWith(":DISPlay:WINDow:TRACe:Y:SCALe:RLEVel");
     QVERIFY(unit >= 0);
     QVERIFY(level > unit);
+}
+
+void RohdeSchwarzFslTest::frontPanelSweepSettingsAreUndone()
+{
+    // An FSL3 on the bench had a sweep count of 50 and a fixed 1 s sweep time:
+    // every single sweep was fifty, and *OPC? came long after PeakEmi gave up.
+    auto transport = fslTransport();
+    auto driver = drivers::makeRohdeSchwarzFslDriver();
+    QVERIFY(driver->open(transport).has_value());
+    QVERIFY(transport->sawCommandStartingWith(":SENSe:SWEep:COUNt 1"));
+    QVERIFY(transport->sawCommandStartingWith(":DISPlay:WINDow:TRACe:MODE WRITe"));
+
+    QVERIFY(driver->configureSweep(cisprBandC()).has_value());
+    QVERIFY(transport->sawCommandStartingWith(":SENSe:SWEep:TIME:AUTO ON"));
+
+    auto timed = cisprBandC();
+    timed.sweepTime = std::chrono::milliseconds{2000};
+    const auto before = transport->indexOfCommandStartingWith(":SENSe:SWEep:TIME 2");
+    QCOMPARE(before, -1);
+    QVERIFY(driver->configureSweep(timed).has_value());
+    QVERIFY(transport->sawCommandStartingWith(":SENSe:SWEep:TIME 2"));
 }
 
 void RohdeSchwarzFslTest::filterTypeIsSentBeforeTheBandwidth()

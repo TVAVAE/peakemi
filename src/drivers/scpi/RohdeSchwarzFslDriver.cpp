@@ -261,6 +261,11 @@ ScpiDialect fslDialect()
     dialect.traceFormat = ":FORMat:DATA";
     dialect.traceFormatAscii = "ASCii";
     dialect.traceQuery = ":TRACe:DATA? TRACE1";
+    // Front-panel settings that change what a single sweep is; an FSL3 came
+    // with a sweep count of 50 and a fixed 1 s sweep time.
+    dialect.sweepTimeAuto = ":SENSe:SWEep:TIME:AUTO";
+    dialect.sweepCount = ":SENSe:SWEep:COUNt";
+    dialect.traceMode = ":DISPlay:WINDow:TRACe:MODE";
     return dialect;
 }
 

@@ -56,6 +56,18 @@ Status ScpiAnalyzerDriver::open(TransportPtr transport)
     if (auto status = checkItAnswers(); !status) {
         return status;
     }
+    // Whatever was left on the front panel: one sweep per sweep, each one
+    // written over the last.
+    if (!m_dialect.sweepCount.empty()) {
+        if (auto status = sendValue(m_dialect.sweepCount, "1"); !status) {
+            return status;
+        }
+    }
+    if (!m_dialect.traceMode.empty()) {
+        if (auto status = sendValue(m_dialect.traceMode, m_dialect.traceModeWrite); !status) {
+            return status;
+        }
+    }
     return sendValue(m_dialect.continuousSweep, "OFF");
 }
 
@@ -119,6 +131,7 @@ Status ScpiAnalyzerDriver::send(const std::string& command)
     if (!isOpen()) {
         return fail(ErrorCode::NotConnected, m_info.name);
     }
+    clearAfterAbort();
     return m_transport->write(command);
 }
 
@@ -132,6 +145,7 @@ Result<std::string> ScpiAnalyzerDriver::query(const std::string& command, const 
     if (!isOpen()) {
         return fail(ErrorCode::NotConnected, m_info.name);
     }
+    clearAfterAbort();
     return m_transport->query(command, m_timeout, cancel);
 }
 
@@ -141,6 +155,7 @@ Result<std::vector<std::byte>> ScpiAnalyzerDriver::queryBinary(const std::string
     if (!isOpen()) {
         return fail(ErrorCode::NotConnected, m_info.name);
     }
+    clearAfterAbort();
     if (auto status = m_transport->write(command); !status) {
         return std::unexpected(status.error());
     }
@@ -269,6 +284,12 @@ Status ScpiAnalyzerDriver::configureSweep(const SweepParams& requested)
         if (auto status = sendValue(m_dialect.sweepTime, seconds(requested.sweepTime)); !status) {
             return status;
         }
+    } else if (!m_dialect.sweepTimeAuto.empty()) {
+        // A sweep time fixed on the front panel can be shorter than the filters
+        // need, which the instrument flags as uncalibrated.
+        if (auto status = sendValue(m_dialect.sweepTimeAuto, "ON"); !status) {
+            return status;
+        }
     }
     return {};
 }
@@ -331,7 +352,15 @@ void ScpiAnalyzerDriver::abort()
 {
     m_abortRequested.store(true);
     m_abortToken.cancel();
-    if (m_transport) {
+    // Called from the interface thread while the worker may be in the middle
+    // of a query: the transport belongs to the worker, so it is cleared there,
+    // before the next command (clearAfterAbort).
+    m_clearPending.store(true);
+}
+
+void ScpiAnalyzerDriver::clearAfterAbort()
+{
+    if (m_clearPending.exchange(false) && m_transport) {
         m_transport->clear();
     }
 }
