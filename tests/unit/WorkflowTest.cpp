@@ -12,6 +12,7 @@
 #include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/InstrumentDock.h>
+#include <peakemi/ui/LiveViewServer.h>
 #include <peakemi/ui/LogDock.h>
 #include <peakemi/ui/MainWindow.h>
 #include <peakemi/ui/NearFieldDialog.h>
@@ -40,9 +41,12 @@
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
+#include <QNetworkAccessManager>
+#include <QNetworkReply>
 #include <QPushButton>
 #include <QSettings>
 #include <QStandardPaths>
@@ -144,6 +148,7 @@ private slots:
     void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
     void liveFollowsTheZoom();
     void theCulpritClockIsNamed();
+    void theLiveViewServesTheSpectrumReadOnly();
     void updateVersionsAndChecksumsAreRead();
     void anUpdateIsDownloadedAndCheckedBeforeUse();
     void theWaterfallStacksSweeps();
@@ -947,6 +952,67 @@ void WorkflowTest::theCulpritClockIsNamed()
     const auto marked = plot->harmonics();
     QVERIFY(!marked.isEmpty());
     QVERIFY(std::abs(marked.front().frequency - 96e6) < 0.5e6); // the second harmonic
+}
+
+void WorkflowTest::theLiveViewServesTheSpectrumReadOnly()
+{
+    ui::LiveViewServer server;
+    const auto refused = server.start(0);
+    QVERIFY2(!refused, qPrintable(refused.value_or(QString{})));
+
+    // A long trace with one narrow peak: thinned for the page, the peak kept.
+    Trace trace;
+    trace.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), gigahertz(1.0)}, 10001);
+    trace.amplitudes.assign(10001, 20.0);
+    trace.amplitudes[6789] = 63.5;
+    trace.unit = AmplitudeUnit::dBuV_per_m;
+    server.setTitle(QStringLiteral("Board <b>rev 2</b>"));
+    server.setStatus(QStringLiteral("Live, 3 sweeps"));
+    server.setLimits({*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")});
+    server.setTrace(trace);
+
+    QNetworkAccessManager network;
+    const auto fetch = [&](const QString& path, const QByteArray& method = "GET") {
+        QNetworkRequest request{
+            QUrl{QStringLiteral("http://127.0.0.1:%1%2").arg(server.port()).arg(path)}};
+        auto* reply = network.sendCustomRequest(request, method);
+        [[maybe_unused]] const bool done =
+            waitUntil([reply] { return reply->isFinished(); }, 10000);
+        reply->deleteLater();
+        return std::pair{reply->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt(),
+                         reply->readAll()};
+    };
+
+    const auto [pageStatus, page] = fetch(QStringLiteral("/"));
+    QCOMPARE(pageStatus, 200);
+    QVERIFY(page.contains("<canvas"));
+    QVERIFY(!page.contains("http://") && !page.contains("https://")); // nothing from outside
+
+    const auto [dataStatus, json] = fetch(QStringLiteral("/data.json"));
+    QCOMPARE(dataStatus, 200);
+    const auto data = QJsonDocument::fromJson(json).object();
+    QCOMPARE(data.value(QStringLiteral("title")).toString(), QStringLiteral("Board <b>rev 2</b>"));
+    QCOMPARE(data.value(QStringLiteral("unit")).toString(), QStringLiteral("dBuV/m"));
+    const auto points = data.value(QStringLiteral("points")).toArray();
+    QVERIFY(points.size() <= ui::LiveViewServer::MaximumPoints);
+    QVERIFY(points.size() > 1000);
+    double highest = 0.0;
+    for (const auto& point : points) {
+        highest = std::max(highest, point.toArray().at(1).toDouble());
+    }
+    QCOMPARE(highest, 63.5);
+    const auto limits = data.value(QStringLiteral("limits")).toArray();
+    QCOMPARE(limits.size(), 1);
+    // The steps of the limit are drawn square: its 3 breakpoints, and a corner
+    // before each jump.
+    QCOMPARE(limits.at(0).toObject().value(QStringLiteral("points")).toArray().size(), 5);
+
+    // Watching only.
+    QCOMPARE(fetch(QStringLiteral("/data.json"), "POST").first, 405);
+    QCOMPARE(fetch(QStringLiteral("/settings")).first, 404);
+
+    server.stop();
+    QVERIFY(!server.isListening());
 }
 
 void WorkflowTest::theWaterfallStacksSweeps()

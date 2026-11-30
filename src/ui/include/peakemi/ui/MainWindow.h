@@ -27,8 +27,9 @@ class QToolButton;
 #include <peakemi/core/TestSetup.h>
 
 namespace peakemi::ui {
+class LiveViewServer;
 class ProbeTone;
-}
+} // namespace peakemi::ui
 
 namespace peakemi::ui {
 
@@ -150,6 +151,10 @@ private:
     void onLiveSweepProgress(const TracePtr& partial);
     /// The probe tone, if on: the highest level of @p trace in the view.
     void feedProbeTone(const Trace& trace);
+    /// Tools > Live view on a tablet: the web page on the lab network.
+    void toggleLiveView(bool on);
+    /// The trace on screen, to the live view if it is on.
+    void feedLiveView(const Trace& trace);
     void startProbeTone();
     void runNoiseFloorCheck();
     /// One line from a script: its answer, "OK", or "ERR" and why.
@@ -303,6 +308,9 @@ private:
     std::optional<Trace> m_maxHold;
     QAction* m_followZoomAction{nullptr};
     QAction* m_probeToneAction{nullptr};
+    LiveViewServer* m_liveView{nullptr};
+    QAction* m_liveViewAction{nullptr};
+    QLabel* m_liveViewStatus{nullptr};
     /// Null in a build without Qt Multimedia.
     ProbeTone* m_probeTone{nullptr};
     QFrame* m_liveZoomBanner{nullptr};

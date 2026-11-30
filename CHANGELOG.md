@@ -17,6 +17,9 @@ kept ready to offer upstream; they stay for the history.
   harmonics of one fundamental -- the crystal, clock line or switcher to look for on the board --
   with how many of each fail, and marks a family on the graph. After a run, the log names the
   fundamental when most of what fails is one family.
+- **Live view on a tablet**: *Tools ▸ Live view on a tablet* shares the spectrum on screen as a
+  web page on the lab network, refreshed every second, to watch on a tablet or phone beside the
+  equipment. Read-only, off until switched on.
 - **Probe tone**: *Run ▸ Probe tone* (F8) plays a tone in Live whose pitch rises with the highest
   level on the graph, so a near-field probe can be moved over the board by ear. Needs Qt
   Multimedia, which the release builds now include.

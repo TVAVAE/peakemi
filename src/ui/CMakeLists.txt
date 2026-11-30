@@ -22,6 +22,7 @@ peakemi_add_module(ui
         docks/TracesDock.cpp
         models/ResultsTableModel.cpp
         models/RunController.cpp
+        models/LiveViewServer.cpp
         models/ScriptServer.cpp
         models/UpdateChecker.cpp
         plot/CampaignPlot.cpp
@@ -47,6 +48,7 @@ peakemi_add_module(ui
         include/peakemi/ui/ResultsTableModel.h
         include/peakemi/ui/RunConfigDock.h
         include/peakemi/ui/RunController.h
+        include/peakemi/ui/LiveViewServer.h
         include/peakemi/ui/ScriptServer.h
         include/peakemi/ui/SessionPlot.h
         include/peakemi/ui/WaterfallView.h

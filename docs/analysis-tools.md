@@ -132,6 +132,17 @@ Average start again on a new span.
 While a sweep of several segments comes in, each segment is drawn as it arrives, over the
 previous sweep in a faint line.
 
+### Live view on a tablet
+
+*Tools ▸ Live view on a tablet* shares the spectrum as a web page on the lab network, for a
+tablet or phone propped up beside the equipment while the PC stays at the analyzer. The status
+bar shows the address -- `http://<this PC>:8765/` -- to open in the tablet's browser; the page
+draws the latest trace and the limit lines, refreshed every second, light or dark as the tablet
+is, and says how old the trace is. It is read-only: nothing on the page can change the run or
+the analyzer, and PeakEmi answers nothing but the page and its data. It stays off until switched
+on, and off again at the next start. The first time, Windows asks whether PeakEmi may use the
+network: allow it for private networks.
+
 ### Probe tone
 
 *Run ▸ Probe tone* (F8) makes Live audible: a tone whose pitch rises with the highest level on

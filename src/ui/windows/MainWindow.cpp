@@ -26,6 +26,7 @@
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/CampaignPlot.h>
 #include <peakemi/ui/InstrumentDock.h>
+#include <peakemi/ui/LiveViewServer.h>
 #include <peakemi/ui/LogDock.h>
 #include <peakemi/ui/MainWindow.h>
 #include <peakemi/ui/NearFieldDialog.h>
@@ -859,6 +860,14 @@ void MainWindow::createMenus()
         dialog->raise();
         dialog->activateWindow();
     });
+    m_liveView = new LiveViewServer{this};
+    m_liveViewAction = toolsMenu->addAction(tr("Live &view on a tablet"));
+    m_liveViewAction->setObjectName(QStringLiteral("actionLiveView"));
+    m_liveViewAction->setCheckable(true);
+    m_liveViewAction->setStatusTip(
+        tr("Show the spectrum as a web page on the lab network, to watch on a tablet or phone "
+           "beside the equipment; read-only"));
+    connect(m_liveViewAction, &QAction::toggled, this, &MainWindow::toggleLiveView);
     auto* clock = toolsMenu->addAction(tr("Find the culprit &clock…"));
     clock->setObjectName(QStringLiteral("actionFindClock"));
     clock->setStatusTip(tr("Which peaks are harmonics of one fundamental: the clock, switcher or "
@@ -1211,6 +1220,13 @@ void MainWindow::createStatusBar()
     m_progress->setMaximumWidth(220);
     m_progress->setVisible(false);
 
+    // Only there while the live view is shared.
+    m_liveViewStatus = new QLabel{this};
+    m_liveViewStatus->setObjectName(QStringLiteral("liveViewStatus"));
+    m_liveViewStatus->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    m_liveViewStatus->setVisible(false);
+    statusBar()->addPermanentWidget(m_liveViewStatus);
+
     // Only there when a newer PeakEmi is out.
     m_updateButton = new QToolButton{this};
     m_updateButton->setObjectName(QStringLiteral("updateAvailableButton"));
@@ -1450,6 +1466,7 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
             map->addSweep(*trace);
         }
         feedProbeTone(*trace);
+        feedLiveView(*trace);
         PlotSeries live;
         live.id = QStringLiteral("trace:live");
         live.label = tr("Live");
@@ -1507,6 +1524,7 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
     }
     m_session.traces.push_back(*trace);
     m_tracesDock->setCurrentTrace(*trace);
+    feedLiveView(*trace);
 
     PlotSeries series;
     series.id = QStringLiteral("trace:live");
@@ -1696,6 +1714,61 @@ void MainWindow::startProbeTone()
 #endif
 }
 
+void MainWindow::toggleLiveView(bool on)
+{
+    if (!on) {
+        m_liveView->stop();
+        m_liveViewStatus->setVisible(false);
+        log(tr("Live view no longer shared."));
+        return;
+    }
+    if (const auto refused = m_liveView->start()) {
+        const QSignalBlocker blocker{m_liveViewAction};
+        m_liveViewAction->setChecked(false);
+        QMessageBox::warning(this,
+                             tr("Live view on a tablet"),
+                             tr("The live view could not be shared on port %1: %2")
+                                 .arg(LiveViewServer::DefaultPort)
+                                 .arg(*refused));
+        return;
+    }
+    const auto addresses = m_liveView->addresses();
+    m_liveViewStatus->setText(
+        tr("Shared: %1").arg(addresses.value(0, tr("port %1").arg(m_liveView->port()))));
+    m_liveViewStatus->setToolTip(addresses.join(QLatin1Char('\n')));
+    m_liveViewStatus->setVisible(true);
+    // The last scan, so the page has something before the next sweep.
+    if (!m_session.traces.empty()) {
+        feedLiveView(m_session.traces.back());
+    }
+    log(tr("Live view shared at %1").arg(addresses.join(QStringLiteral(", "))));
+    QMessageBox::information(
+        this,
+        tr("Live view on a tablet"),
+        tr("Open this address in the browser of a tablet or phone on the same network:\n\n%1"
+           "\n\nIt shows the spectrum on this screen, refreshed every second, and nothing on it "
+           "can change the run. If Windows asks whether PeakEmi may use the network, allow it "
+           "for private networks. Switch it off in the Tools menu when done.")
+            .arg(addresses.isEmpty() ? tr("(no network found)")
+                                     : addresses.join(QLatin1Char('\n'))));
+}
+
+void MainWindow::feedLiveView(const Trace& trace)
+{
+    if (!m_liveView->isListening()) {
+        return;
+    }
+    const auto title = !m_session.meta.eutName.empty()     ? m_session.meta.eutName
+                       : !m_session.meta.testSetup.empty() ? m_session.meta.testSetup
+                                                           : std::string{"PeakEmi"};
+    m_liveView->setTitle(QString::fromStdString(title));
+    m_liveView->setStatus(m_live ? tr("Live, %n sweep(s)", nullptr, m_liveSweeps)
+                                 : m_phaseStatus->text());
+    m_liveView->setLimits(m_session.config.limits);
+    m_liveView->setLogarithmic(m_logFrequencyAction->isChecked());
+    m_liveView->setTrace(trace);
+}
+
 void MainWindow::feedProbeTone(const Trace& trace)
 {
 #ifdef PEAKEMI_HAVE_AUDIO
@@ -1725,6 +1798,7 @@ void MainWindow::onLiveSweepProgress(const TracePtr& partial)
         return;
     }
     feedProbeTone(*partial);
+    feedLiveView(*partial);
     PlotSeries live;
     live.id = QStringLiteral("trace:live");
     live.label = tr("Live");
