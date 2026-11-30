@@ -84,8 +84,10 @@ Name: "{autodesktop}\PeakEmi"; Filename: "{app}\peakemi.exe"; Tasks: desktopicon
 [Run]
 ; After an install by hand: offered on the last page.
 Filename: "{app}\peakemi.exe"; Description: "{cm:LaunchProgram,PeakEmi}"; Flags: nowait postinstall skipifsilent
-; After an upgrade PeakEmi started (/update=1, silent): PeakEmi again, as it was left.
-Filename: "{app}\peakemi.exe"; Flags: nowait; Check: IsUpdateFromPeakEmi
+; After an upgrade PeakEmi started (/update=1, silent): PeakEmi again, as it was left --
+; as the user who started it, not with the administrator rights an install for all
+; users was given.
+Filename: "{app}\peakemi.exe"; Flags: nowait runasoriginaluser; Check: IsUpdateFromPeakEmi
 
 [Code]
 function IsUpdateFromPeakEmi: Boolean;

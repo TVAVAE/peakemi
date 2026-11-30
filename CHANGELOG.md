@@ -9,6 +9,13 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Fixed
+
+- After an update of a PeakEmi installed for all users, the installer started PeakEmi again
+  with the administrator rights it had been given; it now starts it as the user who updated.
+
 ## [0.9.0] – 2026-11-30
 
 Live follows the zoom, so a zoomed-in sweep takes seconds, and a Windows installer, after which
