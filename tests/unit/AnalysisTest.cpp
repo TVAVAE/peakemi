@@ -9,6 +9,9 @@
 #include <peakemi/reporting/CsvExporter.h>
 #include <peakemi/ui/CurveEditorDialog.h>
 #include <peakemi/ui/PainterPlotBackend.h>
+#ifdef PEAKEMI_HAVE_AUDIO
+#    include <peakemi/ui/ProbeTone.h>
+#endif
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/TracesDock.h>
 
@@ -56,6 +59,7 @@ private slots:
     void aDraggedBoxZoomsBothAxes();
     void harmonicFamiliesAreFound();
     void scatteredPeaksMakeNoFamily();
+    void theProbeToneRisesWithTheLevel();
     void amplitudeIsInterpolatedBetweenBins();
     void traceMathWorksOnTheFirstTracesAxis();
     void traceMathRefusesWhatCannotBeCombined();
@@ -397,6 +401,54 @@ void AnalysisTest::scatteredPeaksMakeNoFamily()
              qPrintable(families.empty()
                             ? QString{}
                             : QString::number(toMegahertz(families.front().fundamental))));
+}
+
+void AnalysisTest::theProbeToneRisesWithTheLevel()
+{
+#ifdef PEAKEMI_HAVE_AUDIO
+    using ui::ProbeTone;
+    // The bottom of the levels heard, the top, and evenly in octaves between.
+    QCOMPARE(ProbeTone::pitchFor(20.0, 20.0, 50.0), ProbeTone::LowestPitch);
+    QCOMPARE(ProbeTone::pitchFor(50.0, 20.0, 50.0), ProbeTone::HighestPitch);
+    // Half way in dB is 1.5 of the 3 octaves up: 220 Hz x 2^1.5.
+    QVERIFY(std::abs(ProbeTone::pitchFor(35.0, 20.0, 50.0) -
+                     ProbeTone::LowestPitch * std::pow(2.0, 1.5)) < 0.01);
+    QCOMPARE(ProbeTone::pitchFor(99.0, 20.0, 50.0), ProbeTone::HighestPitch); // clamped
+    // One reading: the middle.
+    QVERIFY(ProbeTone::pitchFor(30.0, 30.0, 30.0) > ProbeTone::LowestPitch);
+
+    // The generator plays what it is set to: count the zero crossings of a
+    // second of its samples, once it has faded in and glided to the pitch.
+    ui::ToneGenerator generator;
+    QVERIFY(generator.open(QIODevice::ReadOnly));
+    generator.setPitch(1000.0);
+    const auto readSamples = [&](int count) {
+        QByteArray bytes;
+        while (bytes.size() < count * 2) {
+            bytes.append(generator.read(count * 2 - bytes.size()));
+        }
+        return bytes;
+    };
+    readSamples(ui::ToneGenerator::SampleRate); // settle
+    const auto second = readSamples(ui::ToneGenerator::SampleRate);
+    const auto* samples = reinterpret_cast<const qint16*>(second.constData());
+    int crossings = 0;
+    for (int i = 1; i < ui::ToneGenerator::SampleRate; ++i) {
+        if ((samples[i - 1] < 0) != (samples[i] < 0)) {
+            ++crossings;
+        }
+    }
+    QVERIFY2(std::abs(crossings - 2000) < 20, qPrintable(QString::number(crossings)));
+
+    // Silenced, it fades out to nothing.
+    generator.setPitch(0.0);
+    readSamples(ui::ToneGenerator::SampleRate / 2);
+    const auto quiet = readSamples(1000);
+    const auto* tail = reinterpret_cast<const qint16*>(quiet.constData());
+    QVERIFY(std::all_of(tail, tail + 1000, [](qint16 sample) { return std::abs(sample) < 10; }));
+#else
+    QSKIP("Built without Qt Multimedia");
+#endif
 }
 
 QTEST_MAIN(AnalysisTest)

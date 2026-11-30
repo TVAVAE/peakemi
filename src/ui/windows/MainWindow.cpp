@@ -30,6 +30,9 @@
 #include <peakemi/ui/MainWindow.h>
 #include <peakemi/ui/NearFieldDialog.h>
 #include <peakemi/ui/PainterPlotBackend.h>
+#ifdef PEAKEMI_HAVE_AUDIO
+#    include <peakemi/ui/ProbeTone.h>
+#endif
 #include <peakemi/ui/PluginManagerDialog.h>
 #include <peakemi/ui/ReportTemplateDialog.h>
 #include <peakemi/ui/ResultsDock.h>
@@ -393,6 +396,30 @@ void MainWindow::createActions()
                                 "emission change while a probe is moved or a fix tried (F7)"));
     connect(m_liveAction, &QAction::toggled, this, &MainWindow::toggleLive);
 
+    m_probeToneAction = new QAction{tr("Probe &tone"), this};
+    m_probeToneAction->setObjectName(QStringLiteral("actionProbeTone"));
+    m_probeToneAction->setCheckable(true);
+    m_probeToneAction->setShortcut(QKeySequence{Qt::Key_F8});
+#ifdef PEAKEMI_HAVE_AUDIO
+    m_probeTone = new ProbeTone{this};
+    m_probeToneAction->setToolTip(
+        tr("In Live, a tone that rises with the highest level on the graph: move a near-field "
+           "probe over the board and listen instead of watching (F8)"));
+    connect(m_probeToneAction, &QAction::toggled, this, [this](bool on) {
+        if (!on) {
+            m_probeTone->stop();
+        } else if (m_live) {
+            startProbeTone();
+        } else {
+            log(tr("Probe tone on: it sounds while Live runs (F7)."));
+        }
+    });
+#else
+    m_probeToneAction->setEnabled(false);
+    m_probeToneAction->setToolTip(
+        tr("This PeakEmi was built without Qt Multimedia, so it plays no sound."));
+#endif
+
     m_followZoomAction = new QAction{tr("Live &follows the zoom"), this};
     m_followZoomAction->setObjectName(QStringLiteral("actionFollowZoom"));
     m_followZoomAction->setCheckable(true);
@@ -602,6 +629,7 @@ void MainWindow::createMenus()
     runMenu->addAction(m_startAction);
     runMenu->addAction(m_liveAction);
     runMenu->addAction(m_followZoomAction);
+    runMenu->addAction(m_probeToneAction);
     runMenu->addAction(m_maxHoldAction);
     runMenu->addAction(m_minHoldAction);
     runMenu->addAction(m_averageAction);
@@ -1421,6 +1449,7 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
         if (auto* map = findChild<NearFieldDialog*>(); map != nullptr && map->isVisible()) {
             map->addSweep(*trace);
         }
+        feedProbeTone(*trace);
         PlotSeries live;
         live.id = QStringLiteral("trace:live");
         live.label = tr("Live");
@@ -1545,6 +1574,9 @@ void MainWindow::toggleLive(bool on)
     m_liveSegments = static_cast<int>(config.phase1Plan().size());
     m_plot->removeSeries(QStringLiteral("trace:live-previous"));
     showLiveSpan(false);
+    if (m_probeToneAction->isChecked()) {
+        startProbeTone();
+    }
     // A new waterfall, in view.
     m_waterfall->clear();
     if (m_bottomStripAction->isChecked()) {
@@ -1650,11 +1682,49 @@ void MainWindow::onLiveSpanApplied(double startHz, double stopHz, int segments)
     }
 }
 
+void MainWindow::startProbeTone()
+{
+#ifdef PEAKEMI_HAVE_AUDIO
+    if (const auto refused = m_probeTone->start()) {
+        log(tr("No probe tone: %1.").arg(*refused));
+        const QSignalBlocker blocker{m_probeToneAction};
+        m_probeToneAction->setChecked(false);
+        return;
+    }
+    log(tr("Probe tone on: higher is louder, over the levels heard since it started. Zoom in "
+           "on the emission to follow it alone."));
+#endif
+}
+
+void MainWindow::feedProbeTone(const Trace& trace)
+{
+#ifdef PEAKEMI_HAVE_AUDIO
+    if (!m_probeTone->isPlaying()) {
+        return;
+    }
+    const QRectF view = m_plot->view();
+    std::optional<double> highest;
+    for (int i = 0; i < trace.size(); ++i) {
+        const auto frequency = static_cast<double>(trace.axis.frequencyAt(i).value());
+        if (frequency >= view.left() && frequency <= view.right()) {
+            const double level = trace.amplitudes[static_cast<std::size_t>(i)];
+            highest = std::max(highest.value_or(level), level);
+        }
+    }
+    if (highest) {
+        m_probeTone->setLevel(*highest);
+    }
+#else
+    Q_UNUSED(trace)
+#endif
+}
+
 void MainWindow::onLiveSweepProgress(const TracePtr& partial)
 {
     if (!m_live || !partial) {
         return;
     }
+    feedProbeTone(*partial);
     PlotSeries live;
     live.id = QStringLiteral("trace:live");
     live.label = tr("Live");
@@ -2385,6 +2455,9 @@ void MainWindow::onRunFailed(const Error& error)
     if (std::exchange(m_live, false)) {
         m_liveZoomTimer->stop();
         m_liveZoomBanner->setVisible(false);
+#ifdef PEAKEMI_HAVE_AUDIO
+        m_probeTone->stop();
+#endif
         m_plot->removeSeries(QStringLiteral("trace:live-previous"));
         const QSignalBlocker blocker{m_liveAction};
         m_liveAction->setChecked(false);
@@ -2400,6 +2473,9 @@ void MainWindow::onRunFinished(const Session& session)
     if (std::exchange(m_live, false)) {
         m_liveZoomTimer->stop();
         m_liveZoomBanner->setVisible(false);
+#ifdef PEAKEMI_HAVE_AUDIO
+        m_probeTone->stop();
+#endif
         m_plot->removeSeries(QStringLiteral("trace:live-previous"));
         // Nothing of the session changes; the last sweep and the max-hold
         // stay on the display to be kept as references.

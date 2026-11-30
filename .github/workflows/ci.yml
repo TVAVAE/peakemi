@@ -47,7 +47,8 @@ jobs:
           sudo apt-get install -y ninja-build gcc-13 g++-13 \
             libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
             libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
-            libxcb-shape0 libxcb-xinerama0 libudev-dev libusb-1.0-0-dev
+            libxcb-shape0 libxcb-xinerama0 libudev-dev libusb-1.0-0-dev \
+            libpulse0 libpulse-mainloop-glib0
 
       - name: Install Ninja (macOS)
         if: runner.os == 'macOS'
@@ -61,7 +62,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          modules: qtserialport
+          modules: qtserialport qtmultimedia
           cache: true
 
       - name: Configure, build and test
@@ -181,7 +182,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y ninja-build lsb-release wget software-properties-common gnupg \
-            libgl1-mesa-dev libudev-dev libusb-1.0-0-dev
+            libgl1-mesa-dev libudev-dev libusb-1.0-0-dev libpulse0 libpulse-mainloop-glib0
           wget -qO llvm.sh https://apt.llvm.org/llvm.sh
           chmod +x llvm.sh
           sudo ./llvm.sh 20
@@ -200,7 +201,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          modules: qtserialport
+          modules: qtserialport qtmultimedia
           cache: true
 
       - name: Configure with clang-tidy

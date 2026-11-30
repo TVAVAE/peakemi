@@ -70,3 +70,17 @@ peakemi_add_module(ui
         Qt6::Network
         Qt6::Widgets
         Qt6::Svg)
+
+# The probe tone (Run > Probe tone) needs Qt Multimedia. It is optional: a Qt
+# without the module builds PeakEmi without the tone, and the menu says why.
+find_package(Qt6 ${PEAKEMI_QT_MIN_VERSION} QUIET COMPONENTS Multimedia)
+if(Qt6Multimedia_FOUND)
+    target_sources(peakemi_ui PRIVATE
+        models/ProbeTone.cpp
+        include/peakemi/ui/ProbeTone.h)
+    target_link_libraries(peakemi_ui PUBLIC Qt6::Multimedia)
+    target_compile_definitions(peakemi_ui PUBLIC PEAKEMI_HAVE_AUDIO=1)
+    message(STATUS "Probe tone: on (Qt Multimedia ${Qt6Multimedia_VERSION})")
+else()
+    message(STATUS "Probe tone: off (Qt Multimedia not found)")
+endif()

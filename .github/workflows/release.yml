@@ -84,7 +84,7 @@ jobs:
           sudo apt-get install -y ninja-build gcc-13 g++-13 fuse libfuse2 \
             libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 \
             libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 \
-            libxcb-shape0 libxcb-xinerama0 libudev-dev
+            libxcb-shape0 libxcb-xinerama0 libudev-dev libpulse0 libpulse-mainloop-glib0
 
       - name: Install Ninja (macOS)
         if: runner.os == 'macOS'
@@ -98,7 +98,7 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ env.QT_VERSION }}
-          modules: qtserialport
+          modules: qtserialport qtmultimedia
           cache: true
 
       # PEAKEMI_EXPECT_VERSION makes the build fail if the version it derives

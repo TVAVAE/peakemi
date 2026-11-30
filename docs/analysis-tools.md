@@ -132,6 +132,15 @@ Average start again on a new span.
 While a sweep of several segments comes in, each segment is drawn as it arrives, over the
 previous sweep in a faint line.
 
+### Probe tone
+
+*Run ▸ Probe tone* (F8) makes Live audible: a tone whose pitch rises with the highest level on
+the graph, from 220 Hz to 1760 Hz over the levels heard since the tone started. Move a
+near-field probe over the board and listen; the tone climbs as the probe nears the source.
+Zoom in on the emission being chased so that only it sets the pitch -- with *Live follows the
+zoom* the sweeps get shorter too, and the tone answers faster. It sounds only while Live runs,
+and needs a PeakEmi built with Qt Multimedia, as the released ones are.
+
 ### Waterfall
 
 The **Waterfall** tab in the strip under the spectrum draws each live sweep as a row, the newest

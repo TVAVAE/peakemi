@@ -27,6 +27,10 @@ class QToolButton;
 #include <peakemi/core/TestSetup.h>
 
 namespace peakemi::ui {
+class ProbeTone;
+}
+
+namespace peakemi::ui {
 
 class ScriptServer;
 class WaterfallView;
@@ -144,6 +148,9 @@ private:
     void showLiveSpan(bool retuning);
     void onLiveSpanApplied(double startHz, double stopHz, int segments);
     void onLiveSweepProgress(const TracePtr& partial);
+    /// The probe tone, if on: the highest level of @p trace in the view.
+    void feedProbeTone(const Trace& trace);
+    void startProbeTone();
     void runNoiseFloorCheck();
     /// One line from a script: its answer, "OK", or "ERR" and why.
     [[nodiscard]] QString handleScriptCommand(const QString& command);
@@ -295,6 +302,9 @@ private:
     int m_liveSweeps{0};
     std::optional<Trace> m_maxHold;
     QAction* m_followZoomAction{nullptr};
+    QAction* m_probeToneAction{nullptr};
+    /// Null in a build without Qt Multimedia.
+    ProbeTone* m_probeTone{nullptr};
     QFrame* m_liveZoomBanner{nullptr};
     QLabel* m_liveZoomText{nullptr};
     QTimer* m_liveZoomTimer{nullptr};
