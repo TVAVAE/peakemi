@@ -265,25 +265,15 @@ void UpdateChecker::finishDownload()
 
 void UpdateChecker::failDownload(const QString& reason)
 {
-    if (m_reply) {
-        auto* reply = m_reply.data();
-        m_reply = nullptr;
-        reply->abort();
-    }
-    if (m_file) {
-        const auto path = m_file->fileName();
-        m_file->close();
-        m_file.reset();
-        QFile::remove(path);
-    }
+    cancelDownload();
     emit downloadFailed(reason);
 }
 
 void UpdateChecker::cancelDownload()
 {
-    if (m_reply) {
-        auto* reply = m_reply.data();
-        m_reply = nullptr;
+    QNetworkReply* reply = m_reply.data();
+    m_reply = nullptr;
+    if (reply != nullptr) {
         reply->abort();
     }
     if (m_file) {

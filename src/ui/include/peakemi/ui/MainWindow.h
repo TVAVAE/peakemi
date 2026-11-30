@@ -103,7 +103,6 @@ private slots:
 
     void showAboutDialog();
 
-
     void onTestSelected(const peakemi::CampaignTest& test);
     void runCampaignTest();
     void runAmbientScan();
