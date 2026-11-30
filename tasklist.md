@@ -22,4 +22,9 @@
   one's programming manual, so a driver sends the commands the instrument expects.
 * **Real-time mode** and **RF coverage mapping with GPS** -- only when an analyzer or a use
   needs them; the FSL has no real-time mode.
+* **Live: the sweep line moving** -- redraw a segment several times a second while the analyzer
+  sweeps it, as its own screen does, behind a setting that is on by default. Waiting on a test
+  on the FSL: does it answer `:TRACe:DATA?` mid-sweep (after `:INITiate` without `*OPC?`) with
+  the trace as it stands? The probe is to read it every 0.4 s through one 6 s sweep and see the
+  newest point move left to right. If it refuses, the setting stays off for that analyzer.
 * **Dutch interface** -- PeakEmi and its report in Dutch as well as English, chosen in the settings; a few hundred texts to translate and read through. Chosen, then put off for later.
