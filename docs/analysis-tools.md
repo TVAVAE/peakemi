@@ -191,6 +191,21 @@ back and deletes; this is written from the FSL operating manual and still to be 
 instrument. The simulated analyzer returns a small made-up screen; other analyzers say they
 cannot yet.
 
+## Finding the culprit clock
+
+Most of the peaks of a failing scan come from a few sources -- a crystal, a clock line, a
+switching converter -- each at many harmonics of its fundamental. *Tools ▸ Find the culprit
+clock…* sorts the verified points and flagged peaks into such families: three or more peaks
+that are harmonics of one fundamental, the most convincing first. Each row gives the
+fundamental, how many of its harmonics between the first and the last are there, how many of
+those fail or are marginal, and which harmonics they are; **Mark on the graph** draws the
+family's harmonics as dashed lines. After every run, the log says so when the biggest family
+holds two or more failing or marginal peaks.
+
+The fundamental is fitted to all the family's peaks, so it is closer than any one of them. A
+peak that is a harmonic of two clocks -- 100 MHz of both 25 and 33.33 MHz -- goes to the family
+found first. Products of two clocks mixing are not looked for.
+
 ## Cable loss with the tracking generator
 
 *Run ▸ Measure a cable or attenuator…* measures a part of the chain with the analyzer's

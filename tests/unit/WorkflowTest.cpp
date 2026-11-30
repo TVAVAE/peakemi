@@ -12,6 +12,7 @@
 #include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/InstrumentDock.h>
+#include <peakemi/ui/LogDock.h>
 #include <peakemi/ui/MainWindow.h>
 #include <peakemi/ui/NearFieldDialog.h>
 #include <peakemi/ui/PainterPlotBackend.h>
@@ -142,6 +143,7 @@ private slots:
     void anAmbientScanMarksThePointsItExplains();
     void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
     void liveFollowsTheZoom();
+    void theCulpritClockIsNamed();
     void updateVersionsAndChecksumsAreRead();
     void anUpdateIsDownloadedAndCheckedBeforeUse();
     void theWaterfallStacksSweeps();
@@ -860,6 +862,76 @@ void WorkflowTest::anUpdateIsDownloadedAndCheckedBeforeUse()
     connect(&current, &ui::UpdateChecker::upToDate, this, [&](const QString& v) { latest = v; });
     current.check();
     QVERIFY(waitUntil([&] { return !latest.isEmpty(); }, 10000));
+}
+
+void WorkflowTest::theCulpritClockIsNamed()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* results = window.findChild<ui::ResultsDock*>();
+    auto* logDock = window.findChild<ui::LogDock*>();
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    auto* findClock = window.findChild<QAction*>(QStringLiteral("actionFindClock"));
+    QVERIFY(instruments != nullptr && config != nullptr && results != nullptr &&
+            logDock != nullptr && plot != nullptr && start != nullptr && findClock != nullptr);
+
+    // The simulated bench radiates a 48 MHz clock at its first harmonics,
+    // most of them over class B.
+    RunConfiguration run;
+    run.span = FrequencyRange{megahertz(30), gigahertz(1.0)};
+    run.phase1Points = 2001;
+    run.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    run.verificationDetector = Detector::QuasiPeak;
+    run.dwellTime = std::chrono::milliseconds{20};
+    run.verificationSpan = Hertz{0};
+    config->setConfiguration(run);
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+    start->trigger();
+    QVERIFY(waitUntil([&] { return start->isEnabled() && !results->points().empty(); }, 60000));
+
+    // Said in the log when the run is done, with the fundamental.
+    const auto text = logDock->logText();
+    const auto said = text.indexOf(QStringLiteral("are harmonics of "));
+    QVERIFY2(said >= 0, qPrintable(text.right(600)));
+    const auto fundamentalOf = [](const QString& words) {
+        return QLocale{}.toDouble(words.section(QLatin1Char(' '), 0, 0));
+    };
+    const double logged =
+        fundamentalOf(text.mid(said + static_cast<qsizetype>(qstrlen("are harmonics of "))));
+    QVERIFY2(std::abs(logged - 48.0) < 0.1, qPrintable(QString::number(logged)));
+
+    // And listed, the first family marked on the graph from the dialog.
+    QString first;
+    QTimer::singleShot(200, &window, [&] {
+        auto* dialog = window.findChild<QDialog*>(QStringLiteral("harmonicFamiliesDialog"));
+        if (dialog == nullptr) {
+            return;
+        }
+        if (auto* table = dialog->findChild<QTableWidget*>(QStringLiteral("harmonicFamiliesTable"));
+            table != nullptr && table->item(0, 0) != nullptr)
+        {
+            first = table->item(0, 0)->text();
+        }
+        if (auto* mark = dialog->findChild<QPushButton*>(QStringLiteral("markFamily"))) {
+            mark->click();
+        }
+        dialog->reject();
+    });
+    findClock->trigger();
+    QVERIFY2(std::abs(fundamentalOf(first) - 48.0) < 0.1, qPrintable(first));
+    const auto marked = plot->harmonics();
+    QVERIFY(!marked.isEmpty());
+    QVERIFY(std::abs(marked.front().frequency - 96e6) < 0.5e6); // the second harmonic
 }
 
 void WorkflowTest::theWaterfallStacksSweeps()

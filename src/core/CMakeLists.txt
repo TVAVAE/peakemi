@@ -14,6 +14,7 @@ peakemi_add_module(core
         engine/Ambient.cpp
         engine/BenchCheck.cpp
         engine/Comparison.cpp
+        engine/HarmonicFamilies.cpp
         engine/NoiseFloor.cpp
         domain/Capabilities.cpp
         domain/InstrumentId.cpp
@@ -47,6 +48,7 @@ peakemi_add_module(core
         include/peakemi/core/Ambient.h
         include/peakemi/core/BenchCheck.h
         include/peakemi/core/Comparison.h
+        include/peakemi/core/HarmonicFamilies.h
         include/peakemi/core/NoiseFloor.h
         include/peakemi/core/AtomicFileWriter.h
         include/peakemi/core/Campaign.h

@@ -11,6 +11,13 @@ kept ready to offer upstream; they stay for the history.
 
 ## [Unreleased]
 
+### Added
+
+- **Find the culprit clock**: *Tools ▸ Find the culprit clock…* sorts the peaks into families of
+  harmonics of one fundamental -- the crystal, clock line or switcher to look for on the board --
+  with how many of each fail, and marks a family on the graph. After a run, the log names the
+  fundamental when most of what fails is one family.
+
 ### Changed
 
 - PeakEmi looks for a newer version at every start, not once a day: a release is seen the

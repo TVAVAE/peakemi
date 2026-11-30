@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include <peakemi/core/HarmonicFamilies.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/MeasurementEngine.h>
 #include <peakemi/core/Session.h>
@@ -53,6 +54,8 @@ class AnalysisTest : public QObject
 private slots:
     void initTestCase();
     void aDraggedBoxZoomsBothAxes();
+    void harmonicFamiliesAreFound();
+    void scatteredPeaksMakeNoFamily();
     void amplitudeIsInterpolatedBetweenBins();
     void traceMathWorksOnTheFirstTracesAxis();
     void traceMathRefusesWhatCannotBeCombined();
@@ -327,6 +330,73 @@ void AnalysisTest::editorRoundTripsALimitAndACorrection()
     ui::CurveEditorDialog correctionEditor{ui::CurveEditorDialog::Mode::Correction};
     correctionEditor.setCorrection(cable);
     QCOMPARE(correctionEditor.correction(), cable);
+}
+
+void AnalysisTest::harmonicFamiliesAreFound()
+{
+    // A 25 MHz clock seen at 8 of its harmonics, each a little off as a scan
+    // with a 240 kHz step reads it; a 27.12 MHz one at odd harmonics only, as
+    // a square wave has them; and three peaks belonging to neither.
+    std::vector<EmissionPeak> peaks;
+    const std::vector<std::pair<int, double>> clock{
+        {2, 0.05}, {3, -0.08}, {4, 0.1}, {6, -0.04}, {8, 0.07}, {9, -0.1}, {12, 0.02}, {16, -0.06}};
+    for (const auto& [n, offsetMhz] : clock) {
+        peaks.push_back(EmissionPeak{.frequency = megahertz(25.0 * n + offsetMhz),
+                                     .verdict = n < 8 ? Verdict::Fail : Verdict::Pass});
+    }
+    for (const int n : {3, 5, 7, 9, 11}) {
+        peaks.push_back(
+            EmissionPeak{.frequency = megahertz(27.12 * n + 0.03), .verdict = Verdict::Marginal});
+    }
+    for (const double stray : {97.3, 441.7, 871.4}) {
+        peaks.push_back(EmissionPeak{.frequency = megahertz(stray), .verdict = Verdict::Pass});
+    }
+
+    const auto families = findHarmonicFamilies(peaks, HarmonicSearch{.tolerance = kilohertz(250)});
+    QVERIFY(families.size() >= 2);
+
+    // The clock itself, not half of it, though half explains the same peaks.
+    const auto& first = families.front();
+    QVERIFY2(std::abs(toMegahertz(first.fundamental) - 25.0) < 0.02,
+             qPrintable(QString::number(toMegahertz(first.fundamental))));
+    QCOMPARE(first.members.size(), clock.size());
+    QCOMPARE(first.members.front().harmonic, 2);
+    QCOMPARE(first.members.back().harmonic, 16);
+    QCOMPARE(first.expected, 15);
+    QCOMPARE(first.failingOrMarginal(), 4); // harmonics 2, 3, 4 and 6
+
+    const auto& second = families[1];
+    QVERIFY2(std::abs(toMegahertz(second.fundamental) - 27.12) < 0.05,
+             qPrintable(QString::number(toMegahertz(second.fundamental))));
+    QCOMPARE(second.members.size(), std::size_t{5});
+    QCOMPARE(second.failingOrMarginal(), 5);
+
+    // No peak is in two families.
+    for (const auto& member : second.members) {
+        for (const auto& other : first.members) {
+            QVERIFY(member.peak.frequency != other.peak.frequency);
+        }
+    }
+}
+
+void AnalysisTest::scatteredPeaksMakeNoFamily()
+{
+    QVERIFY(findHarmonicFamilies({}, HarmonicSearch{.tolerance = kilohertz(250)}).empty());
+    // Two harmonics are not a family.
+    const std::vector<EmissionPeak> two{{.frequency = megahertz(50)}, {.frequency = megahertz(75)}};
+    QVERIFY(findHarmonicFamilies(two, HarmonicSearch{.tolerance = kilohertz(250)}).empty());
+    // Peaks with no common fundamental worth the name.
+    const std::vector<EmissionPeak> scattered{{.frequency = megahertz(31.7)},
+                                              {.frequency = megahertz(88.1)},
+                                              {.frequency = megahertz(143.9)},
+                                              {.frequency = megahertz(402.6)},
+                                              {.frequency = megahertz(719.3)}};
+    const auto families =
+        findHarmonicFamilies(scattered, HarmonicSearch{.tolerance = kilohertz(50)});
+    QVERIFY2(families.empty(),
+             qPrintable(families.empty()
+                            ? QString{}
+                            : QString::number(toMegahertz(families.front().fundamental))));
 }
 
 QTEST_MAIN(AnalysisTest)

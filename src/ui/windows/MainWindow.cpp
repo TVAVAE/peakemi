@@ -831,6 +831,11 @@ void MainWindow::createMenus()
         dialog->raise();
         dialog->activateWindow();
     });
+    auto* clock = toolsMenu->addAction(tr("Find the culprit &clock…"));
+    clock->setObjectName(QStringLiteral("actionFindClock"));
+    clock->setStatusTip(tr("Which peaks are harmonics of one fundamental: the clock, switcher or "
+                           "data line to look for on the board"));
+    connect(clock, &QAction::triggered, this, &MainWindow::showHarmonicFamilies);
     auto* calculator = toolsMenu->addAction(tr("EMC &calculator…"));
     calculator->setObjectName(QStringLiteral("actionCalculator"));
     calculator->setStatusTip(tr("Levels in every unit, another measurement distance, a reading "
@@ -2439,6 +2444,7 @@ void MainWindow::onRunFinished(const Session& session)
     m_dirty = true;
     updateActionStates();
     updateWindowTitle();
+    reportHarmonicFamilies();
 
     // File what was measured under the campaign test it was measured for.
     const auto campaignRun = std::exchange(m_campaignRun, CampaignRun::None);
@@ -3475,6 +3481,135 @@ void MainWindow::showPluginManager()
 void MainWindow::showAboutDialog()
 {
     AboutDialog dialog{this};
+    dialog.exec();
+}
+
+std::vector<HarmonicFamily> MainWindow::harmonicFamilies() const
+{
+    // The verified points with their verdicts, and the flagged peaks no point
+    // was verified at: within a scan step of each other they are one emission.
+    const auto& config = m_session.config;
+    const auto step = config.phase1Points > 1
+                          ? Hertz{config.span.width().value() / (config.phase1Points - 1)}
+                          : Hertz{0};
+    const Hertz tolerance = std::max(Hertz{step.value() * 3 / 2}, config.phase1Rbw);
+    std::vector<EmissionPeak> peaks;
+    peaks.reserve(m_session.results.size() + m_peaks.size());
+    const auto known = [&](Hertz frequency) {
+        return std::any_of(peaks.begin(), peaks.end(), [&](const EmissionPeak& peak) {
+            return std::abs(peak.frequency.value() - frequency.value()) <= tolerance.value();
+        });
+    };
+    for (const auto& point : m_session.results) {
+        if (!known(point.frequency)) {
+            peaks.push_back(EmissionPeak{.frequency = point.frequency, .verdict = point.verdict});
+        }
+    }
+    for (const auto& peak : m_peaks) {
+        if (!known(peak.frequency)) {
+            peaks.push_back(EmissionPeak{.frequency = peak.frequency, .verdict = peak.verdict});
+        }
+    }
+    return findHarmonicFamilies(std::move(peaks), HarmonicSearch{.tolerance = tolerance});
+}
+
+void MainWindow::reportHarmonicFamilies()
+{
+    const auto families = harmonicFamilies();
+    if (families.empty() || families.front().failingOrMarginal() < 2) {
+        return;
+    }
+    const auto& family = families.front();
+    log(tr("%1 of the peaks, %2 of them failing or marginal, are harmonics of %3 MHz: a clock, "
+           "switcher or data line there is the first suspect (Tools ▸ Find the culprit clock).")
+            .arg(family.members.size())
+            .arg(family.failingOrMarginal())
+            .arg(QLocale{}.toString(toMegahertz(family.fundamental), 'f', 3)));
+}
+
+void MainWindow::showHarmonicFamilies()
+{
+    if (m_session.results.empty() && m_peaks.empty()) {
+        QMessageBox::information(this,
+                                 tr("Find the culprit clock"),
+                                 tr("Run a scan first: the families are looked for among its "
+                                    "peaks and verified points."));
+        return;
+    }
+    const auto families = harmonicFamilies();
+    if (families.empty()) {
+        QMessageBox::information(
+            this,
+            tr("Find the culprit clock"),
+            tr("None of the peaks make a family: no three or more are harmonics of one "
+               "fundamental. They may each have a source of their own, or be the products of "
+               "two clocks mixing, which this does not look for."));
+        return;
+    }
+
+    QDialog dialog{this};
+    dialog.setObjectName(QStringLiteral("harmonicFamiliesDialog"));
+    dialog.setWindowTitle(tr("Find the culprit clock"));
+    dialog.resize(640, 320);
+    auto* layout = new QVBoxLayout{&dialog};
+    auto* intro = new QLabel{tr("Peaks that are harmonics of one fundamental, the most convincing "
+                                "first. The fundamental is the frequency to look for on the "
+                                "board: a crystal, a clock line, a switching converter."),
+                             &dialog};
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+
+    auto* table = new QTableWidget{static_cast<int>(families.size()), 4, &dialog};
+    table->setObjectName(QStringLiteral("harmonicFamiliesTable"));
+    table->setHorizontalHeaderLabels(
+        {tr("Fundamental"), tr("Peaks"), tr("Failing or marginal"), tr("Harmonics")});
+    table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setStretchLastSection(true);
+    for (std::size_t row = 0; row < families.size(); ++row) {
+        const auto& family = families[row];
+        QStringList numbers;
+        for (const auto& member : family.members) {
+            numbers.append(QString::number(member.harmonic));
+        }
+        const auto r = static_cast<int>(row);
+        table->setItem(r,
+                       0,
+                       new QTableWidgetItem{tr("%1 MHz").arg(
+                           QLocale{}.toString(toMegahertz(family.fundamental), 'f', 3))});
+        table->setItem(
+            r,
+            1,
+            new QTableWidgetItem{
+                tr("%1 of %2 harmonics").arg(family.members.size()).arg(family.expected)});
+        table->setItem(r, 2, new QTableWidgetItem{QString::number(family.failingOrMarginal())});
+        table->setItem(r, 3, new QTableWidgetItem{numbers.join(QStringLiteral(", "))});
+    }
+    table->resizeColumnsToContents();
+    table->selectRow(0);
+    layout->addWidget(table, 1);
+
+    auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, &dialog};
+    auto* mark = buttons->addButton(tr("Mark on the graph"), QDialogButtonBox::ActionRole);
+    mark->setObjectName(QStringLiteral("markFamily"));
+    auto* clear = buttons->addButton(tr("Clear the marks"), QDialogButtonBox::ResetRole);
+    const auto markSelected = [this, table, families] {
+        const int row = table->currentRow();
+        if (row < 0 || row >= static_cast<int>(families.size())) {
+            return;
+        }
+        const auto fundamental = families[static_cast<std::size_t>(row)].fundamental;
+        m_plot->setHarmonics(static_cast<double>(fundamental.value()));
+        log(tr("Harmonics of %1 MHz marked on the graph.")
+                .arg(QLocale{}.toString(toMegahertz(fundamental), 'f', 3)));
+    };
+    connect(mark, &QPushButton::clicked, &dialog, markSelected);
+    connect(table, &QTableWidget::cellDoubleClicked, &dialog, markSelected);
+    connect(clear, &QPushButton::clicked, &dialog, [this] { m_plot->setHarmonics(std::nullopt); });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
     dialog.exec();
 }
 

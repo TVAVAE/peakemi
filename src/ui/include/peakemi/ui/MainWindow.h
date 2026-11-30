@@ -1,5 +1,6 @@
 #pragma once
 
+#include <peakemi/core/HarmonicFamilies.h>
 #include <peakemi/core/IReportRenderer.h>
 #include <peakemi/core/MeasurementEngine.h>
 #include <peakemi/core/PeakDetector.h>
@@ -194,6 +195,12 @@ private:
     void storeSetup(const TestSetup& setup);
     void log(const QString& message);
     [[nodiscard]] bool confirmDiscardChanges();
+    /// The harmonic families among the session's peaks and verified points.
+    [[nodiscard]] std::vector<HarmonicFamily> harmonicFamilies() const;
+    /// Tools > Find the culprit clock: the families, one to mark on the graph.
+    void showHarmonicFamilies();
+    /// After a run: a line in the log when most of what fails is one family.
+    void reportHarmonicFamilies();
     /// What is new, and on Windows the installer fetched, checked and run.
     void offerUpdate(const ReleaseInfo& release);
     /// Save or discard the session, start the installer and close PeakEmi;
