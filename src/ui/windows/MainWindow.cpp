@@ -2835,6 +2835,7 @@ void MainWindow::chooseBench(int index)
         m_session.meta.testSetup.clear();
         QSettings{}.remove(QStringLiteral("bench/setupId"));
         refreshInstrumentButton();
+        refreshLimitChoice();
         return;
     }
     applySetupToSession(m_benches[static_cast<std::size_t>(index - 1)]);
@@ -2847,7 +2848,21 @@ void MainWindow::refreshLimitChoice()
     // From the settings themselves: they are what the next run uses.
     const auto limits = m_configDock->configuration().limits;
     int select = -1;
-    const auto names = builtInLimitLineNames();
+    // Only the standards of the set-up's kind: a conducted set-up offers
+    // conducted limits, a radiated one radiated limits.
+    const auto kind =
+        m_session.setup ? limitKindOf(m_session.setup->method) : std::optional<EmissionKind>{};
+    auto names = builtInLimitLineNames();
+    if (kind) {
+        std::erase_if(names, [&kind](const std::string& name) {
+            const auto limit = builtInLimitLine(name);
+            return limit && limit->kind != *kind;
+        });
+    }
+    m_benchLimit->setToolTip(!kind ? tr("The limit lines this run is judged against")
+                             : *kind == EmissionKind::Conducted
+                                 ? tr("Conducted limits only: the set-up measures on the cables")
+                                 : tr("Radiated limits only: the set-up measures the field"));
     const auto inCatalogue = [&names](const QString& name) {
         return std::ranges::find(names, name.toStdString()) != names.end();
     };
@@ -2881,10 +2896,18 @@ void MainWindow::refreshLimitChoice()
     if (select < 0) {
         // Not one catalogue limit: say what it is, and leave changing it to
         // the run settings.
-        const QString text = limits.empty() ? tr("No limit line")
-                             : limits.size() == 1
-                                 ? QString::fromStdString(limits.front().name)
-                                 : tr("%n limit lines", nullptr, static_cast<int>(limits.size()));
+        QString text = limits.empty() ? tr("No limit line")
+                       : limits.size() == 1
+                           ? QString::fromStdString(limits.front().name)
+                           : tr("%n limit lines", nullptr, static_cast<int>(limits.size()));
+        // One of the other kind, left from before the set-up was chosen.
+        const bool otherKind = kind && std::ranges::any_of(limits, [&kind](const LimitLine& limit) {
+                                   return limit.kind != *kind;
+                               });
+        if (otherKind) {
+            text = *kind == EmissionKind::Conducted ? tr("%1 – not conducted, choose one").arg(text)
+                                                    : tr("%1 – not radiated, choose one").arg(text);
+        }
         m_benchLimit->insertItem(0, text);
         select = 0;
     }

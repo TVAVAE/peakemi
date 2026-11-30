@@ -281,16 +281,26 @@ void WorkflowTest::choosingASetupPreparesTheWholeMeasurement()
     QCOMPARE(window.session().setup->id, bench.id);
     QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
 
-    // Picking a limit in the bar changes the run's limit.
-    const int radiated = limit->findText(QStringLiteral("CISPR 32 Class B radiated 10 m (QP)"));
-    QVERIFY(radiated >= 0);
-    limit->setCurrentIndex(radiated);
-    emit limit->activated(radiated);
-    QCOMPARE(config->configuration().limits.size(), std::size_t{1});
-    QCOMPARE(config->configuration().limits.front().name,
-             std::string{"CISPR 32 Class B radiated 10 m (QP)"});
+    // A conducted bench offers conducted limits only.
+    QVERIFY(limit->count() > 1);
+    for (int i = 0; i < limit->count(); ++i) {
+        const auto name = limit->itemText(i);
+        if (const auto line = builtInLimitLine(name.toStdString())) {
+            QVERIFY2(line->kind == EmissionKind::Conducted, qPrintable(name));
+        }
+    }
+    QCOMPARE(limit->findText(QStringLiteral("CISPR 32 Class B radiated 10 m (QP)")), -1);
 
-    // And on the plot only its line: the conducted one chosen before is gone.
+    // Picking a limit in the bar changes the run's limit.
+    const QString other = QStringLiteral("CISPR 32 Class A conducted (QP)");
+    const int index = limit->findText(other);
+    QVERIFY2(index >= 0, "a second conducted limit");
+    limit->setCurrentIndex(index);
+    emit limit->activated(index);
+    QCOMPARE(config->configuration().limits.size(), std::size_t{1});
+    QCOMPARE(config->configuration().limits.front().name, other.toStdString());
+
+    // And on the plot only its line: the one chosen before is gone.
     auto* plot = window.findChild<ui::PainterPlotBackend*>();
     QVERIFY(plot != nullptr);
     QStringList limits;
@@ -299,7 +309,12 @@ void WorkflowTest::choosingASetupPreparesTheWholeMeasurement()
             limits << id;
         }
     }
-    QCOMPARE(limits, QStringList{QStringLiteral("limit:CISPR 32 Class B radiated 10 m (QP)")});
+    QCOMPARE(limits, QStringList{QStringLiteral("limit:") + other});
+
+    // Without a set-up, every limit is offered again.
+    benches->setCurrentIndex(0);
+    emit benches->activated(0);
+    QVERIFY(limit->findText(QStringLiteral("CISPR 32 Class B radiated 10 m (QP)")) >= 0);
 }
 
 void WorkflowTest::everyLimitInTheBarIsDrawnOverItsBand()

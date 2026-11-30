@@ -79,6 +79,7 @@ class SetupTest : public QObject
 
 private slots:
     void flatCorrectionCoversEveryAnalyzer();
+    void eachMethodHasItsKindOfLimit();
     void chainSumsItsCorrections();
     void validationNamesTheBrokenDevice();
     void setupIsRecoveredFromATest();
@@ -589,6 +590,18 @@ void SetupTest::sheetDrawsTheDiagramAndListsOnlyWhatIsInUse()
     QVERIFY(html.contains(QStringLiteral("Conducted – AC mains LISN")));
     QVERIFY(!html.contains(QStringLiteral("TBFL1")));
     QVERIFY(!html.contains(QStringLiteral("EXPIRED")));
+}
+
+void SetupTest::eachMethodHasItsKindOfLimit()
+{
+    QCOMPARE(limitKindOf(SetupMethod::LisnAc), std::optional{EmissionKind::Conducted});
+    QCOMPARE(limitKindOf(SetupMethod::LisnDc), std::optional{EmissionKind::Conducted});
+    QCOMPARE(limitKindOf(SetupMethod::CurrentProbe), std::optional{EmissionKind::Conducted});
+    QCOMPARE(limitKindOf(SetupMethod::Antenna), std::optional{EmissionKind::Radiated});
+    QCOMPARE(limitKindOf(SetupMethod::TemCell), std::optional{EmissionKind::Radiated});
+    // Relative readings, or a chain that could be either: every limit.
+    QVERIFY(!limitKindOf(SetupMethod::NearFieldProbe).has_value());
+    QVERIFY(!limitKindOf(SetupMethod::Custom).has_value());
 }
 
 QTEST_MAIN(SetupTest)

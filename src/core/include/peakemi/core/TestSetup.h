@@ -5,6 +5,7 @@
 #include <peakemi/core/Equipment.h>
 #include <peakemi/core/Error.h>
 #include <peakemi/core/ITransport.h>
+#include <peakemi/core/LimitLine.h>
 #include <peakemi/core/RunConfiguration.h>
 #include <peakemi/core/Time.h>
 
@@ -35,6 +36,11 @@ enum class SetupMethod : std::uint8_t
 [[nodiscard]] std::optional<SetupMethod> setupMethodFromKey(std::string_view key);
 /// "Conducted – AC mains LISN", "Radiated – antenna", ...
 [[nodiscard]] std::string_view setupMethodName(SetupMethod method);
+/// The kind of limit a set-up measures against: conducted for the LISNs and
+/// the current probe, radiated for the antenna and the TEM cell. None for a
+/// near-field probe, whose readings are relative and judged by no standard,
+/// and for a custom chain, which could be either.
+[[nodiscard]] std::optional<EmissionKind> limitKindOf(SetupMethod method);
 [[nodiscard]] std::vector<SetupMethod> setupMethods();
 [[nodiscard]] TestKind kindOf(SetupMethod method);
 /// The method a set-up of @p kind without one is taken to use.

@@ -49,7 +49,10 @@ whole measurement. Its corrections go into the run, and when the set-up knows th
 run settings (limit lines, span, bandwidths, detectors, peak search, dwell) and its analyzer,
 which is connected straight away. Next to it the instrument button connects the set-up's
 analyzer (or opens the list of instruments when it has none), and the limit picker changes the
-limit line for the run. PeakEmi starts on the set-up chosen last, ready but not yet connected.
+limit line for the run. The picker offers only the standards that fit the set-up: conducted
+limits for the LISNs and the current probe, radiated ones for the antenna and the TEM cell; a
+near-field probe, a custom chain or no set-up offers them all. PeakEmi starts on the set-up
+chosen last, ready but not yet connected.
 
 A set-up learns its analyzer and its run settings from the main window: connect the analyzer,
 or adjust **Settings…**, and press **Save to set-up** in that dialog. The library shows what a

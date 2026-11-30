@@ -120,6 +120,23 @@ std::string_view setupMethodName(SetupMethod method)
     return "Custom chain";
 }
 
+std::optional<EmissionKind> limitKindOf(SetupMethod method)
+{
+    switch (method) {
+        case SetupMethod::LisnAc:
+        case SetupMethod::LisnDc:
+        case SetupMethod::CurrentProbe:
+            return EmissionKind::Conducted;
+        case SetupMethod::Antenna:
+        case SetupMethod::TemCell:
+            return EmissionKind::Radiated;
+        case SetupMethod::NearFieldProbe:
+        case SetupMethod::Custom:
+            return std::nullopt;
+    }
+    return std::nullopt;
+}
+
 std::vector<SetupMethod> setupMethods()
 {
     return {SetupMethod::LisnAc,
