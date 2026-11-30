@@ -9,7 +9,7 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.8.0] – 2026-11-30
 
 Live sweeping with a waterfall for debugging, a check that the bench sees what it judges,
 before/after and H/V comparisons, measurement uncertainty in the verdict, radio bands on the
