@@ -228,6 +228,20 @@ back and deletes; this is written from the FSL operating manual and still to be 
 instrument. The simulated analyzer returns a small made-up screen; other analyzers say they
 cannot yet.
 
+## Known emissions
+
+An emission found once need not be worked out again. Select its point in the results and press
+**Name…**: give it a name, and choose whether it is that emission alone or a fundamental with
+all its harmonics -- when the clock finder sees the point in a family, the dialog suggests the
+family's fundamental. From then on every run names the points that are that emission in the
+results' *Known as* column, and the report lists them under *Known emissions*; the name is
+kept with each point, so a report says what was known when it was measured.
+
+A peak counts as the emission within the run's frequency step (or the tolerance set for it in
+*Tools ▸ Known emissions…*); a harmonic also within a clock's 100 ppm, up to the 100th harmonic,
+never so wide that two harmonics overlap. The list is kept in `known-emissions.json` beside the
+set-up library, so a team that shares that folder shares the names.
+
 ## How long a run will take
 
 Next to **Start** stands how long the run would take with the settings as they are, worked out

@@ -49,6 +49,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSettings>
 #include <QStandardPaths>
 #include <QTableWidget>
@@ -154,6 +155,7 @@ private slots:
     void theFixJournalFollowsTheRuns();
     void aSteadySpectrumIsNotCaught();
     void theRunTimeIsShownBeforeStarting();
+    void aNamedEmissionIsKnownFromThenOn();
     void theLiveViewServesTheSpectrumReadOnly();
     void updateVersionsAndChecksumsAreRead();
     void anUpdateIsDownloadedAndCheckedBeforeUse();
@@ -1078,6 +1080,68 @@ void WorkflowTest::theFixJournalFollowsTheRuns()
     QVERIFY(window.session().fixes.front().gainDb().has_value());
     QVERIFY2(logDock->logText().contains(QStringLiteral("Fix journal: Ferrite on the USB cable")),
              qPrintable(logDock->logText().right(400)));
+}
+
+void WorkflowTest::aNamedEmissionIsKnownFromThenOn()
+{
+    QTemporaryDir folder;
+    QVERIFY(folder.isValid());
+    QSettings{}.setValue(QStringLiteral("setups/directory"), folder.path());
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* results = window.findChild<ui::ResultsDock*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    QVERIFY(instruments != nullptr && config != nullptr && results != nullptr && start != nullptr);
+
+    RunConfiguration run;
+    run.span = FrequencyRange{megahertz(30), megahertz(300)};
+    run.phase1Points = 2001;
+    run.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    run.verificationDetector = Detector::QuasiPeak;
+    run.dwellTime = std::chrono::milliseconds{20};
+    run.verificationSpan = Hertz{0};
+    config->setConfiguration(run);
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+    start->trigger();
+    QVERIFY(waitUntil([&] { return start->isEnabled() && !results->points().empty(); }, 60000));
+
+    // The simulated 48 MHz clock, named from its first harmonic: the dialog
+    // offers it as a family, since the clock finder sees one.
+    const auto clock = std::ranges::find_if(window.session().results, [](const auto& point) {
+        return std::abs(toMegahertz(point.frequency) - 48.0) < 0.2;
+    });
+    QVERIFY(clock != window.session().results.end());
+    QTimer::singleShot(200, &window, [&] {
+        auto* dialog = window.findChild<QDialog*>(QStringLiteral("nameEmissionDialog"));
+        if (dialog == nullptr) {
+            return;
+        }
+        dialog->findChild<QLineEdit*>(QStringLiteral("emissionName"))
+            ->setText(QStringLiteral("Board clock"));
+        QVERIFY(dialog->findChild<QRadioButton*>(QStringLiteral("emissionHarmonics"))->isChecked());
+        dialog->accept();
+    });
+    emit results->nameRequested(clock->frequency);
+
+    // Its harmonics are known as it now, here and in the next session.
+    int named = 0;
+    for (const auto& point : window.session().results) {
+        if (point.knownAs.starts_with("Board clock")) {
+            ++named;
+        }
+    }
+    QVERIFY2(named >= 3, qPrintable(QString::number(named)));
+    QVERIFY(QFile::exists(QDir{folder.path()}.filePath(QStringLiteral("known-emissions.json"))));
+    QSettings{}.remove(QStringLiteral("setups/directory"));
 }
 
 void WorkflowTest::theRunTimeIsShownBeforeStarting()

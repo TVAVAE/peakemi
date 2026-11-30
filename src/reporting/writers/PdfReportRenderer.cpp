@@ -588,6 +588,39 @@ Status PdfReportRenderer::render(const Session& session,
         }
     }
 
+    // --- Known emissions -----------------------------------------------------------
+    {
+        std::vector<const MeasurementPoint*> known;
+        for (const auto& point : session.results) {
+            if (!point.knownAs.empty()) {
+                known.push_back(&point);
+            }
+        }
+        if (!known.empty()) {
+            cursor.advance(3.0);
+            cursor.text(QObject::tr("Known emissions"), headingFont);
+            const std::array<QString, 7> knownHeaders{QObject::tr("Frequency [MHz]"),
+                                                      QObject::tr("Known as"),
+                                                      QString{},
+                                                      QString{},
+                                                      QObject::tr("Margin [dB]"),
+                                                      QObject::tr("Detector"),
+                                                      QObject::tr("Verdict")};
+            drawRow(knownHeaders, QColor{0xEE, 0xEE, 0xEE}, keyFont);
+            for (const auto* point : known) {
+                drawRow({number(toMegahertz(point->frequency), 4),
+                         QString::fromStdString(point->knownAs),
+                         QString{},
+                         QString{},
+                         number(point->marginDb, 1),
+                         qs(detectorKey(point->detector)),
+                         qs(verdictKey(point->verdict)).toUpper()},
+                        verdictColour(point->verdict),
+                        tableFont);
+            }
+        }
+    }
+
     // --- Caught intermittent emissions ---------------------------------------------
     if (!session.catches.empty()) {
         cursor.advance(3.0);

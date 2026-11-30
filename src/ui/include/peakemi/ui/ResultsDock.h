@@ -44,6 +44,8 @@ signals:
     void pointSelected(peakemi::Hertz frequency);
     /// The user asked for the selected points to be measured again.
     void remeasureRequested(std::vector<peakemi::Hertz> frequencies);
+    /// The user wants the selected point's emission named, to be known from now on.
+    void nameRequested(peakemi::Hertz frequency);
 
 private:
     void updateSummary();
@@ -54,6 +56,7 @@ private:
     QTableView* m_view{nullptr};
     QLabel* m_summary{nullptr};
     QPushButton* m_remeasure{nullptr};
+    QPushButton* m_name{nullptr};
     bool m_remeasureEnabled{false};
 };
 

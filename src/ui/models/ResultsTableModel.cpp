@@ -227,6 +227,8 @@ QVariant ResultsTableModel::data(const QModelIndex& index, int role) const
             }
             return point->ambient ? tr("%1 · ambient").arg(translatedVerdict(point->verdict))
                                   : translatedVerdict(point->verdict);
+        case KnownAsColumn:
+            return QString::fromStdString(point->knownAs);
         case DetectorColumn:
             return translatedDetector(point->detector);
         case BandwidthColumn:
@@ -260,6 +262,8 @@ QVariant ResultsTableModel::headerData(int section, Qt::Orientation orientation,
             return tr("Margin [dB]");
         case VerdictColumn:
             return tr("Verdict");
+        case KnownAsColumn:
+            return tr("Known as");
         case DetectorColumn:
             return tr("Detector");
         case BandwidthColumn:

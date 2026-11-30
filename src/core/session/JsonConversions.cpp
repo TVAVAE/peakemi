@@ -334,7 +334,8 @@ Json toJson(const MeasurementPoint& value)
                 {"pass", value.pass},
                 {"ambient", value.ambient},
                 {"position", value.position},
-                {"uncertainty_allowance_db", value.uncertaintyAllowanceDb}};
+                {"uncertainty_allowance_db", value.uncertaintyAllowanceDb},
+                {"known_as", value.knownAs}};
 }
 
 Result<MeasurementPoint> measurementPointFromJson(const Json& json)
@@ -369,6 +370,7 @@ Result<MeasurementPoint> measurementPointFromJson(const Json& json)
     point.ambient = get<bool>(json, "ambient", false);
     point.position = get<std::string>(json, "position", {});
     point.uncertaintyAllowanceDb = get<double>(json, "uncertainty_allowance_db", 0.0);
+    point.knownAs = get<std::string>(json, "known_as", {});
     return point;
 }
 

@@ -4,6 +4,7 @@
 #include <peakemi/core/BenchCheck.h>
 #include <peakemi/core/Capabilities.h>
 #include <peakemi/core/Comparison.h>
+#include <peakemi/core/KnownEmissions.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/RunConfiguration.h>
 #include <peakemi/core/SessionSerializer.h>
@@ -109,6 +110,7 @@ private slots:
     void jsonRoundTripPreservesEverything();
     void theFixJournalRecordsWhatEachFixGained();
     void anIntermittentEmissionIsCaught();
+    void knownEmissionsNameThePeaks();
     void newerSchemaIsRejected();
     void garbageIsRejected();
     void missingLimitIsStoredAsNull();
@@ -745,6 +747,54 @@ void SessionTest::anIntermittentEmissionIsCaught()
     QCOMPARE(restored->catches.front().marginDb, over->marginDb);
     QCOMPARE(restored->catches.front().sweep.amplitudes, over->sweep.amplitudes);
     QCOMPARE(restored->catches.back().at, now);
+}
+
+void SessionTest::knownEmissionsNameThePeaks()
+{
+    const std::vector<KnownEmission> known{
+        {.name = "DC-DC 450 kHz", .frequency = kilohertz(450), .harmonics = true},
+        {.name = "USB 480 MHz", .frequency = megahertz(480), .tolerance = megahertz(1)},
+        {.name = "CPU clock 25 MHz", .frequency = megahertz(25), .harmonics = true}};
+    const Hertz tolerance = kilohertz(250);
+
+    // The emission itself, within its own tolerance.
+    auto match = identifyEmission(megahertz(480.6), known, tolerance);
+    QVERIFY(match.has_value());
+    QCOMPARE(match->label(), std::string{"USB 480 MHz"});
+    // A harmonic: the fourth of 25 MHz, a little off as a scan reads it.
+    match = identifyEmission(megahertz(100.12), known, tolerance);
+    QVERIFY(match.has_value());
+    QCOMPARE(match->harmonic, 4);
+    QCOMPARE(match->label(), std::string{"CPU clock 25 MHz ×4"});
+    // The 40th harmonic, allowing the clock its 100 ppm.
+    QVERIFY(identifyEmission(megahertz(1000.3), known, tolerance).has_value());
+    // Nothing near.
+    QVERIFY(!identifyEmission(megahertz(137.3), known, tolerance).has_value());
+
+    std::vector<MeasurementPoint> points(3);
+    points[0].frequency = megahertz(75.05);
+    points[1].frequency = megahertz(137.3);
+    points[1].knownAs = "stale";
+    points[2].frequency = kilohertz(1350);
+    QCOMPARE(nameKnownEmissions(points, known, tolerance), 2);
+    QCOMPARE(points[0].knownAs, std::string{"CPU clock 25 MHz ×3"});
+    QVERIFY(points[1].knownAs.empty());
+    QCOMPARE(points[2].knownAs, std::string{"DC-DC 450 kHz ×3"});
+
+    // The library file, and the name kept with the point in the session.
+    QTemporaryDir folder;
+    const auto path = folder.filePath(QStringLiteral("known-emissions.json"));
+    QVERIFY(loadKnownEmissions(path).has_value()); // no file yet: empty
+    QVERIFY(saveKnownEmissions(path, known).has_value());
+    const auto loaded = loadKnownEmissions(path);
+    QVERIFY(loaded.has_value());
+    QCOMPARE(*loaded, known);
+
+    Session session = Session::createNew("test");
+    session.results = points;
+    const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
+    QVERIFY(restored.has_value());
+    QCOMPARE(restored->results.front().knownAs, std::string{"CPU clock 25 MHz ×3"});
 }
 
 void SessionTest::isoTimestampsRoundTrip()

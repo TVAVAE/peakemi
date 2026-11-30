@@ -60,6 +60,7 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QDockWidget>
+#include <QDoubleSpinBox>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -82,6 +83,7 @@
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QRadioButton>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStandardPaths>
@@ -900,6 +902,10 @@ void MainWindow::createMenus()
         tr("Show the spectrum as a web page on the lab network, to watch on a tablet or phone "
            "beside the equipment; read-only"));
     connect(m_liveViewAction, &QAction::toggled, this, &MainWindow::toggleLiveView);
+    auto* known = toolsMenu->addAction(tr("&Known emissions…"));
+    known->setObjectName(QStringLiteral("actionKnownEmissions"));
+    known->setStatusTip(tr("The emissions named so far, which every run recognises"));
+    connect(known, &QAction::triggered, this, &MainWindow::showKnownEmissions);
     auto* clock = toolsMenu->addAction(tr("Find the culprit &clock…"));
     clock->setObjectName(QStringLiteral("actionFindClock"));
     clock->setStatusTip(tr("Which peaks are harmonics of one fundamental: the clock, switcher or "
@@ -1201,6 +1207,7 @@ void MainWindow::createDocks()
     });
     connect(m_tracesDock, &TracesDock::statusMessage, this, &MainWindow::log);
     connect(m_resultsDock, &ResultsDock::remeasureRequested, this, &MainWindow::verifyFrequencies);
+    connect(m_resultsDock, &ResultsDock::nameRequested, this, &MainWindow::nameEmission);
     connect(m_plot, &PainterPlotBackend::measurePeakRequested, this, [this](double frequency) {
         verifyFrequencies({Hertz{static_cast<std::int64_t>(std::llround(frequency))}});
     });
@@ -2654,6 +2661,7 @@ void MainWindow::onRunFinished(const Session& session)
     updateActionStates();
     updateWindowTitle();
     reportHarmonicFamilies();
+    nameSessionPoints();
     recordFixes();
 
     // File what was measured under the campaign test it was measured for.
@@ -3889,6 +3897,197 @@ void MainWindow::showCatches()
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);
     dialog.exec();
+}
+
+QString MainWindow::knownEmissionsPath()
+{
+    return QDir{setupLibraryDirectory()}.filePath(QStringLiteral("known-emissions.json"));
+}
+
+void MainWindow::nameSessionPoints()
+{
+    if (auto loaded = loadKnownEmissions(knownEmissionsPath())) {
+        m_knownEmissions = std::move(*loaded);
+    }
+    if (m_session.results.empty()) {
+        return;
+    }
+    const auto& config = m_session.config;
+    const auto step = config.phase1Points > 1
+                          ? Hertz{config.span.width().value() / (config.phase1Points - 1)}
+                          : Hertz{0};
+    const Hertz tolerance = std::max(Hertz{step.value() * 3 / 2}, config.phase1Rbw);
+    const auto before = m_session.results;
+    const int named = nameKnownEmissions(m_session.results, m_knownEmissions, tolerance);
+    if (m_session.results != before) {
+        m_resultsDock->setPoints(m_session.results);
+        m_dirty = true;
+    }
+    if (named > 0) {
+        log(tr("%n point(s) are known emissions; the results say which.", nullptr, named));
+    }
+}
+
+void MainWindow::nameEmission(Hertz frequency)
+{
+    // A family the clock finder sees this point in is offered as harmonics.
+    std::optional<Hertz> fundamental;
+    for (const auto& family : harmonicFamilies()) {
+        for (const auto& member : family.members) {
+            if (member.peak.frequency == frequency) {
+                fundamental = family.fundamental;
+            }
+        }
+    }
+
+    QDialog dialog{this};
+    dialog.setObjectName(QStringLiteral("nameEmissionDialog"));
+    dialog.setWindowTitle(tr("Name this emission"));
+    auto* form = new QFormLayout{&dialog};
+    auto* name = new QLineEdit{&dialog};
+    name->setObjectName(QStringLiteral("emissionName"));
+    name->setPlaceholderText(tr("USB 480 MHz, DC-DC converter, CPU clock…"));
+    auto* single = new QRadioButton{
+        tr("This emission, at %1 MHz").arg(QLocale{}.toString(toMegahertz(frequency), 'f', 4)),
+        &dialog};
+    auto* family = new QRadioButton{&dialog};
+    family->setObjectName(QStringLiteral("emissionHarmonics"));
+    auto* fundamentalMhz = new QDoubleSpinBox{&dialog};
+    fundamentalMhz->setObjectName(QStringLiteral("emissionFundamental"));
+    fundamentalMhz->setDecimals(4);
+    fundamentalMhz->setRange(0.001, 100000.0);
+    fundamentalMhz->setSuffix(QStringLiteral(" MHz"));
+    fundamentalMhz->setValue(toMegahertz(fundamental.value_or(frequency)));
+    family->setText(fundamental ? tr("Harmonics of a fundamental -- the clock finder sees it as "
+                                     "one of a family")
+                                : tr("Harmonics of a fundamental"));
+    (fundamental ? family : single)->setChecked(true);
+    auto* note = new QLineEdit{&dialog};
+    note->setPlaceholderText(tr("Where it comes from, what it is"));
+    form->addRow(tr("Name"), name);
+    form->addRow(single);
+    form->addRow(family);
+    form->addRow(tr("Fundamental"), fundamentalMhz);
+    form->addRow(tr("Note"), note);
+    auto* buttons = new QDialogButtonBox{QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog};
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, [&] {
+        if (name->text().trimmed().isEmpty()) {
+            name->setFocus();
+            return;
+        }
+        dialog.accept();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    form->addRow(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    KnownEmission emission;
+    emission.name = name->text().trimmed().toStdString();
+    emission.note = note->text().trimmed().toStdString();
+    emission.harmonics = family->isChecked();
+    emission.frequency = emission.harmonics ? megahertz(fundamentalMhz->value()) : frequency;
+    if (auto loaded = loadKnownEmissions(knownEmissionsPath())) {
+        m_knownEmissions = std::move(*loaded);
+    }
+    m_knownEmissions.push_back(emission);
+    if (auto saved = saveKnownEmissions(knownEmissionsPath(), m_knownEmissions); !saved) {
+        QMessageBox::warning(
+            this, tr("Name this emission"), QString::fromStdString(saved.error().message()));
+        return;
+    }
+    log(tr("Known from now on: %1.").arg(name->text().trimmed()));
+    nameSessionPoints();
+}
+
+void MainWindow::showKnownEmissions()
+{
+    if (auto loaded = loadKnownEmissions(knownEmissionsPath())) {
+        m_knownEmissions = std::move(*loaded);
+    }
+    QDialog dialog{this};
+    dialog.setObjectName(QStringLiteral("knownEmissionsDialog"));
+    dialog.setWindowTitle(tr("Known emissions"));
+    dialog.resize(760, 380);
+    auto* layout = new QVBoxLayout{&dialog};
+    auto* intro = new QLabel{tr("Named once, recognised in every run from then on. Kept in %1, "
+                                "beside the set-ups, so a shared set-up folder shares these too.")
+                                 .arg(QDir::toNativeSeparators(knownEmissionsPath())),
+                             &dialog};
+    intro->setWordWrap(true);
+    layout->addWidget(intro);
+    auto* table = new QTableWidget{static_cast<int>(m_knownEmissions.size()), 5, &dialog};
+    table->setObjectName(QStringLiteral("knownEmissionsTable"));
+    table->setHorizontalHeaderLabels(
+        {tr("Name"), tr("Frequency [MHz]"), tr("Harmonics"), tr("Tolerance [kHz]"), tr("Note")});
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setStretchLastSection(true);
+    const auto fill = [table](int row, const KnownEmission& emission) {
+        table->setItem(row, 0, new QTableWidgetItem{QString::fromStdString(emission.name)});
+        table->setItem(
+            row, 1, new QTableWidgetItem{QString::number(toMegahertz(emission.frequency), 'f', 6)});
+        auto* harmonics = new QTableWidgetItem;
+        harmonics->setFlags(Qt::ItemIsUserCheckable | Qt::ItemIsEnabled | Qt::ItemIsSelectable);
+        harmonics->setCheckState(emission.harmonics ? Qt::Checked : Qt::Unchecked);
+        table->setItem(row, 2, harmonics);
+        table->setItem(
+            row,
+            3,
+            new QTableWidgetItem{
+                emission.tolerance > Hertz{0}
+                    ? QString::number(static_cast<double>(emission.tolerance.value()) / 1000.0)
+                    : QString{}});
+        table->setItem(row, 4, new QTableWidgetItem{QString::fromStdString(emission.note)});
+    };
+    for (std::size_t i = 0; i < m_knownEmissions.size(); ++i) {
+        fill(static_cast<int>(i), m_knownEmissions[i]);
+    }
+    table->resizeColumnsToContents();
+    layout->addWidget(table, 1);
+
+    auto* buttons =
+        new QDialogButtonBox{QDialogButtonBox::Save | QDialogButtonBox::Cancel, &dialog};
+    auto* remove = buttons->addButton(tr("Remove"), QDialogButtonBox::ActionRole);
+    connect(remove, &QPushButton::clicked, &dialog, [table] {
+        if (table->currentRow() >= 0) {
+            table->removeRow(table->currentRow());
+        }
+    });
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+
+    std::vector<KnownEmission> edited;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        const auto text = [table, row](int column) {
+            const auto* item = table->item(row, column);
+            return item != nullptr ? item->text().trimmed() : QString{};
+        };
+        bool ok = false;
+        const double megahertzAt = QLocale::c().toDouble(text(1), &ok);
+        if (text(0).isEmpty() || !ok || megahertzAt <= 0.0) {
+            continue; // a row left half filled in is dropped
+        }
+        const double kilohertzWide = QLocale::c().toDouble(text(3), &ok);
+        const auto* harmonics = table->item(row, 2);
+        edited.push_back(KnownEmission{.name = text(0).toStdString(),
+                                       .frequency = megahertz(megahertzAt),
+                                       .harmonics = harmonics != nullptr &&
+                                                    harmonics->checkState() == Qt::Checked,
+                                       .tolerance = ok ? kilohertz(kilohertzWide) : Hertz{0},
+                                       .note = text(4).toStdString()});
+    }
+    if (auto saved = saveKnownEmissions(knownEmissionsPath(), edited); !saved) {
+        QMessageBox::warning(
+            this, tr("Known emissions"), QString::fromStdString(saved.error().message()));
+        return;
+    }
+    m_knownEmissions = std::move(edited);
+    nameSessionPoints();
 }
 
 void MainWindow::showFixJournal()

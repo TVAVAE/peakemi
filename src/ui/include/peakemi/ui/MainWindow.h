@@ -2,6 +2,7 @@
 
 #include <peakemi/core/HarmonicFamilies.h>
 #include <peakemi/core/IReportRenderer.h>
+#include <peakemi/core/KnownEmissions.h>
 #include <peakemi/core/MeasurementEngine.h>
 #include <peakemi/core/PeakDetector.h>
 #include <peakemi/core/Session.h>
@@ -229,6 +230,14 @@ private:
     void requestEstimate();
     void showEstimate(
         qint64 scanMs, qint64 verifyMs, int segments, int peaks, int detectors, bool fromAnalyzer);
+    /// The known emissions: where the library file is, and naming the session's
+    /// points from it.
+    [[nodiscard]] static QString knownEmissionsPath();
+    void nameSessionPoints();
+    /// Results > Name: a known emission made of the point at @p frequency.
+    void nameEmission(Hertz frequency);
+    /// Tools > Known emissions: the library, to change or remove entries.
+    void showKnownEmissions();
     /// Run > Fix journal.
     void showFixJournal();
     /// After a run: the fixes waiting for one get its outcome, and the log says
@@ -329,6 +338,7 @@ private:
     std::optional<Trace> m_maxHold;
     QAction* m_followZoomAction{nullptr};
     QAction* m_probeToneAction{nullptr};
+    std::vector<KnownEmission> m_knownEmissions;
     bool m_runPending{false};
     QAction* m_catchAction{nullptr};
     QToolButton* m_catchStatus{nullptr};

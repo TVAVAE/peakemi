@@ -28,6 +28,7 @@ public:
         LimitColumn,
         MarginColumn,
         VerdictColumn,
+        KnownAsColumn,
         DetectorColumn,
         BandwidthColumn,
         DwellColumn,

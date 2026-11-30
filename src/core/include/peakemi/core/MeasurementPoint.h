@@ -41,6 +41,9 @@ struct MeasurementPoint
     /// What the lab's measurement uncertainty added before the point was
     /// judged: its margin and verdict include it, its level does not.
     double uncertaintyAllowanceDb{0.0};
+    /// The known emission it was taken for when it was measured -- "USB
+    /// 480 MHz", "CPU clock 25 MHz ×4" -- or empty.
+    std::string knownAs;
 
     friend bool operator==(const MeasurementPoint&, const MeasurementPoint&) = default;
 };

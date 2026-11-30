@@ -47,7 +47,19 @@ ResultsDock::ResultsDock(QWidget* parent) : QDockWidget{tr("Results"), parent}
     m_remeasure->setToolTip(tr("Measure the selected points again with the verification detector, "
                                "without a new scan -- e.g. after a change to the equipment under "
                                "test. The new values replace the old ones."));
+    m_name = new QPushButton{tr("Name…"), content};
+    m_name->setObjectName(QStringLiteral("nameEmission"));
+    m_name->setToolTip(tr("Name the selected point's emission -- \"USB 480 MHz\", \"CPU clock "
+                          "and its harmonics\" -- so every run from now on says what it is"));
+    connect(m_name, &QPushButton::clicked, this, [this] {
+        const auto rows = m_view->selectionModel()->selectedRows();
+        if (rows.size() == 1) {
+            emit nameRequested(
+                hertz(rows.front().data(ResultsTableModel::FrequencyRole).toLongLong()));
+        }
+    });
     footer->addWidget(m_summary, 1);
+    footer->addWidget(m_name);
     footer->addWidget(m_remeasure);
     layout->addLayout(footer);
     connect(m_remeasure, &QPushButton::clicked, this, [this] {
@@ -89,6 +101,7 @@ void ResultsDock::setRemeasureEnabled(bool enabled)
 void ResultsDock::updateRemeasureButton()
 {
     const auto count = m_view->selectionModel()->selectedRows().size();
+    m_name->setEnabled(count == 1);
     m_remeasure->setEnabled(m_remeasureEnabled && count > 0);
     m_remeasure->setText(count > 1 ? tr("Re-measure %1 selected").arg(count)
                                    : tr("Re-measure selected"));

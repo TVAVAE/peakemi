@@ -17,6 +17,11 @@ kept ready to offer upstream; they stay for the history.
   sweep in which something goes over the limit where it usually is under it, or rises well
   above its usual level, with the time; *Run ▸ Caught emissions…* lists them and shows any on
   the graph, and the report lists them too.
+- **Known emissions**: select a result and press *Name…* -- "USB 480 MHz", or a clock and all
+  its harmonics, which the dialog offers when the clock finder sees a family -- and every run from
+  then on names the points that are that emission, in a *Known as* column and in the report.
+  The names are kept beside the set-up library, so a shared set-up folder shares them; *Tools ▸
+  Known emissions…* changes or removes them.
 - **How long a run will take**, next to *Start*: the analyzer's own sweep time for each
   segment when one is connected and idle (on the FSL, `:SENSe:SWEep:TIME?` with the run's
   settings), the peaks to verify with each detector, and an allowance for the transfers; a rule
