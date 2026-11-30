@@ -200,6 +200,11 @@ jobs:
   release:
     name: Publish release
     needs: [verify-tag, package]
+    # Published once Windows and Linux are packaged, even when macOS is not:
+    # GitHub's macOS runners are sometimes not to be had for hours. Re-running
+    # the failed macOS job later runs this again, and its disk image joins the
+    # release that is already out.
+    if: ${{ !cancelled() && needs.verify-tag.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -209,6 +214,17 @@ jobs:
         with:
           path: artifacts
           merge-multiple: true
+
+      - name: Check Windows and Linux are there
+        run: |
+          set -euo pipefail
+          version="${{ needs.verify-tag.outputs.version }}"
+          for file in "PeakEmi-${version}-windows-x64-setup.exe"                       "PeakEmi-${version}-windows-x64.zip"                       "PeakEmi-${version}-linux-x86_64.AppImage"; do
+            test -s "artifacts/${file}" || { echo "::error::${file} was not built"; exit 1; }
+          done
+          if [ ! -s "artifacts/PeakEmi-${version}-macos-arm64.dmg" ]; then
+            echo "::warning::No macOS disk image yet; re-run the macOS job to add it."
+          fi
 
       # What PeakEmi's own updater checks a download against before running it.
       - name: Checksums
@@ -225,6 +241,8 @@ jobs:
           prerelease: ${{ needs.verify-tag.outputs.prerelease }}
           generate_release_notes: true
           files: artifacts/*
+          # A re-run adding the macOS image replaces the files of the same name.
+          overwrite_files: true
           body: |
             **Pre-compliance only.** PeakEmi produces indicative engineering data.
             Results are not an accredited compliance measurement.
