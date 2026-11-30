@@ -9,7 +9,10 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.9.0] – 2026-11-30
+
+Live follows the zoom, so a zoomed-in sweep takes seconds, and a Windows installer, after which
+PeakEmi finds and installs its own updates.
 
 ### Added
 
@@ -27,6 +30,8 @@ kept ready to offer upstream; they stay for the history.
   the SHA256SUMS the release now publishes, offers to save the session, and installs and
   restarts. A quiet check once a day at start-up shows a button in the status bar when there
   is one; *Check for updates at start-up* switches it off.
+  See [docs/updates.md](docs/updates.md), also for trying it against a release list of one's
+  own (`PEAKEMI_UPDATE_URL`).
 
 ## [0.8.0] – 2026-11-30
 

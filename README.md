@@ -277,7 +277,7 @@ there on its own. The last step renders pages of the sample reports and needs Py
   starts PeakEmi again; elsewhere it opens the release page. Once a day at start-up it looks
   quietly and shows a button in the status bar if there is one -- *Check for updates at
   start-up* switches that off. Only GitHub's public release list is read; nothing about you
-  or your measurements is sent.
+  or your measurements is sent. See [docs/updates.md](docs/updates.md).
 
 Not done yet: a notarised macOS disk image and signed Windows downloads, see
 [tasklist.md](tasklist.md).
