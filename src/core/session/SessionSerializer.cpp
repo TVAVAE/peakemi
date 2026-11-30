@@ -65,6 +65,26 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
                          {"unit", std::string{amplitudeUnitKey(map.unit)}},
                          {"spots", std::move(spots)}};
     }
+    const auto outcomeJson = [](const std::optional<FixOutcome>& outcome) {
+        if (!outcome) {
+            return Json(nullptr);
+        }
+        return Json{{"worst_margin_db", outcome->worstMarginDb},
+                    {"worst_frequency_hz", outcome->worstFrequency.value()},
+                    {"failing", outcome->failing},
+                    {"marginal", outcome->marginal}};
+    };
+    Json fixes = Json::array();
+    for (const auto& fix : session.fixes) {
+        const QByteArray photo{reinterpret_cast<const char*>(fix.photo.data()),
+                               static_cast<qsizetype>(fix.photo.size())};
+        fixes.push_back(Json{{"what", fix.what},
+                             {"note", fix.note},
+                             {"logged_at", toIso8601(fix.loggedAt)},
+                             {"photo_base64", photo.toBase64().toStdString()},
+                             {"before", outcomeJson(fix.before)},
+                             {"after", outcomeJson(fix.after)}});
+    }
     Json screens = Json::array();
     for (const auto& screen : session.screens) {
         const QByteArray bytes{reinterpret_cast<const char*>(screen.image.data()),
@@ -94,6 +114,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"warnings", session.warnings},
         {"bench_check", std::move(check)},
         {"near_field", std::move(nearField)},
+        {"fixes", std::move(fixes)},
         {"noise_floor", session.noiseFloor ? json_io::toJson(*session.noiseFloor) : Json(nullptr)},
         {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
@@ -203,6 +224,37 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
             }
         }
         session.nearField = std::move(map);
+    }
+    if (document.contains("fixes") && document.at("fixes").is_array()) {
+        const auto outcomeFrom = [](const Json& entry) -> std::optional<FixOutcome> {
+            if (!entry.is_object()) {
+                return std::nullopt;
+            }
+            return FixOutcome{.worstMarginDb = entry.value("worst_margin_db", 0.0),
+                              .worstFrequency =
+                                  Hertz{entry.value("worst_frequency_hz", std::int64_t{0})},
+                              .failing = entry.value("failing", 0),
+                              .marginal = entry.value("marginal", 0)};
+        };
+        for (const auto& entry : document.at("fixes")) {
+            FixAttempt fix;
+            fix.what = entry.value("what", std::string{});
+            fix.note = entry.value("note", std::string{});
+            fix.loggedAt =
+                fromIso8601(entry.value("logged_at", std::string{})).value_or(TimePoint{});
+            const auto encoded = entry.value("photo_base64", std::string{});
+            const auto photo = QByteArray::fromBase64(
+                QByteArray{encoded.data(), static_cast<qsizetype>(encoded.size())});
+            fix.photo.resize(static_cast<std::size_t>(photo.size()));
+            std::memcpy(fix.photo.data(), photo.constData(), fix.photo.size());
+            if (entry.contains("before")) {
+                fix.before = outcomeFrom(entry.at("before"));
+            }
+            if (entry.contains("after")) {
+                fix.after = outcomeFrom(entry.at("after"));
+            }
+            session.fixes.push_back(std::move(fix));
+        }
     }
     if (document.contains("bench_check") && document.at("bench_check").is_object()) {
         const auto& check = document.at("bench_check");

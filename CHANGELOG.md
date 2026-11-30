@@ -17,6 +17,9 @@ kept ready to offer upstream; they stay for the history.
   harmonics of one fundamental -- the crystal, clock line or switcher to look for on the board --
   with how many of each fail, and marks a family on the graph. After a run, the log names the
   fundamental when most of what fails is one family.
+- **Fix journal**: *Run ▸ Fix journal…* logs each fix tried -- what, a note, a photo -- with the
+  worst margin before it; the next run or re-measure records the margin after and what it
+  gained. Kept with the session, and listed in the report under *Fixes tried*.
 - **Live view on a tablet**: *Tools ▸ Live view on a tablet* shares the spectrum on screen as a
   web page on the lab network, refreshed every second, to watch on a tablet or phone beside the
   equipment. Read-only, off until switched on.

@@ -588,6 +588,74 @@ Status PdfReportRenderer::render(const Session& session,
         }
     }
 
+    // --- Fixes tried -------------------------------------------------------------
+    if (!session.fixes.empty()) {
+        cursor.advance(3.0);
+        cursor.text(QObject::tr("Fixes tried"), headingFont);
+        const auto marginOf = [](const std::optional<FixOutcome>& outcome) {
+            return outcome ? QObject::tr("%1 dB at %2 MHz")
+                                 .arg(number(outcome->worstMarginDb, 1))
+                                 .arg(number(toMegahertz(outcome->worstFrequency), 3))
+                           : QStringLiteral("—");
+        };
+        const std::array<QString, 7> fixHeaders{QObject::tr("#"),
+                                                QObject::tr("Fix"),
+                                                QObject::tr("Worst margin before"),
+                                                QObject::tr("After"),
+                                                QObject::tr("Gained [dB]"),
+                                                QObject::tr("Fail / marginal"),
+                                                QObject::tr("Photo")};
+        drawRow(fixHeaders, QColor{0xEE, 0xEE, 0xEE}, keyFont);
+        for (std::size_t i = 0; i < session.fixes.size(); ++i) {
+            const auto& fix = session.fixes[i];
+            const auto gain = fix.gainDb();
+            const QColor colour = !gain          ? QColor{Qt::white}
+                                  : *gain > 0.5  ? QColor{0xD5, 0xF5, 0xE3}
+                                  : *gain < -0.5 ? QColor{0xFA, 0xDB, 0xD8}
+                                                 : QColor{Qt::white};
+            drawRow(
+                {QString::number(i + 1),
+                 QString::fromStdString(fix.what),
+                 marginOf(fix.before),
+                 fix.awaitingRun() ? QObject::tr("not measured") : marginOf(fix.after),
+                 gain ? QStringLiteral("%1%2")
+                            .arg(*gain > 0.0 ? QStringLiteral("+") : QString{})
+                            .arg(*gain, 0, 'f', 1)
+                      : QStringLiteral("—"),
+                 fix.after
+                     ? QStringLiteral("%1 / %2").arg(fix.after->failing).arg(fix.after->marginal)
+                     : QStringLiteral("—"),
+                 fix.photo.empty() ? QString{} : QObject::tr("below")},
+                colour,
+                tableFont);
+        }
+        // The notes and photos, fix by fix, under the table.
+        for (std::size_t i = 0; i < session.fixes.size(); ++i) {
+            const auto& fix = session.fixes[i];
+            if (fix.note.empty() && fix.photo.empty()) {
+                continue;
+            }
+            cursor.advance(2.0);
+            cursor.text(QStringLiteral("%1. %2").arg(i + 1).arg(QString::fromStdString(fix.what)),
+                        keyFont,
+                        SmallLineHeightMm);
+            if (!fix.note.empty()) {
+                cursor.paragraph(QString::fromStdString(fix.note), smallFont);
+            }
+            QImage photo;
+            if (!fix.photo.empty() &&
+                photo.loadFromData(reinterpret_cast<const uchar*>(fix.photo.data()),
+                                   static_cast<int>(fix.photo.size())))
+            {
+                const QImage scaled =
+                    photo.scaledToWidth(cursor.width() / 2, Qt::SmoothTransformation);
+                cursor.ensure(static_cast<double>(scaled.height()) / Resolution * 25.4);
+                painter.drawImage(QPoint{cursor.left(), cursor.y()}, scaled);
+                cursor.advance(static_cast<double>(scaled.height()) / Resolution * 25.4 + 2.0);
+            }
+        }
+    }
+
     // --- Corrections --------------------------------------------------------
     if (reportTemplate.includeCorrectionTables && !config.corrections.empty()) {
         cursor.advance(4.0);

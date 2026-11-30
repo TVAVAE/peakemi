@@ -107,6 +107,7 @@ class SessionTest : public QObject
 
 private slots:
     void jsonRoundTripPreservesEverything();
+    void theFixJournalRecordsWhatEachFixGained();
     void newerSchemaIsRejected();
     void garbageIsRejected();
     void missingLimitIsStoredAsNull();
@@ -604,6 +605,53 @@ void SessionTest::capabilityCoercionSnapsToSupportedValues()
     QCOMPARE(coerced.rbw, megahertz(1)); // nearest supported at or above 120 kHz
     QVERIFY(!coerced.preamp);
     QVERIFY(capabilities.validate(coerced).has_value());
+}
+
+void SessionTest::theFixJournalRecordsWhatEachFixGained()
+{
+    const auto point = [](double megahertzAt, double margin, Verdict verdict) {
+        MeasurementPoint p;
+        p.frequency = megahertz(megahertzAt);
+        p.marginDb = margin;
+        p.verdict = verdict;
+        return p;
+    };
+    const std::vector<MeasurementPoint> failing{point(48.0, -6.5, Verdict::Fail),
+                                                point(96.0, -2.0, Verdict::Fail),
+                                                point(144.0, 3.0, Verdict::Marginal),
+                                                point(700.0, 0.0, Verdict::Unknown)};
+    const auto before = outcomeOf(failing);
+    QVERIFY(before.has_value());
+    QCOMPARE(before->worstMarginDb, -6.5);
+    QCOMPARE(before->worstFrequency, megahertz(48.0));
+    QCOMPARE(before->failing, 2);
+    QCOMPARE(before->marginal, 1);
+    QVERIFY(!outcomeOf({point(700.0, 0.0, Verdict::Unknown)}).has_value());
+
+    // A ferrite, logged before the run that measures it.
+    Session session = Session::createNew("test");
+    FixAttempt ferrite;
+    ferrite.what = "Ferrite on the USB cable";
+    ferrite.note = "Two turns, close to the connector";
+    ferrite.loggedAt =
+        std::chrono::time_point_cast<std::chrono::seconds>(std::chrono::system_clock::now());
+    ferrite.photo = {std::byte{0xFF}, std::byte{0xD8}, std::byte{0x01}};
+    ferrite.before = before;
+    session.fixes.push_back(ferrite);
+    QVERIFY(session.fixes.front().awaitingRun());
+    QVERIFY(!session.fixes.front().gainDb().has_value());
+
+    const std::vector<MeasurementPoint> better{point(48.0, -1.5, Verdict::Fail),
+                                               point(96.0, 4.0, Verdict::Marginal)};
+    QCOMPARE(recordFixOutcome(session.fixes, better), 1);
+    QVERIFY(!session.fixes.front().awaitingRun());
+    QCOMPARE(*session.fixes.front().gainDb(), 5.0); // -6.5 dB to -1.5 dB
+    // A later run leaves a fix that has its outcome as it is.
+    QCOMPARE(recordFixOutcome(session.fixes, failing), 0);
+
+    const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
+    QVERIFY2(restored.has_value(), test::errorText(restored).constData());
+    QCOMPARE(restored->fixes, session.fixes);
 }
 
 void SessionTest::isoTimestampsRoundTrip()

@@ -11,6 +11,7 @@
 #include <peakemi/reporting/NearFieldRender.h>
 #include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
+#include <peakemi/ui/FixJournalDialog.h>
 #include <peakemi/ui/InstrumentDock.h>
 #include <peakemi/ui/LiveViewServer.h>
 #include <peakemi/ui/LogDock.h>
@@ -148,6 +149,7 @@ private slots:
     void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
     void liveFollowsTheZoom();
     void theCulpritClockIsNamed();
+    void theFixJournalFollowsTheRuns();
     void theLiveViewServesTheSpectrumReadOnly();
     void updateVersionsAndChecksumsAreRead();
     void anUpdateIsDownloadedAndCheckedBeforeUse();
@@ -1013,6 +1015,63 @@ void WorkflowTest::theLiveViewServesTheSpectrumReadOnly()
 
     server.stop();
     QVERIFY(!server.isListening());
+}
+
+void WorkflowTest::theFixJournalFollowsTheRuns()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* results = window.findChild<ui::ResultsDock*>();
+    auto* logDock = window.findChild<ui::LogDock*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    auto* journal = window.findChild<QAction*>(QStringLiteral("actionFixJournal"));
+    QVERIFY(instruments != nullptr && config != nullptr && results != nullptr &&
+            logDock != nullptr && start != nullptr && journal != nullptr);
+
+    RunConfiguration run;
+    run.span = FrequencyRange{megahertz(30), megahertz(300)};
+    run.phase1Points = 1001;
+    run.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    run.verificationDetector = Detector::QuasiPeak;
+    run.dwellTime = std::chrono::milliseconds{20};
+    run.verificationSpan = Hertz{0};
+    config->setConfiguration(run);
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+    start->trigger();
+    QVERIFY(waitUntil([&] { return start->isEnabled() && !results->points().empty(); }, 60000));
+
+    // A fix logged in the journal takes the measurement now as its "before".
+    QTimer::singleShot(200, &window, [&] {
+        if (auto* dialog = window.findChild<ui::FixJournalDialog*>()) {
+            const auto refused =
+                dialog->addFix(QStringLiteral("Ferrite on the USB cable"), QString{}, QString{});
+            QVERIFY(!refused.has_value());
+            dialog->accept();
+        }
+    });
+    journal->trigger();
+    QCOMPARE(window.session().fixes.size(), std::size_t{1});
+    const auto& logged = window.session().fixes.front();
+    QVERIFY(logged.before.has_value());
+    QVERIFY(logged.awaitingRun());
+
+    // The next run gives it its "after".
+    start->trigger();
+    QVERIFY(waitUntil([&] { return !start->isEnabled(); }, 10000));
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 60000));
+    QVERIFY(!window.session().fixes.front().awaitingRun());
+    QVERIFY(window.session().fixes.front().gainDb().has_value());
+    QVERIFY2(logDock->logText().contains(QStringLiteral("Fix journal: Ferrite on the USB cable")),
+             qPrintable(logDock->logText().right(400)));
 }
 
 void WorkflowTest::theWaterfallStacksSweeps()

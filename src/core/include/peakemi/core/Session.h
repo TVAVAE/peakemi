@@ -1,6 +1,7 @@
 #pragma once
 
 #include <peakemi/core/BenchCheck.h>
+#include <peakemi/core/FixJournal.h>
 #include <peakemi/core/MeasurementPoint.h>
 #include <peakemi/core/NearFieldMap.h>
 #include <peakemi/core/RunConfiguration.h>
@@ -89,6 +90,8 @@ struct Session
     std::optional<BenchCheckResult> benchCheck;
     /// A near-field scan of the board, if one was made.
     std::optional<NearFieldMap> nearField;
+    /// The fixes tried on the equipment, in the order they were logged.
+    std::vector<FixAttempt> fixes;
     /// The bench it was measured on, as it was when chosen: a copy, so the
     /// session documents the set-up even after the library's entry changes.
     std::optional<TestSetup> setup;

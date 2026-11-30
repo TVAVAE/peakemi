@@ -25,6 +25,7 @@
 #include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/CampaignPlot.h>
+#include <peakemi/ui/FixJournalDialog.h>
 #include <peakemi/ui/InstrumentDock.h>
 #include <peakemi/ui/LiveViewServer.h>
 #include <peakemi/ui/LogDock.h>
@@ -631,6 +632,11 @@ void MainWindow::createMenus()
     runMenu->addAction(m_liveAction);
     runMenu->addAction(m_followZoomAction);
     runMenu->addAction(m_probeToneAction);
+    runMenu->addSeparator();
+    auto* journal = runMenu->addAction(tr("Fix &journal…"), this, &MainWindow::showFixJournal);
+    journal->setObjectName(QStringLiteral("actionFixJournal"));
+    journal->setStatusTip(tr("Log each fix tried before the run that measures it; the report "
+                             "lists what each one gained"));
     runMenu->addAction(m_maxHoldAction);
     runMenu->addAction(m_minHoldAction);
     runMenu->addAction(m_averageAction);
@@ -2570,6 +2576,7 @@ void MainWindow::onRunFinished(const Session& session)
         m_dirty = true;
         updateActionStates();
         updateWindowTitle();
+        recordFixes();
         // With a campaign test selected the results on screen are that test's:
         // file them under it again, as a full run would be, so its verdict
         // and the campaign report follow the re-measured points.
@@ -2595,6 +2602,7 @@ void MainWindow::onRunFinished(const Session& session)
     updateActionStates();
     updateWindowTitle();
     reportHarmonicFamilies();
+    recordFixes();
 
     // File what was measured under the campaign test it was measured for.
     const auto campaignRun = std::exchange(m_campaignRun, CampaignRun::None);
@@ -3655,6 +3663,41 @@ void MainWindow::showAboutDialog()
 {
     AboutDialog dialog{this};
     dialog.exec();
+}
+
+void MainWindow::showFixJournal()
+{
+    FixJournalDialog dialog{m_session.fixes, outcomeOf(m_session.results), this};
+    dialog.exec();
+    if (dialog.fixes() != m_session.fixes) {
+        m_session.fixes = dialog.fixes();
+        m_dirty = true;
+        updateWindowTitle();
+    }
+}
+
+void MainWindow::recordFixes()
+{
+    std::vector<std::string> waiting;
+    for (const auto& fix : m_session.fixes) {
+        if (fix.awaitingRun()) {
+            waiting.push_back(fix.what);
+        }
+    }
+    if (recordFixOutcome(m_session.fixes, m_session.results) == 0) {
+        return;
+    }
+    m_dirty = true;
+    const auto& last = m_session.fixes.back();
+    const auto gain = last.gainDb();
+    QStringList names;
+    for (const auto& name : waiting) {
+        names.append(QString::fromStdString(name));
+    }
+    log(gain ? tr("Fix journal: %1 gained %2 dB on the worst margin.")
+                   .arg(names.join(QStringLiteral(" + ")))
+                   .arg(QLocale{}.toString(*gain, 'f', 1))
+             : tr("Fix journal: %1 measured.").arg(names.join(QStringLiteral(" + "))));
 }
 
 std::vector<HarmonicFamily> MainWindow::harmonicFamilies() const

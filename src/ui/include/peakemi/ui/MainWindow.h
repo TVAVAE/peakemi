@@ -213,6 +213,11 @@ private:
     void showHarmonicFamilies();
     /// After a run: a line in the log when most of what fails is one family.
     void reportHarmonicFamilies();
+    /// Run > Fix journal.
+    void showFixJournal();
+    /// After a run: the fixes waiting for one get its outcome, and the log says
+    /// what they gained.
+    void recordFixes();
     /// What is new, and on Windows the installer fetched, checked and run.
     void offerUpdate(const ReleaseInfo& release);
     /// Save or discard the session, start the installer and close PeakEmi;

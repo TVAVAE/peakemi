@@ -8,13 +8,16 @@
 #include <peakemi/reporting/ReportTemplateIo.h>
 #include <peakemi/reporting/XlsxExporter.h>
 
+#include <QBuffer>
 #include <QFile>
+#include <QFileInfo>
 #include <QImage>
 #include <QTemporaryDir>
 #include <QTest>
 
 #include <nlohmann/json.hpp>
 
+#include <cstring>
 #include <limits>
 
 using namespace peakemi;
@@ -68,6 +71,7 @@ class ReportingTest : public QObject
 
 private slots:
     void anExcelWorkbookHasASheetEach();
+    void theReportListsTheFixesTried();
     void resultCsvCarriesContextAndDisclaimer();
     void traceCsvListsEveryPoint();
     void csvQuotesEmbeddedSeparators();
@@ -305,6 +309,48 @@ void ReportingTest::anExcelWorkbookHasASheetEach()
     if (const auto keep = qEnvironmentVariable("PEAKEMI_KEEP_XLSX"); !keep.isEmpty()) {
         QVERIFY(reporting::xlsx::write(session, keep).has_value());
     }
+}
+
+void ReportingTest::theReportListsTheFixesTried()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("fixes.pdf"));
+
+    // A real photo, as the journal keeps it.
+    QImage picture{640, 480, QImage::Format_RGB32};
+    picture.fill(QColor{0x40, 0x80, 0x40});
+    QByteArray jpeg;
+    QBuffer buffer{&jpeg};
+    QVERIFY(buffer.open(QIODevice::WriteOnly));
+    QVERIFY(picture.save(&buffer, "JPG"));
+
+    auto session = makeSession();
+    FixAttempt ferrite;
+    ferrite.what = "Ferrite on the USB cable";
+    ferrite.note = "Two turns at the connector.";
+    ferrite.before =
+        FixOutcome{.worstMarginDb = -6.5, .worstFrequency = megahertz(48), .failing = 2};
+    ferrite.after =
+        FixOutcome{.worstMarginDb = -1.5, .worstFrequency = megahertz(48), .failing = 1};
+    ferrite.photo.resize(static_cast<std::size_t>(jpeg.size()));
+    std::memcpy(ferrite.photo.data(), jpeg.constData(), ferrite.photo.size());
+    FixAttempt ground;
+    ground.what = "Shorter ground strap";
+    ground.before = ferrite.after;
+    session.fixes = {ferrite, ground};
+
+    reporting::PdfReportRenderer renderer;
+    const auto status = renderer.render(session, ReportTemplate{}, path);
+    QVERIFY2(status.has_value(), test::errorText(status).constData());
+    const auto withFixes = QFileInfo{path}.size();
+
+    session.fixes.clear();
+    const auto plain = directory.filePath(QStringLiteral("plain.pdf"));
+    QVERIFY(renderer.render(session, ReportTemplate{}, plain).has_value());
+    // The table and the photo are in it.
+    QVERIFY2(withFixes > QFileInfo{plain}.size() + 2000,
+             qPrintable(QStringLiteral("%1 vs %2").arg(withFixes).arg(QFileInfo{plain}.size())));
 }
 
 QTEST_MAIN(ReportingTest)

@@ -211,6 +211,17 @@ back and deletes; this is written from the FSL operating manual and still to be 
 instrument. The simulated analyzer returns a small made-up screen; other analyzers say they
 cannot yet.
 
+## Fix journal
+
+*Run ▸ Fix journal…* keeps what was tried to make the equipment pass. Before the run that
+measures a fix, **Log a fix…**: what it is, a note on how it was done, and a photo if one helps
+the next person do it again. The worst margin of the measurement on screen is kept as its
+*before*; the next run, or a re-measure of the peaks, fills in the *after*, and the log says how
+many dB it gained. Fixes logged together, before the same run, share its result. The journal is
+kept with the session -- and with the campaign test it belongs to -- and the report has a
+*Fixes tried* table, green where a fix gained, red where it lost, with each fix's note and photo
+under it.
+
 ## Finding the culprit clock
 
 Most of the peaks of a failing scan come from a few sources -- a crystal, a clock line, a
