@@ -38,6 +38,7 @@ RunController::RunController(QObject* parent)
     connect(
         m_engine, &MeasurementEngine::liveSweepProgress, this, &RunController::liveSweepProgress);
     connect(m_engine, &MeasurementEngine::liveSpanApplied, this, &RunController::liveSpanApplied);
+    connect(m_engine, &MeasurementEngine::runEnded, this, &RunController::runEnded);
     connect(m_engine, &MeasurementEngine::peaksFlagged, this, &RunController::peaksFlagged);
     connect(m_engine, &MeasurementEngine::pointMeasured, this, &RunController::pointMeasured);
     connect(m_engine, &MeasurementEngine::progress, this, &RunController::progress);
@@ -212,6 +213,7 @@ void RunController::start()
 {
     if (!m_driver) {
         emit runFailed(Error{ErrorCode::NotConnected, "connect an instrument first"});
+        emit runEnded();
         return;
     }
     QMetaObject::invokeMethod(m_engine, &MeasurementEngine::start, Qt::QueuedConnection);

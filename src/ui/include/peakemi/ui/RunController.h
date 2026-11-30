@@ -77,6 +77,8 @@ signals:
     void progress(int completed, int total, qint64 estimatedRemainingMs);
     void runFailed(peakemi::Error error);
     void runFinished(peakemi::Session session);
+    /// Every run's last signal, whatever became of it.
+    void runEnded();
     void logMessage(QString message);
     void rawResponse(QString response);
 

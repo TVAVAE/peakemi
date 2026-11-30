@@ -213,6 +213,12 @@ private:
     void showHarmonicFamilies();
     /// After a run: a line in the log when most of what fails is one family.
     void reportHarmonicFamilies();
+    /// A run is going, or the last one's end has not reached the window yet.
+    /// Until it has, a new run must not start: the old run's finished signal,
+    /// still on its way, would be taken for the new one's.
+    [[nodiscard]] bool runInProgress() const;
+    /// Start the run set up in the controller, and count it as going from now.
+    void startController();
     /// Run > Fix journal.
     void showFixJournal();
     /// After a run: the fixes waiting for one get its outcome, and the log says
@@ -313,6 +319,7 @@ private:
     std::optional<Trace> m_maxHold;
     QAction* m_followZoomAction{nullptr};
     QAction* m_probeToneAction{nullptr};
+    bool m_runPending{false};
     LiveViewServer* m_liveView{nullptr};
     QAction* m_liveViewAction{nullptr};
     QLabel* m_liveViewStatus{nullptr};

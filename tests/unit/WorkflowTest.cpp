@@ -59,10 +59,12 @@
 #include <QTimer>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QWheelEvent>
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <random>
 #include <utility>
 
 using namespace peakemi;
@@ -160,6 +162,8 @@ private slots:
     void theRunHistoryShowsTheMarginOverTime();
     void aNearFieldMapIsBuiltSpotBySpot();
     void aZoomedTraceStaysOneLine();
+    void aDeepZoomDrawsQuickly();
+    void liveSurvivesZoomingAndButtons();
     void aScriptRunsAMeasurement();
 };
 
@@ -1340,6 +1344,145 @@ void WorkflowTest::aNearFieldMapIsBuiltSpotBySpot()
     const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
     QVERIFY(restored.has_value());
     QCOMPARE(restored->nearField, session.nearField);
+}
+
+void WorkflowTest::liveSurvivesZoomingAndButtons()
+{
+    // Live running while the operator zooms, pans and presses buttons as fast
+    // as they come: the window must never stop answering.
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    window.resize(1400, 900);
+    window.show();
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    auto* live = window.findChild<QAction*>(QStringLiteral("actionLive"));
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    QVERIFY(instruments != nullptr && config != nullptr && plot != nullptr && live != nullptr);
+    QList<QAction*> buttons;
+    for (const auto* name : {"actionMaxHold", "actionMinHold", "actionAverage", "actionFollowZoom"})
+    {
+        auto* action = window.findChild<QAction*>(QString::fromLatin1(name));
+        QVERIFY2(action != nullptr, name);
+        buttons.append(action);
+    }
+    auto* wholeSpan = window.findChild<QToolButton*>(QStringLiteral("liveZoomWholeSpan"));
+    QVERIFY(wholeSpan != nullptr);
+
+    auto run = config->configuration();
+    run.span = FrequencyRange{megahertz(30), gigahertz(1.0)};
+    run.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)"),
+                  *builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    config->setConfiguration(run);
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return live->isEnabled(); }, 10000));
+    live->setChecked(true);
+    QVERIFY(
+        waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:live")); }, 30000));
+
+    std::mt19937 random{20261130U};
+    const auto pick = [&random](int count) {
+        return std::uniform_int_distribution<int>{0, count - 1}(random);
+    };
+    const QList<int> keys{Qt::Key_Plus, Qt::Key_Minus, Qt::Key_Left, Qt::Key_Right, Qt::Key_Home};
+    qint64 longest = 0;
+    QElapsedTimer total;
+    total.start();
+    int step = 0;
+    while (total.elapsed() < 10000) {
+        QElapsedTimer one;
+        one.start();
+        switch (pick(7)) {
+            case 0: {
+                const double x = 60 + pick(900);
+                const double w = 2 + pick(300);
+                plot->zoomTo(QRectF{x, 40.0, w, 400.0});
+                break;
+            }
+            case 1:
+            case 2:
+                QTest::keyClick(plot,
+                                static_cast<Qt::Key>(keys[pick(static_cast<int>(keys.size()))]));
+                break;
+            case 3:
+                buttons[pick(static_cast<int>(buttons.size()))]->trigger();
+                break;
+            case 4:
+                if (wholeSpan->isVisible()) {
+                    wholeSpan->click();
+                }
+                break;
+            case 5: {
+                QWheelEvent wheel{QPointF{400.0 + pick(400), 300.0},
+                                  plot->mapToGlobal(QPointF{400.0, 300.0}),
+                                  QPoint{},
+                                  QPoint{0, pick(2) == 0 ? 120 : -120},
+                                  Qt::NoButton,
+                                  Qt::NoModifier,
+                                  Qt::NoScrollPhase,
+                                  false};
+                QApplication::sendEvent(plot, &wheel);
+                break;
+            }
+            default:
+                if (pick(10) == 0) {
+                    live->trigger(); // stop, and the next time start again
+                }
+                break;
+        }
+        QTest::qWait(pick(60));
+        longest = std::max(longest, one.elapsed());
+        QVERIFY2(one.elapsed() < 3000,
+                 qPrintable(QStringLiteral("step %1 took %2 ms").arg(step).arg(one.elapsed())));
+        ++step;
+    }
+    qInfo() << "steps" << step << "longest" << longest << "ms";
+    if (live->isChecked()) {
+        live->setChecked(false);
+    }
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 30000));
+}
+
+void WorkflowTest::aDeepZoomDrawsQuickly()
+{
+    // Zoomed in to the narrowest span on a dashed limit line from 30 MHz to
+    // 1 GHz -- an average limit -- and a trace: the window hung, drawing a line
+    // millions of pixels long dash by dash.
+    ui::PainterPlotBackend plot;
+    plot.resize(1200, 700);
+    plot.setLogarithmicFrequency(false);
+    ui::PlotSeries limit;
+    limit.id = QStringLiteral("limit:average");
+    limit.role = ui::PlotRole::LimitAverage;
+    limit.style = ui::PlotStyle::Dashed;
+    limit.marginBandDb = 6.0;
+    limit.points = {
+        QPointF{30e6, 30.0}, QPointF{230e6, 30.0}, QPointF{230e6, 37.0}, QPointF{1e9, 37.0}};
+    plot.setSeries(limit);
+    ui::PlotSeries trace;
+    trace.id = QStringLiteral("trace:live");
+    trace.role = ui::PlotRole::Trace;
+    for (int i = 0; i < 4001; ++i) {
+        trace.points.append(QPointF{30e6 + i * 242.5e3, 20.0 + (i % 7)});
+    }
+    plot.setSeries(trace);
+
+    for (const bool logarithmic : {false, true}) {
+        plot.setLogarithmicFrequency(logarithmic);
+        plot.setFrequencyRange(FrequencyRange{Hertz{500'000'000}, Hertz{500'001'000}});
+        QElapsedTimer timer;
+        timer.start();
+        const auto image = plot.renderToImage(QSize{1200, 700});
+        QVERIFY(!image.isNull());
+        QVERIFY2(timer.elapsed() < 2000, qPrintable(QString::number(timer.elapsed())));
+    }
 }
 
 void WorkflowTest::aZoomedTraceStaysOneLine()

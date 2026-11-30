@@ -222,6 +222,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     connect(m_controller, &RunController::progress, this, &MainWindow::onProgress);
     connect(m_controller, &RunController::runFailed, this, &MainWindow::onRunFailed);
     connect(m_controller, &RunController::runFinished, this, &MainWindow::onRunFinished);
+    connect(m_controller, &RunController::runEnded, this, [this] {
+        m_runPending = false;
+        updateActionStates();
+    });
     connect(m_controller, &RunController::overloadDetected, this, [this](const QString& message) {
         // Kept with the measurement it bears on, and in sight.
         m_session.warnings.push_back(message.toStdString());
@@ -1574,7 +1578,7 @@ void MainWindow::toggleLive(bool on)
         }
         return;
     }
-    if (m_controller->isRunning()) {
+    if (runInProgress()) {
         const QSignalBlocker blocker{m_liveAction};
         m_liveAction->setChecked(false);
         return;
@@ -1608,7 +1612,7 @@ void MainWindow::toggleLive(bool on)
     }
     m_controller->setConfiguration(config);
     m_controller->setSessionMeta(m_session.meta);
-    m_controller->start();
+    startController();
     log(tr("Live started; press Live again, or F7, to stop."));
     updateActionStates();
 }
@@ -1942,7 +1946,7 @@ void MainWindow::stopPlan(const QString& why)
 
 void MainWindow::captureAnalyzerScreen()
 {
-    if (!m_connected || m_controller->isRunning()) {
+    if (!m_connected || runInProgress()) {
         return;
     }
     log(tr("Asking the analyzer for its screen…"));
@@ -2420,7 +2424,7 @@ bool MainWindow::rejudgeMeasurement()
         names.push_back(limit.name);
     }
     // Only when the limits changed: a run in progress judges its own points.
-    if (names == m_judgedLimits || m_controller->isRunning()) {
+    if (names == m_judgedLimits || runInProgress()) {
         return false;
     }
     m_judgedLimits = names;
@@ -2695,7 +2699,7 @@ void MainWindow::startRun()
 
     m_controller->setConfiguration(m_session.config);
     m_controller->setSessionMeta(m_session.meta);
-    m_controller->start();
+    startController();
     switch (m_campaignRun) {
         case CampaignRun::Test:
             log(tr("Run started for test '%1'.").arg(QString::fromStdString(test->name)));
@@ -2757,7 +2761,7 @@ void MainWindow::runAmbientScan()
 
 void MainWindow::onTestSelected(const CampaignTest& test)
 {
-    if (m_controller->isRunning()) {
+    if (runInProgress()) {
         return;
     }
     m_loadingTest = true;
@@ -2819,7 +2823,7 @@ void MainWindow::showSetupLibrary(const std::optional<TestSetup>& unsaved)
     SetupLibraryDialog dialog{this};
     dialog.setReportTemplate(m_reportTemplate);
     const auto* test = m_campaignDock->activeTest();
-    if (m_controller->isRunning()) {
+    if (runInProgress()) {
         dialog.setApplyTarget(QString{});
     } else if (test != nullptr && !m_campaignDock->isLocked()) {
         dialog.setApplyTarget(tr("test '%1'").arg(QString::fromStdString(test->name)));
@@ -2906,7 +2910,7 @@ void MainWindow::chooseBench(int index)
         refreshBenches(current);
         return;
     }
-    if (m_controller->isRunning()) {
+    if (runInProgress()) {
         log(tr("The set-up cannot change while a run is in progress."));
         refreshBenches(current);
         return;
@@ -3020,9 +3024,9 @@ void MainWindow::refreshInstrumentButton()
 
 void MainWindow::connectToBench()
 {
-    if (m_connected || m_controller->isRunning()) {
+    if (m_connected || runInProgress()) {
         if (m_connected && m_session.setup && m_session.setup->instrument &&
-            m_connectedTo != m_session.setup->instrument && !m_controller->isRunning())
+            m_connectedTo != m_session.setup->instrument && !runInProgress())
         {
             // Another analyzer than the set-up's: change over to it.
             m_controller->disconnectInstrument();
@@ -3104,7 +3108,7 @@ void MainWindow::verifyFrequencies(std::vector<Hertz> frequencies)
     if (frequencies.empty()) {
         return;
     }
-    if (!m_connected || m_controller->isRunning()) {
+    if (!m_connected || runInProgress()) {
         log(tr("Re-measuring needs a connected instrument and no run in progress."));
         return;
     }
@@ -3128,7 +3132,7 @@ void MainWindow::verifyFrequencies(std::vector<Hertz> frequencies)
     const auto detector = detectorKey(config.verificationDetector);
     m_controller->setConfiguration(config);
     m_controller->setSessionMeta(m_session.meta);
-    m_controller->start();
+    startController();
     log(tr("Re-measuring %n peak(s) with the %1 detector.", nullptr, count)
             .arg(QString::fromUtf8(detector.data(), static_cast<qsizetype>(detector.size()))));
 }
@@ -3478,7 +3482,7 @@ QString MainWindow::handleScriptCommand(const QString& command)
     const auto status = [&error](const Status& done) {
         return done ? QStringLiteral("OK") : error(QString::fromStdString(done.error().message()));
     };
-    const bool running = m_controller->isRunning();
+    const bool running = runInProgress();
 
     if (head == QLatin1String("*IDN?")) {
         return QStringLiteral("PeakEmi,%1").arg(qs(ProjectVersion));
@@ -3663,6 +3667,18 @@ void MainWindow::showAboutDialog()
 {
     AboutDialog dialog{this};
     dialog.exec();
+}
+
+bool MainWindow::runInProgress() const
+{
+    return m_runPending || m_controller->isRunning();
+}
+
+void MainWindow::startController()
+{
+    m_runPending = true;
+    m_controller->start();
+    updateActionStates();
 }
 
 void MainWindow::showFixJournal()
@@ -3860,7 +3876,7 @@ void MainWindow::offerUpdate(const ReleaseInfo& release)
 
 void MainWindow::installUpdate(const QString& installerPath)
 {
-    if (m_controller->isRunning()) {
+    if (runInProgress()) {
         QMessageBox::information(this,
                                  tr("Update PeakEmi"),
                                  tr("A measurement is running. Stop it, then check for updates "
@@ -3914,7 +3930,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
         event->accept();
         return;
     }
-    if (m_controller->isRunning()) {
+    if (runInProgress()) {
         if (QMessageBox::question(
                 this,
                 tr("Run in progress"),

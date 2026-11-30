@@ -95,6 +95,9 @@ signals:
     void progress(int completed, int total, qint64 estimatedRemainingMs);
     void runFailed(peakemi::Error error);
     void runFinished(peakemi::Session session);
+    /// The last word of every run, whatever became of it, once the engine is
+    /// free for the next: what a caller waits for before starting another.
+    void runEnded();
     void logMessage(QString message);
     /// A sweep reached the reference level; said once a run.
     void overloadDetected(QString message);

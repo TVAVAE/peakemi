@@ -30,6 +30,14 @@ to listen to, and the spectrum on a tablet; and a limit list that fits the set-u
   level on the graph, so a near-field probe can be moved over the board by ear. Needs Qt
   Multimedia, which the release builds now include.
 
+### Fixed
+
+- Live started again right after it was stopped could be taken for stopped by the window: the
+  first run's end, still on its way, switched the Live button off while the new run went on
+  sweeping, and the button could then neither stop it nor start another -- with zooming and
+  buttons pressed quickly, PeakEmi stopped answering. A run now counts as going until its end
+  has reached the window.
+
 ### Changed
 
 - The limit list in the top bar offers only the standards that fit the chosen set-up:

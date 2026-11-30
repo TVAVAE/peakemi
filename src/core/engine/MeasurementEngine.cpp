@@ -445,6 +445,7 @@ void MeasurementEngine::start()
     const auto finish = [this](Phase phase) {
         setPhase(phase);
         m_running.store(false);
+        emit runEnded();
     };
 
     if (!m_driver) {
