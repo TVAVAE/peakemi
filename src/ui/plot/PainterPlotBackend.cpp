@@ -1540,6 +1540,7 @@ void PainterPlotBackend::zoomFrequency(double factor, double anchorFrequency)
     }
     m_frequencyStart = std::max(0.0, m_frequencyStart);
     emit viewChanged();
+    emit frequencyViewChangedByUser();
     update();
 }
 
@@ -1573,6 +1574,7 @@ void PainterPlotBackend::zoomTo(const QRectF& box)
     m_amplitudeMinimum = low;
     m_amplitudeMaximum = high;
     emit viewChanged();
+    emit frequencyViewChangedByUser();
     update();
 }
 
@@ -1681,6 +1683,7 @@ void PainterPlotBackend::mouseMoveEvent(QMouseEvent* event)
             m_frequencyStop = m_dragStopFrequency - shift;
         }
         emit viewChanged();
+        emit frequencyViewChangedByUser();
     }
     update();
 }
@@ -1717,6 +1720,7 @@ void PainterPlotBackend::mouseDoubleClickEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton) {
         autoScale();
+        emit frequencyViewChangedByUser();
         event->accept();
         return;
     }
@@ -1740,16 +1744,19 @@ void PainterPlotBackend::keyPressEvent(QKeyEvent* event)
             m_frequencyStart -= span * 0.1;
             m_frequencyStop -= span * 0.1;
             emit viewChanged();
+            emit frequencyViewChangedByUser();
             update();
             return;
         case Qt::Key_Right:
             m_frequencyStart += span * 0.1;
             m_frequencyStop += span * 0.1;
             emit viewChanged();
+            emit frequencyViewChangedByUser();
             update();
             return;
         case Qt::Key_Home:
             autoScale();
+            emit frequencyViewChangedByUser();
             return;
         case Qt::Key_Escape:
             if (m_boxOrigin) {

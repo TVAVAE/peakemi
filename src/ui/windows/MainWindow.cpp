@@ -57,6 +57,8 @@
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
+#include <QFrame>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QImage>
 #include <QInputDialog>
@@ -153,7 +155,44 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     connect(m_scriptServer, &ScriptServer::commandReceived, this, [this](const QString& command) {
         log(tr("Script: %1").arg(command));
     });
-    setCentralWidget(m_plot);
+    // The plot, under a banner that is only there while Live sweeps less
+    // than its whole span because the plot is zoomed in.
+    auto* centre = new QWidget{this};
+    auto* centreLayout = new QVBoxLayout{centre};
+    centreLayout->setContentsMargins(0, 0, 0, 0);
+    centreLayout->setSpacing(0);
+    m_liveZoomBanner = new QFrame{centre};
+    m_liveZoomBanner->setObjectName(QStringLiteral("liveZoomBanner"));
+    auto* bannerLayout = new QHBoxLayout{m_liveZoomBanner};
+    bannerLayout->setContentsMargins(8, 2, 8, 2);
+    m_liveZoomText = new QLabel{m_liveZoomBanner};
+    m_liveZoomText->setObjectName(QStringLiteral("liveZoomText"));
+    bannerLayout->addWidget(m_liveZoomText, 1);
+    auto* wholeSpan = new QToolButton{m_liveZoomBanner};
+    wholeSpan->setObjectName(QStringLiteral("liveZoomWholeSpan"));
+    wholeSpan->setText(tr("Sweep the whole span"));
+    connect(wholeSpan, &QToolButton::clicked, this, &MainWindow::sweepWholeSpanInLive);
+    bannerLayout->addWidget(wholeSpan);
+    m_liveZoomBanner->setVisible(false);
+    centreLayout->addWidget(m_liveZoomBanner);
+    centreLayout->addWidget(m_plot, 1);
+    setCentralWidget(centre);
+
+    // Zooming is a run of wheel steps or drags; the analyzer is retuned once
+    // it has paused.
+    m_liveZoomTimer = new QTimer{this};
+    m_liveZoomTimer->setSingleShot(true);
+    m_liveZoomTimer->setInterval(700);
+    connect(m_liveZoomTimer, &QTimer::timeout, this, &MainWindow::followZoomInLive);
+    connect(m_plot, &PainterPlotBackend::frequencyViewChangedByUser, this, [this] {
+        if (!m_live) {
+            return;
+        }
+        m_liveZoomedByUser = true;
+        if (m_followZoomAction->isChecked()) {
+            m_liveZoomTimer->start();
+        }
+    });
 
     createActions();
     createMenus();
@@ -167,6 +206,9 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
         m_controller, &RunController::connectionChanged, this, &MainWindow::onConnectionChanged);
     connect(m_controller, &RunController::phaseChanged, this, &MainWindow::onPhaseChanged);
     connect(m_controller, &RunController::traceAcquired, this, &MainWindow::onTraceAcquired);
+    connect(
+        m_controller, &RunController::liveSweepProgress, this, &MainWindow::onLiveSweepProgress);
+    connect(m_controller, &RunController::liveSpanApplied, this, &MainWindow::onLiveSpanApplied);
     connect(m_controller, &RunController::peaksFlagged, this, &MainWindow::onPeaksFlagged);
     connect(m_controller, &RunController::pointMeasured, this, &MainWindow::onPointMeasured);
     connect(m_controller, &RunController::progress, this, &MainWindow::onProgress);
@@ -348,6 +390,26 @@ void MainWindow::createActions()
                                 "emission change while a probe is moved or a fix tried (F7)"));
     connect(m_liveAction, &QAction::toggled, this, &MainWindow::toggleLive);
 
+    m_followZoomAction = new QAction{tr("Live &follows the zoom"), this};
+    m_followZoomAction->setObjectName(QStringLiteral("actionFollowZoom"));
+    m_followZoomAction->setCheckable(true);
+    m_followZoomAction->setChecked(
+        QSettings{}.value(QStringLiteral("live/followZoom"), true).toBool());
+    m_followZoomAction->setToolTip(
+        tr("In Live, sweep only the span zoomed in on: fewer segments, so a faster sweep. "
+           "Zoom out to sweep the whole span again."));
+    connect(m_followZoomAction, &QAction::toggled, this, [this](bool on) {
+        QSettings{}.setValue(QStringLiteral("live/followZoom"), on);
+        if (!m_live) {
+            return;
+        }
+        if (on) {
+            followZoomInLive();
+        } else {
+            sweepWholeSpanInLive();
+        }
+    });
+
     m_minHoldAction = new QAction{tr("Mi&n hold"), this};
     m_minHoldAction->setObjectName(QStringLiteral("actionMinHold"));
     m_minHoldAction->setCheckable(true);
@@ -490,6 +552,7 @@ void MainWindow::createMenus()
     auto* runMenu = menuBar()->addMenu(tr("&Run"));
     runMenu->addAction(m_startAction);
     runMenu->addAction(m_liveAction);
+    runMenu->addAction(m_followZoomAction);
     runMenu->addAction(m_maxHoldAction);
     runMenu->addAction(m_minHoldAction);
     runMenu->addAction(m_averageAction);
@@ -1297,6 +1360,15 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
         live.role = PlotRole::Trace;
         live.points = tracePoints(*trace);
         m_plot->setSeries(live);
+        // Faint under the next sweep while it fills in, segment by segment.
+        if (m_liveSegments > 1) {
+            PlotSeries previous = live;
+            previous.id = QStringLiteral("trace:live-previous");
+            previous.label = tr("Previous sweep");
+            previous.colour.setAlpha(70);
+            previous.role = PlotRole::Custom;
+            m_plot->setSeries(previous);
+        }
         const bool maximum = m_maxHoldAction->isChecked();
         const bool minimum = m_minHoldAction->isChecked();
         const bool average = m_averageAction->isChecked();
@@ -1328,9 +1400,10 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
             held.points = tracePoints(*m_maxHold);
             m_plot->setSeries(held);
         }
-        if (m_liveSweeps++ == 0) {
-            m_plot->setAmplitudeLabel(qs(amplitudeUnitKey(trace->unit)));
-            m_plot->setSettingsSummary(settingsSummary(trace->params, trace->unit));
+        m_plot->setSettingsSummary(settingsSummary(trace->params, trace->unit));
+        m_plot->setAmplitudeLabel(qs(amplitudeUnitKey(trace->unit)));
+        // Fitted once, unless the user has zoomed in the meantime.
+        if (m_liveSweeps++ == 0 && !m_liveZoomedByUser) {
             m_plot->autoScale();
         }
         return;
@@ -1398,6 +1471,12 @@ void MainWindow::toggleLive(bool on)
     m_live = true;
     m_liveSweeps = 0;
     m_maxHold.reset();
+    m_liveFullSpan = config.span;
+    m_liveZoomedByUser = false;
+    m_liveSpan = config.span;
+    m_liveSegments = static_cast<int>(config.phase1Plan().size());
+    m_plot->removeSeries(QStringLiteral("trace:live-previous"));
+    showLiveSpan(false);
     // A new waterfall, in view.
     m_waterfall->clear();
     if (m_bottomStripAction->isChecked()) {
@@ -1408,6 +1487,113 @@ void MainWindow::toggleLive(bool on)
     m_controller->start();
     log(tr("Live started; press Live again, or F7, to stop."));
     updateActionStates();
+}
+
+void MainWindow::followZoomInLive()
+{
+    if (!m_live || !m_followZoomAction->isChecked()) {
+        return;
+    }
+    const QRectF view = m_plot->view();
+    const double fullStart = static_cast<double>(m_liveFullSpan.start.value());
+    const double fullStop = static_cast<double>(m_liveFullSpan.stop.value());
+    const double start = std::max(view.left(), fullStart);
+    const double stop = std::min(view.right(), fullStop);
+    if (!(stop > start)) {
+        return; // zoomed or panned off the span altogether
+    }
+    // Most of the span in view is the whole span: no gain in leaving a sliver out.
+    constexpr double WholeFraction = 0.9;
+    FrequencyRange wanted = m_liveFullSpan;
+    if (stop - start < WholeFraction * (fullStop - fullStart)) {
+        wanted = FrequencyRange{Hertz{static_cast<std::int64_t>(std::floor(start))},
+                                Hertz{static_cast<std::int64_t>(std::ceil(stop))}};
+    }
+    // A pan of a pixel or two is not worth a new sweep.
+    const double tolerance = 0.02 * static_cast<double>(wanted.width().value());
+    const auto moved = [tolerance](Hertz a, Hertz b) {
+        return std::abs(static_cast<double>(a.value() - b.value())) > tolerance;
+    };
+    if (!moved(wanted.start, m_liveSpan.start) && !moved(wanted.stop, m_liveSpan.stop)) {
+        return;
+    }
+    m_liveSpan = wanted;
+    m_controller->setLiveSpan(wanted);
+    showLiveSpan(true);
+}
+
+void MainWindow::sweepWholeSpanInLive()
+{
+    if (!m_live) {
+        return;
+    }
+    m_liveZoomTimer->stop();
+    if (m_liveSpan != m_liveFullSpan) {
+        m_liveSpan = m_liveFullSpan;
+        m_controller->setLiveSpan(m_liveFullSpan);
+        showLiveSpan(true);
+    }
+    m_plot->setFrequencyRange(m_liveFullSpan);
+}
+
+void MainWindow::showLiveSpan(bool retuning)
+{
+    const bool zoomed = m_live && m_liveSpan != m_liveFullSpan;
+    if (!zoomed && !retuning) {
+        m_liveZoomBanner->setVisible(false);
+        return;
+    }
+    const auto megahertz = [](Hertz frequency) {
+        return QLocale{}.toString(toMegahertz(frequency), 'f', 3);
+    };
+    const QString span =
+        tr("%1 to %2 MHz").arg(megahertz(m_liveSpan.start), megahertz(m_liveSpan.stop));
+    if (retuning) {
+        m_liveZoomText->setText(
+            zoomed ? tr("Live follows the zoom: retuning the analyzer to %1…").arg(span)
+                   : tr("Live: retuning the analyzer to the whole span, %1…").arg(span));
+    } else {
+        m_liveZoomText->setText(tr("Live follows the zoom: the analyzer sweeps only %1, in "
+                                   "%n segment(s), not the whole span.",
+                                   nullptr,
+                                   m_liveSegments)
+                                    .arg(span));
+    }
+    m_liveZoomBanner->findChild<QToolButton*>(QStringLiteral("liveZoomWholeSpan"))
+        ->setVisible(zoomed);
+    m_liveZoomBanner->setVisible(true);
+}
+
+void MainWindow::onLiveSpanApplied(double startHz, double stopHz, int segments)
+{
+    if (!m_live) {
+        return;
+    }
+    const FrequencyRange applied{Hertz{static_cast<std::int64_t>(startHz)},
+                                 Hertz{static_cast<std::int64_t>(stopHz)}};
+    m_liveSegments = segments;
+    // Another span: what was held or averaged, and the faint previous sweep,
+    // belong to the old one.
+    m_maxHold.reset();
+    m_plot->removeSeries(QStringLiteral("trace:maxhold"));
+    m_plot->removeSeries(QStringLiteral("trace:live-previous"));
+    if (applied == m_liveSpan) {
+        showLiveSpan(false);
+    }
+}
+
+void MainWindow::onLiveSweepProgress(const TracePtr& partial)
+{
+    if (!m_live || !partial) {
+        return;
+    }
+    PlotSeries live;
+    live.id = QStringLiteral("trace:live");
+    live.label = tr("Live");
+    live.colour = traceColour();
+    live.role = PlotRole::Trace;
+    live.points = tracePoints(*partial);
+    m_plot->setSeries(live);
 }
 
 void MainWindow::runWholePlan()
@@ -2129,6 +2315,9 @@ void MainWindow::onRunFailed(const Error& error)
     m_verifyOnly = false;
     stopPlan(tr("stopped by a failed run"));
     if (std::exchange(m_live, false)) {
+        m_liveZoomTimer->stop();
+        m_liveZoomBanner->setVisible(false);
+        m_plot->removeSeries(QStringLiteral("trace:live-previous"));
         const QSignalBlocker blocker{m_liveAction};
         m_liveAction->setChecked(false);
     }
@@ -2141,6 +2330,9 @@ void MainWindow::onRunFinished(const Session& session)
 {
     m_progress->setVisible(false);
     if (std::exchange(m_live, false)) {
+        m_liveZoomTimer->stop();
+        m_liveZoomBanner->setVisible(false);
+        m_plot->removeSeries(QStringLiteral("trace:live-previous"));
         // Nothing of the session changes; the last sweep and the max-hold
         // stay on the display to be kept as references.
         const QSignalBlocker blocker{m_liveAction};

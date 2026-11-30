@@ -9,6 +9,16 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Added
+
+- **Live follows the zoom**: in Live, zooming in on the graph retunes the analyzer to the span
+  in view, so a sweep that took nine segments takes one. A banner over the graph names the span
+  swept, with a button back to the whole span; *Run ▸ Live follows the zoom* switches it off.
+- Live draws each segment of a sweep as it arrives, over the previous sweep in a faint line,
+  instead of nothing until the whole span is in.
+
 ## [0.8.0] – 2026-11-30
 
 Live sweeping with a waterfall for debugging, a check that the bench sees what it judges,

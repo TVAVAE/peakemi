@@ -16,6 +16,7 @@
 #include <cstdint>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace peakemi {
@@ -77,6 +78,10 @@ public:
     void requestPause();
     void requestResume();
     void requestAbort();
+    /// Live only, thread-safe: sweep @p span from the next segment on. The
+    /// segment under way is finished first, so the analyzer is never cut off
+    /// mid-sweep.
+    void requestLiveSpan(FrequencyRange span);
 
 public slots:
     /// Runs the complete two-phase loop. Invoke queued on the worker thread.
@@ -93,6 +98,11 @@ signals:
     void logMessage(QString message);
     /// A sweep reached the reference level; said once a run.
     void overloadDetected(QString message);
+    /// Live: the sweep so far, after each segment but the last, for a display
+    /// that fills in instead of waiting for the whole span.
+    void liveSweepProgress(peakemi::TracePtr partial);
+    /// Live: a requested span is now being swept, in this many segments.
+    void liveSpanApplied(double startHz, double stopHz, int segments);
 
 private:
     /// Send the start or stop hooks, in order.
@@ -130,6 +140,12 @@ private:
     std::atomic_bool m_pauseRequested{false};
     std::atomic_bool m_abortRequested{false};
     CancelToken m_cancel;
+
+    /// Takes the span requestLiveSpan() asked for, if any.
+    [[nodiscard]] std::optional<FrequencyRange> takeLiveSpan();
+    std::mutex m_liveSpanMutex;
+    std::optional<FrequencyRange> m_pendingLiveSpan;
+    std::atomic_bool m_liveSpanPending{false};
 
     std::mutex m_pauseMutex;
     std::condition_variable m_pauseCondition;

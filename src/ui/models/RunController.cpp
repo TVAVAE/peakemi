@@ -35,6 +35,9 @@ RunController::RunController(QObject* parent)
 
     connect(m_engine, &MeasurementEngine::phaseChanged, this, &RunController::phaseChanged);
     connect(m_engine, &MeasurementEngine::traceAcquired, this, &RunController::traceAcquired);
+    connect(
+        m_engine, &MeasurementEngine::liveSweepProgress, this, &RunController::liveSweepProgress);
+    connect(m_engine, &MeasurementEngine::liveSpanApplied, this, &RunController::liveSpanApplied);
     connect(m_engine, &MeasurementEngine::peaksFlagged, this, &RunController::peaksFlagged);
     connect(m_engine, &MeasurementEngine::pointMeasured, this, &RunController::pointMeasured);
     connect(m_engine, &MeasurementEngine::progress, this, &RunController::progress);
@@ -229,6 +232,11 @@ void RunController::resume()
 void RunController::abort()
 {
     m_engine->requestAbort();
+}
+
+void RunController::setLiveSpan(FrequencyRange span)
+{
+    m_engine->requestLiveSpan(span);
 }
 
 void RunController::sendRawCommand(const QString& command)

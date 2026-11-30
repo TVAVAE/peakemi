@@ -86,6 +86,7 @@ private slots:
     void startAndStopCommandsBracketTheRun();
     void eachBandSwitchesItsOwnRelays();
     void liveSweepsUntilStopped();
+    void liveFollowsANewSpan();
     void aSweepAtTheReferenceLevelIsReported();
     void aCableIsMeasuredWithTheTrackingGenerator();
     void stopCommandsRunAfterAnAbort();
@@ -593,6 +594,42 @@ void EngineRunTest::liveSweepsUntilStopped()
     QCOMPARE(session.traces.size(), std::size_t{1}); // the last sweep only
     QCOMPARE(sent, std::vector<std::string>{"OFF"});
     QVERIFY(!engine.isRunning());
+}
+
+void EngineRunTest::liveFollowsANewSpan()
+{
+    MeasurementEngine engine;
+    engine.setDriver(makeDriver());
+    auto config = makeConfiguration();
+    config.live = true;
+    engine.setConfiguration(config);
+    QVERIFY(config.phase1Plan().size() > 1);
+
+    // Zoomed in after the first sweep, as the plot does; stopped after the next.
+    const FrequencyRange zoomed{megahertz(100), megahertz(150)};
+    std::vector<TracePtr> sweeps;
+    connect(&engine, &MeasurementEngine::traceAcquired, &engine, [&](const TracePtr& trace) {
+        sweeps.push_back(trace);
+        if (sweeps.size() == 1) {
+            engine.requestLiveSpan(zoomed);
+        } else {
+            engine.requestAbort();
+        }
+    });
+    QSignalSpy partial{&engine, &MeasurementEngine::liveSweepProgress};
+    QSignalSpy applied{&engine, &MeasurementEngine::liveSpanApplied};
+    engine.start();
+
+    QCOMPARE(sweeps.size(), std::size_t{2});
+    // The whole span came in segment by segment before it was complete.
+    QVERIFY(partial.count() >= 1);
+    QCOMPARE(applied.count(), 1);
+    QCOMPARE(applied.front().at(0).toDouble(), 100e6);
+    QCOMPARE(applied.front().at(1).toDouble(), 150e6);
+    QVERIFY(applied.front().at(2).toInt() < static_cast<int>(config.phase1Plan().size()));
+    const auto& second = *sweeps.back();
+    QVERIFY(second.axis.frequencyAt(0) >= megahertz(100));
+    QVERIFY(second.axis.frequencyAt(second.size() - 1) <= megahertz(150));
 }
 
 void EngineRunTest::stopCommandsRunAfterAnAbort()

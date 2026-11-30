@@ -174,6 +174,20 @@ void MeasurementEngine::requestResume()
     m_pauseCondition.notify_all();
 }
 
+void MeasurementEngine::requestLiveSpan(FrequencyRange span)
+{
+    const std::lock_guard<std::mutex> lock{m_liveSpanMutex};
+    m_pendingLiveSpan = span;
+    m_liveSpanPending.store(true);
+}
+
+std::optional<FrequencyRange> MeasurementEngine::takeLiveSpan()
+{
+    const std::lock_guard<std::mutex> lock{m_liveSpanMutex};
+    m_liveSpanPending.store(false);
+    return std::exchange(m_pendingLiveSpan, std::nullopt);
+}
+
 void MeasurementEngine::requestAbort()
 {
     m_abortRequested.store(true);
@@ -315,6 +329,10 @@ Result<Trace> MeasurementEngine::runPhase1(bool announce)
         if (!waitWhilePaused()) {
             return fail(ErrorCode::Cancelled, "run aborted");
         }
+        // Live, zoomed: the rest of this sweep is of a span no longer wanted.
+        if (m_config.live && m_liveSpanPending.load()) {
+            return fail(ErrorCode::Cancelled, "the live span changed");
+        }
         if (auto status = enterSegment(segments[i].segment); !status) {
             return std::unexpected(status.error());
         }
@@ -324,6 +342,11 @@ Result<Trace> MeasurementEngine::runPhase1(bool announce)
         }
         acquired.push_back(std::move(*trace));
         emit progress(static_cast<int>(i + 1), static_cast<int>(segments.size()), -1);
+        if (m_config.live && i + 1 < segments.size()) {
+            Trace partial = applyCorrections(stitch(acquired), m_config.corrections);
+            partial.label = tr("Live").toStdString();
+            emit liveSweepProgress(makeTracePtr(std::move(partial)));
+        }
     }
 
     Trace stitched = stitch(acquired);
@@ -412,6 +435,8 @@ void MeasurementEngine::start()
         return; // already running
     }
     m_abortRequested.store(false);
+    // A span asked for after the last live run ended is not this run's.
+    [[maybe_unused]] const auto stale = takeLiveSpan();
     m_pauseRequested.store(false);
     m_activeSegment = -1;
     m_overloadReported = false;
@@ -479,9 +504,23 @@ void MeasurementEngine::start()
                     .arg(toMegahertz(m_config.span.stop), 0, 'f', 3));
         int sweeps = 0;
         while (waitWhilePaused()) {
+            if (const auto span = takeLiveSpan()) {
+                m_config.span = *span;
+                const auto segments = static_cast<int>(m_config.phase1Plan().size());
+                emitLog(
+                    tr("Live: now sweeping %1 MHz to %2 MHz, in %n segment(s).", nullptr, segments)
+                        .arg(toMegahertz(span->start), 0, 'f', 3)
+                        .arg(toMegahertz(span->stop), 0, 'f', 3));
+                emit liveSpanApplied(static_cast<double>(span->start.value()),
+                                     static_cast<double>(span->stop.value()),
+                                     segments);
+            }
             auto scan = runPhase1(sweeps == 0);
             if (!scan) {
                 if (scan.error().code == ErrorCode::Cancelled) {
+                    if (m_liveSpanPending.load() && !shouldStop()) {
+                        continue; // the next sweep is of the new span
+                    }
                     break;
                 }
                 runStopCommands();

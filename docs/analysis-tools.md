@@ -119,6 +119,19 @@ Beside **Max hold** are **Min hold**, which keeps the lowest level of every swee
 always there -- and **Average**, the running average of the last 10 sweeps for a steadier trace.
 One at a time.
 
+### Following the zoom
+
+A wide span takes a while: on an R&S FSL, 30 MHz to 1 GHz is nine segments of about 4.5 s each.
+With **Run ▸ Live follows the zoom** on (it is, unless switched off), zooming in on the graph
+retunes the analyzer to the span in view, once the zooming has paused: the segment under way
+is finished, and the next sweep is of the zoomed span only -- often one segment, a few seconds.
+A blue banner over the graph says so, with the span swept and its segments, and **Sweep the
+whole span** to go back. Zooming out to most of the span does the same. Max hold, Min hold and
+Average start again on a new span.
+
+While a sweep of several segments comes in, each segment is drawn as it arrives, over the
+previous sweep in a faint line.
+
 ### Waterfall
 
 The **Waterfall** tab in the strip under the spectrum draws each live sweep as a row, the newest

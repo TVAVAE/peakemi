@@ -47,6 +47,8 @@ public slots:
     void pause();
     void resume();
     void abort();
+    /// Live: sweep @p span from the next segment on.
+    void setLiveSpan(peakemi::FrequencyRange span);
     /// Ask the analyzer for its screen, on the worker thread; the answer is
     /// screenCaptured() or screenCaptureFailed().
     void captureScreen();
@@ -67,6 +69,8 @@ signals:
     void transmissionMeasured(const peakemi::TracePtr& trace);
     void transmissionFailed(const QString& reason);
     void overloadDetected(const QString& message);
+    void liveSweepProgress(const peakemi::TracePtr& partial);
+    void liveSpanApplied(double startHz, double stopHz, int segments);
     void screenCaptureFailed(const QString& reason);
     void peaksFlagged(std::vector<peakemi::PeakCandidate> peaks);
     void pointMeasured(peakemi::MeasurementPoint point);

@@ -145,6 +145,9 @@ signals:
     /// The labels were added to, edited, moved or removed on the graph.
     void labelsChanged(const QVector<PlotLabel>& labels);
     void viewChanged();
+    /// The user zoomed or panned the frequency axis: wheel, box, drag, keys,
+    /// or a double-click to fit. Not emitted when the program sets the view.
+    void frequencyViewChangedByUser();
     /// The user asked, from the plot's context menu, for the peak at this
     /// frequency to be measured now with the verification detector.
     void measurePeakRequested(double frequencyHz);

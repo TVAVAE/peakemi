@@ -16,8 +16,10 @@
 class QAction;
 class QComboBox;
 class QDialog;
+class QFrame;
 class QLabel;
 class QProgressBar;
+class QTimer;
 class QToolButton;
 
 #include <peakemi/core/TestSetup.h>
@@ -125,6 +127,14 @@ private:
     void markAmbientPoints();
     /// Live sweeping, started and stopped by the Live action.
     void toggleLive(bool on);
+    /// Live follows the zoom: the span on screen, once the zooming has paused,
+    /// becomes the span the analyzer sweeps; zoomed out, the whole span again.
+    void followZoomInLive();
+    void sweepWholeSpanInLive();
+    /// The banner over the plot that says which span Live sweeps, if not all.
+    void showLiveSpan(bool retuning);
+    void onLiveSpanApplied(double startHz, double stopHz, int segments);
+    void onLiveSweepProgress(const TracePtr& partial);
     void runNoiseFloorCheck();
     /// One line from a script: its answer, "OK", or "ERR" and why.
     [[nodiscard]] QString handleScriptCommand(const QString& command);
@@ -256,6 +266,16 @@ private:
     bool m_live{false};
     int m_liveSweeps{0};
     std::optional<Trace> m_maxHold;
+    QAction* m_followZoomAction{nullptr};
+    QFrame* m_liveZoomBanner{nullptr};
+    QLabel* m_liveZoomText{nullptr};
+    QTimer* m_liveZoomTimer{nullptr};
+    /// The span Live was started with, and the one asked of the analyzer now.
+    FrequencyRange m_liveFullSpan{};
+    FrequencyRange m_liveSpan{};
+    int m_liveSegments{0};
+    /// The user zoomed or panned during this Live: its first sweep keeps the view.
+    bool m_liveZoomedByUser{false};
     /// Used instead of the run configuration dock for the next run: the
     /// ambient scan measures the test's configuration without Phase 2.
     std::optional<RunConfiguration> m_runOverride;

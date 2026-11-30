@@ -32,10 +32,12 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
+#include <QFrame>
 #include <QHostAddress>
 #include <QImage>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
@@ -46,6 +48,7 @@
 #include <QTemporaryDir>
 #include <QTest>
 #include <QTimer>
+#include <QToolButton>
 #include <QTreeWidget>
 
 #include <algorithm>
@@ -92,6 +95,7 @@ private slots:
     void labelsAreDraggedOnTheGraph();
     void anAmbientScanMarksThePointsItExplains();
     void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
+    void liveFollowsTheZoom();
     void theWaterfallStacksSweeps();
     void markerKeysStepFromPeakToPeak();
     void theWholeTestPlanRunsTestByTest();
@@ -641,6 +645,65 @@ void WorkflowTest::liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked()
     QVERIFY(plot->seriesIds().contains(QStringLiteral("noisefloor")));
     QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
     answer.stop();
+}
+
+void WorkflowTest::liveFollowsTheZoom()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    auto* live = window.findChild<QAction*>(QStringLiteral("actionLive"));
+    auto* follow = window.findChild<QAction*>(QStringLiteral("actionFollowZoom"));
+    auto* banner = window.findChild<QFrame*>(QStringLiteral("liveZoomBanner"));
+    auto* text = window.findChild<QLabel*>(QStringLiteral("liveZoomText"));
+    auto* wholeSpan = window.findChild<QToolButton*>(QStringLiteral("liveZoomWholeSpan"));
+    QVERIFY(instruments != nullptr && config != nullptr && plot != nullptr && live != nullptr &&
+            follow != nullptr && banner != nullptr && text != nullptr && wholeSpan != nullptr);
+    follow->setChecked(true);
+
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return live->isEnabled(); }, 10000));
+    auto run = config->configuration();
+    run.span = FrequencyRange{megahertz(30), gigahertz(1.0)};
+    config->setConfiguration(run);
+
+    live->setChecked(true);
+    QVERIFY(
+        waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:live")); }, 30000));
+    QVERIFY(banner->isHidden()); // the whole span: nothing to say
+
+    // Zoomed in to about half the span: Live sweeps only that, and says so.
+    // A box drawn with the mouse over the left part of the graph.
+    plot->resize(1000, 500);
+    plot->zoomTo(QRectF{0.0, 0.0, 400.0, 500.0});
+    QVERIFY(plot->view().width() < 0.9 * 970e6);
+    const bool narrowed =
+        waitUntil([&] { return text->text().contains(QStringLiteral("sweeps only")); }, 30000);
+    QVERIFY2(narrowed,
+             qPrintable(QStringLiteral("banner '%1', view %2 to %3")
+                            .arg(text->text())
+                            .arg(plot->view().left())
+                            .arg(plot->view().right())));
+    QVERIFY(!banner->isHidden());
+    QVERIFY(!wholeSpan->isHidden());
+
+    // Back to the whole span from the banner.
+    wholeSpan->click();
+    QVERIFY(waitUntil([&] { return banner->isHidden(); }, 30000));
+    QCOMPARE(plot->view().left(), 30e6);
+
+    live->setChecked(false);
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 30000));
+    QVERIFY(banner->isHidden());
 }
 
 void WorkflowTest::theWaterfallStacksSweeps()
