@@ -17,6 +17,11 @@ kept ready to offer upstream; they stay for the history.
   Remove does, and ticking a reference's box also selects it. A display or frequency line is
   removed with Delete while the pointer is on it, as well as from its right-click menu.
 
+- Trace math left on at an R&S FSL's front panel made every PeakEmi measurement one trace minus
+  another: a flat line near 0 dB whatever was connected. PeakEmi now switches trace math off when
+  it connects, as it already set the trace back to clear/write and the sweep count to 1. Found on
+  an FSL3 with a 50 ohm termination: the floor stayed at -1.5 dBuV with 0, 10 and 20 dB
+  attenuation, and moved 10 dB per 10 dB once math was off.
 - The reference level never reached an R&S FSL: it takes the level in dBm whatever the display
   unit, refused "80.00" as 80 dBm, out of range, and kept its own -- an FSL3 stayed at
   29.6 dBuV, with the attenuation following it down to 0 dB. It is now sent in dBm with its

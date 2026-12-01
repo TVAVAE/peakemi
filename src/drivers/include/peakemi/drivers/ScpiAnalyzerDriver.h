@@ -36,6 +36,10 @@ struct ScpiDialect
     /// Trace mode, set to clear/write on connect rather than max hold or average.
     std::string traceMode;
     std::string traceModeWrite{"WRITe"};
+    /// Trace math, switched off on connect: left on from the front panel, the
+    /// trace read is one trace minus another -- a flat line near 0 dB -- and
+    /// not the spectrum.
+    std::string traceMath;
     std::string detector{":SENSe:DETector:FUNCtion"};
     std::string attenuation{":SENSe:POWer:RF:ATTenuation"};
     std::string attenuationAuto{":SENSe:POWer:RF:ATTenuation:AUTO"};

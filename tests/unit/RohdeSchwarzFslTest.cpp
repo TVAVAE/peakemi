@@ -313,6 +313,8 @@ void RohdeSchwarzFslTest::frontPanelSweepSettingsAreUndone()
     QVERIFY(driver->open(transport).has_value());
     QVERIFY(transport->sawCommandStartingWith(":SENSe:SWEep:COUNt 1"));
     QVERIFY(transport->sawCommandStartingWith(":DISPlay:WINDow:TRACe:MODE WRITe"));
+    // Trace math left on reads one trace minus another, not the spectrum.
+    QVERIFY(transport->sawCommandStartingWith(":CALCulate:MATH:STATe OFF"));
 
     QVERIFY(driver->configureSweep(cisprBandC()).has_value());
     QVERIFY(transport->sawCommandStartingWith(":SENSe:SWEep:TIME:AUTO ON"));

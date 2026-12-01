@@ -270,6 +270,9 @@ ScpiDialect fslDialect()
     dialect.referenceLevelInDbm = true;
     dialect.sweepCount = ":SENSe:SWEep:COUNt";
     dialect.traceMode = ":DISPlay:WINDow:TRACe:MODE";
+    // An FSL3 had trace math on from the front panel: TRACE1 read back as a
+    // flat -1.5 dB whatever the input, attenuation or reference level.
+    dialect.traceMath = ":CALCulate:MATH:STATe";
     return dialect;
 }
 

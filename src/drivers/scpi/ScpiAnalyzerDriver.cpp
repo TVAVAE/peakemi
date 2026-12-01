@@ -68,6 +68,11 @@ Status ScpiAnalyzerDriver::open(TransportPtr transport)
             return status;
         }
     }
+    if (!m_dialect.traceMath.empty()) {
+        if (auto status = sendValue(m_dialect.traceMath, "OFF"); !status) {
+            return status;
+        }
+    }
     return sendValue(m_dialect.continuousSweep, "OFF");
 }
 
