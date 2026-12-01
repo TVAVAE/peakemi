@@ -107,6 +107,7 @@ InstrumentDock::InstrumentDock(QWidget* parent) : QDockWidget{tr("Instruments"),
     connect(refreshSerial, &QPushButton::clicked, this, &InstrumentDock::refreshSerialPorts);
     connect(manual, &QPushButton::clicked, this, &InstrumentDock::addManualAddress);
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, &InstrumentDock::connectSelected);
+    connect(m_tree, &QTreeWidget::currentItemChanged, this, &InstrumentDock::selectionChanged);
 
     // The LAN sweep blocks on sockets, so it gets its own thread (FR-THR-1).
     m_discoveryThread = new QThread{this};
@@ -402,6 +403,49 @@ void InstrumentDock::connectSelected()
     }
     emit connectRequested(m_instruments[index].descriptor,
                           m_driverOverride->currentData().toString());
+}
+
+std::optional<TransportDescriptor> InstrumentDock::selectedDescriptor() const
+{
+    const auto* item = m_tree->currentItem();
+    if (item == nullptr || item->parent() == nullptr) {
+        return std::nullopt;
+    }
+    const int index = item->data(0, DescriptorRole).toInt();
+    if (index < 0 || index >= m_instruments.size()) {
+        return std::nullopt;
+    }
+    return m_instruments[index].descriptor;
+}
+
+void InstrumentDock::selectDescriptor(const TransportDescriptor& descriptor, const QString& name)
+{
+    const auto find = [this, &descriptor]() -> QTreeWidgetItem* {
+        for (int top = 0; top < m_tree->topLevelItemCount(); ++top) {
+            auto* category = m_tree->topLevelItem(top);
+            for (int child = 0; child < category->childCount(); ++child) {
+                auto* item = category->child(child);
+                const int index = item->data(0, DescriptorRole).toInt();
+                if (index >= 0 && index < m_instruments.size() &&
+                    m_instruments[index].descriptor == descriptor)
+                {
+                    return item;
+                }
+            }
+        }
+        return nullptr;
+    };
+    auto* item = find();
+    if (item == nullptr) {
+        hal::DiscoveredInstrument connected;
+        connected.descriptor = descriptor;
+        connected.description = name;
+        addInstrument(connected, tr("Connected"));
+        item = find();
+    }
+    if (item != nullptr) {
+        m_tree->setCurrentItem(item);
+    }
 }
 
 void InstrumentDock::setConnected(bool connected)

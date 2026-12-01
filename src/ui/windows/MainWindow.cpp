@@ -291,6 +291,11 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
                     m_instrumentName,
                     m_connectedTo ? QString::fromStdString(m_connectedTo->displayName())
                                   : QString{});
+                // The analyzer just connected is the one selected: its settings show.
+                if (m_connectedTo) {
+                    m_instrumentDock->selectDescriptor(*m_connectedTo, m_instrumentName);
+                }
+                refreshAnalyzerSettingsVisibility();
                 refreshInstrumentButton();
                 setInstrumentStatus(QString::fromStdString(identity.displayName()), true);
                 log(tr("Connected to %1").arg(QString::fromStdString(identity.displayName())));
@@ -984,6 +989,9 @@ void MainWindow::createToolBar()
     m_instrumentButton->setPopupMode(QToolButton::MenuButtonPopup);
     auto* instrumentMenu = new QMenu{m_instrumentButton};
     instrumentMenu->addAction(tr("Instruments…"), this, [this] { m_instrumentDialog->show(); });
+    auto* analyzerSettings = instrumentMenu->addAction(
+        tr("Analyzer settings…"), this, &MainWindow::showAnalyzerSettings);
+    analyzerSettings->setObjectName(QStringLiteral("actionAnalyzerSettings"));
     instrumentMenu->addAction(m_disconnectAction);
     m_instrumentButton->setMenu(instrumentMenu);
     toolBar->addWidget(m_instrumentButton);
@@ -1101,7 +1109,7 @@ void MainWindow::createDocks()
     m_instrumentDialog = new QDialog{this};
     m_instrumentDialog->setObjectName(QStringLiteral("instrumentDialog"));
     m_instrumentDialog->setWindowTitle(tr("Instruments"));
-    m_instrumentDialog->resize(600, 820);
+    m_instrumentDialog->resize(600, 560);
     m_instrumentDock = new InstrumentDock{m_instrumentDialog};
     embed(m_instrumentDock);
     {
@@ -1117,6 +1125,8 @@ void MainWindow::createDocks()
         m_analyzerPanel = new AnalyzerPanel{settings};
         settingsLayout->addWidget(m_analyzerPanel);
         layout->addWidget(settings);
+        m_analyzerSettings = settings;
+        settings->setVisible(false);
         connect(m_analyzerPanel, &AnalyzerPanel::edited, this, &MainWindow::applyAnalyzerPanel);
         auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, m_instrumentDialog};
         auto* keep = buttons->addButton(tr("Save to set-up"), QDialogButtonBox::ActionRole);
@@ -1133,6 +1143,10 @@ void MainWindow::createDocks()
         m_controller->disconnectInstrument();
     });
     connect(m_instrumentDock, &InstrumentDock::statusMessage, this, &MainWindow::log);
+    connect(m_instrumentDock,
+            &InstrumentDock::selectionChanged,
+            this,
+            &MainWindow::refreshAnalyzerSettingsVisibility);
 
     m_settingsDialog = new QDialog{this};
     m_settingsDialog->setObjectName(QStringLiteral("runSettingsDialog"));
@@ -1517,6 +1531,7 @@ void MainWindow::onConnectionChanged(bool connected)
         m_analyzerPanel->setDevice({}, {});
         m_analyzerPanel->clearReadBack();
     }
+    refreshAnalyzerSettingsVisibility();
     refreshAnalyzerPanel();
     m_estimateTimer->start();
     if (connected) {
@@ -3133,6 +3148,9 @@ void MainWindow::connectToBench()
             // Another analyzer than the set-up's: change over to it.
             m_controller->disconnectInstrument();
         } else {
+            if (m_connected) {
+                showAnalyzerSettings();
+            }
             return;
         }
     }
@@ -3775,6 +3793,24 @@ void MainWindow::showAboutDialog()
 {
     AboutDialog dialog{this};
     dialog.exec();
+}
+
+void MainWindow::refreshAnalyzerSettingsVisibility()
+{
+    const auto selected = m_instrumentDock->selectedDescriptor();
+    m_analyzerSettings->setVisible(m_connected && m_connectedTo && selected &&
+                                   *selected == *m_connectedTo);
+}
+
+void MainWindow::showAnalyzerSettings()
+{
+    if (m_connected && m_connectedTo) {
+        m_instrumentDock->selectDescriptor(*m_connectedTo, m_instrumentName);
+    }
+    refreshAnalyzerSettingsVisibility();
+    m_instrumentDialog->show();
+    m_instrumentDialog->raise();
+    m_instrumentDialog->activateWindow();
 }
 
 void MainWindow::refreshAnalyzerPanel()

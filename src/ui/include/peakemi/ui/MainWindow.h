@@ -219,6 +219,10 @@ private:
     void applyAnalyzerPanel();
     /// The front panel shows the run's settings as they are now.
     void refreshAnalyzerPanel();
+    /// The settings show only with the connected analyzer selected in the list.
+    void refreshAnalyzerSettingsVisibility();
+    /// The Instruments window with the connected analyzer selected: its settings.
+    void showAnalyzerSettings();
     /// A run is going, or the last one's end has not reached the window yet.
     /// Until it has, a new run must not start: the old run's finished signal,
     /// still on its way, would be taken for the new one's.
@@ -344,6 +348,7 @@ private:
     QAction* m_followZoomAction{nullptr};
     QAction* m_probeToneAction{nullptr};
     AnalyzerPanel* m_analyzerPanel{nullptr};
+    QWidget* m_analyzerSettings{nullptr};
     std::vector<KnownEmission> m_knownEmissions;
     bool m_runPending{false};
     QAction* m_catchAction{nullptr};

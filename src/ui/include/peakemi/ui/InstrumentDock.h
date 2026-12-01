@@ -6,6 +6,8 @@
 #include <QDockWidget>
 #include <QList>
 
+#include <optional>
+
 class QComboBox;
 class QLabel;
 class QProgressBar;
@@ -29,6 +31,12 @@ public:
 
     void setConnected(bool connected);
 
+    /// The instrument selected in the list, if one is.
+    [[nodiscard]] std::optional<TransportDescriptor> selectedDescriptor() const;
+    /// Select @p descriptor in the list, adding it when it is not there -- an
+    /// analyzer connected from a set-up was never found by a scan.
+    void selectDescriptor(const TransportDescriptor& descriptor, const QString& name);
+
     /// Re-read the driver registry, after plugins were loaded or revoked.
     void refreshDrivers();
 
@@ -37,6 +45,8 @@ signals:
     void connectRequested(peakemi::TransportDescriptor descriptor, QString driverId);
     void disconnectRequested();
     void statusMessage(QString message);
+    /// Another instrument, or none, was selected in the list.
+    void selectionChanged();
 
 private slots:
     void refreshSerialPorts();
