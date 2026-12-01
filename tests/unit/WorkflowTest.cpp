@@ -156,6 +156,7 @@ private slots:
     void aSteadySpectrumIsNotCaught();
     void theRunTimeIsShownBeforeStarting();
     void aNamedEmissionIsKnownFromThenOn();
+    void referenceLinesAreKeptWithTheSession();
     void theLiveViewServesTheSpectrumReadOnly();
     void updateVersionsAndChecksumsAreRead();
     void anUpdateIsDownloadedAndCheckedBeforeUse();
@@ -1080,6 +1081,40 @@ void WorkflowTest::theFixJournalFollowsTheRuns()
     QVERIFY(window.session().fixes.front().gainDb().has_value());
     QVERIFY2(logDock->logText().contains(QStringLiteral("Fix journal: Ferrite on the USB cable")),
              qPrintable(logDock->logText().right(400)));
+}
+
+void WorkflowTest::referenceLinesAreKeptWithTheSession()
+{
+    // A display line and a frequency line, saved with a session...
+    Session session = Session::createNew("test");
+    session.referenceLines = {
+        ReferenceLine{.kind = ReferenceLine::Kind::Level, .value = 34.0, .name = "Internal limit"},
+        ReferenceLine{.kind = ReferenceLine::Kind::Frequency, .value = 48e6, .name = "Clock"}};
+    const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
+    QVERIFY(restored.has_value());
+    QCOMPARE(restored->referenceLines, session.referenceLines);
+
+    // ...are drawn when it is opened, and moved lines go back into it.
+    QTemporaryDir folder;
+    const auto path = folder.filePath(QStringLiteral("lines.peakemi.json"));
+    QVERIFY(SessionSerializer::save(session, path).has_value());
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    QVERIFY(plot != nullptr);
+    window.openSessionFile(path);
+    QCOMPARE(plot->referenceLines().size(), 2);
+    QCOMPARE(plot->referenceLines().front().name, QStringLiteral("Internal limit"));
+    QVERIFY(plot->referenceLines().back().vertical);
+
+    auto moved = plot->referenceLines();
+    moved.front().value = 30.0;
+    emit plot->referenceLinesChanged(moved);
+    QCOMPARE(window.session().referenceLines.front().value, 30.0);
+
+    // Drawn without trouble, zoomed in or not.
+    plot->resize(1000, 600);
+    QVERIFY(!plot->renderToImage(QSize{1000, 600}).isNull());
 }
 
 void WorkflowTest::aNamedEmissionIsKnownFromThenOn()

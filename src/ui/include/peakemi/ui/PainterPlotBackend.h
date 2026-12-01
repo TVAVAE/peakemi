@@ -48,6 +48,12 @@ public:
 
     void setMarkers(const QVector<PlotMarker>& markers) override;
     void setLabels(const QVector<PlotLabel>& labels) override;
+    void setReferenceLines(const QVector<PlotReferenceLine>& lines) override;
+
+    [[nodiscard]] const QVector<PlotReferenceLine>& referenceLines() const
+    {
+        return m_referenceLines;
+    }
 
     [[nodiscard]] const QVector<PlotLabel>& labels() const { return m_labels; }
 
@@ -145,6 +151,8 @@ signals:
     /// The labels were added to, edited, moved or removed on the graph.
     void labelsChanged(const QVector<PlotLabel>& labels);
     void viewChanged();
+    /// A display or frequency line was added, moved, renamed or removed on the graph.
+    void referenceLinesChanged(const QVector<peakemi::ui::PlotReferenceLine>& lines);
     /// The user zoomed or panned the frequency axis: wheel, box, drag, keys,
     /// or a double-click to fit. Not emitted when the program sets the view.
     void frequencyViewChangedByUser();
@@ -204,6 +212,9 @@ private:
     void drawUserMarkers(QPainter& painter, const Layout& layout, QSize size) const;
     void drawHarmonics(QPainter& painter, const Layout& layout) const;
     void drawLabels(QPainter& painter, const Layout& layout) const;
+    void drawReferenceLines(QPainter& painter, const Layout& layout) const;
+    /// The display or frequency line within a few pixels of @p position, or -1.
+    [[nodiscard]] int referenceLineAt(const Layout& layout, QPointF position) const;
     void drawRadioBands(QPainter& painter, const Layout& layout) const;
     /// Where label @p index is drawn, in widget pixels.
     [[nodiscard]] QRectF labelRect(const Layout& layout, int index) const;
@@ -229,6 +240,8 @@ private:
     bool m_radioBands{false};
     bool m_overload{false};
     QVector<PlotLabel> m_labels;
+    QVector<PlotReferenceLine> m_referenceLines;
+    int m_draggedLine{-1};
     /// The label being dragged, and where the drag grabbed it.
     int m_draggedLabel{-1};
     QPointF m_labelGrab;

@@ -100,6 +100,16 @@ struct PlotLabel
     friend bool operator==(const PlotLabel&, const PlotLabel&) = default;
 };
 
+/// A display line (horizontal, at a level) or a frequency line (vertical).
+struct PlotReferenceLine
+{
+    bool vertical{false};
+    double value{}; ///< a level, or a frequency in hertz
+    QString name;
+
+    friend bool operator==(const PlotReferenceLine&, const PlotReferenceLine&) = default;
+};
+
 /// The plot abstraction of CON-3 / FR-VIS-1.
 ///
 /// Deliberately narrow: series, axes, markers and image export. That is the
@@ -138,6 +148,9 @@ public:
 
     /// Notes written on the graph. Optional: the default ignores them.
     virtual void setLabels(const QVector<PlotLabel>& labels) { Q_UNUSED(labels) }
+
+    /// Display and frequency lines. Optional: the default ignores them.
+    virtual void setReferenceLines(const QVector<PlotReferenceLine>& lines) { Q_UNUSED(lines) }
 
     /// The pass/fail outcome to show on the plot. Optional: the default ignores it.
     virtual void setVerdict(const PlotVerdict& verdict) { Q_UNUSED(verdict) }

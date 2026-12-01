@@ -85,6 +85,13 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
                              {"before", outcomeJson(fix.before)},
                              {"after", outcomeJson(fix.after)}});
     }
+    Json referenceLines = Json::array();
+    for (const auto& line : session.referenceLines) {
+        referenceLines.push_back(
+            Json{{"kind", line.kind == ReferenceLine::Kind::Frequency ? "frequency" : "level"},
+                 {"value", line.value},
+                 {"name", line.name}});
+    }
     Json catches = Json::array();
     for (const auto& caught : session.catches) {
         catches.push_back(
@@ -119,6 +126,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"traces", std::move(traces)},
         {"results", std::move(results)},
         {"labels", std::move(labels)},
+        {"reference_lines", std::move(referenceLines)},
         {"ambient", session.ambient ? json_io::toJson(*session.ambient) : Json(nullptr)},
         {"before", std::move(before)},
         {"screens", std::move(screens)},
@@ -180,6 +188,16 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
                 return std::unexpected(parsed.error());
             }
             session.results.push_back(std::move(*parsed));
+        }
+    }
+    if (document.contains("reference_lines") && document.at("reference_lines").is_array()) {
+        for (const auto& entry : document.at("reference_lines")) {
+            session.referenceLines.push_back(
+                ReferenceLine{.kind = entry.value("kind", std::string{}) == "frequency"
+                                          ? ReferenceLine::Kind::Frequency
+                                          : ReferenceLine::Kind::Level,
+                              .value = entry.value("value", 0.0),
+                              .name = entry.value("name", std::string{})});
         }
     }
     if (document.contains("labels") && document.at("labels").is_array()) {

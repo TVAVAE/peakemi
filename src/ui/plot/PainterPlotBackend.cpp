@@ -508,6 +508,66 @@ int PainterPlotBackend::labelAt(const Layout& layout, QPointF position) const
     return -1;
 }
 
+void PainterPlotBackend::setReferenceLines(const QVector<PlotReferenceLine>& lines)
+{
+    m_referenceLines = lines;
+    m_draggedLine = -1;
+    update();
+}
+
+int PainterPlotBackend::referenceLineAt(const Layout& layout, QPointF position) const
+{
+    constexpr double Reach = 5.0;
+    if (!layout.plotArea.adjusted(-Reach, -Reach, Reach, Reach).contains(position)) {
+        return -1;
+    }
+    for (int i = static_cast<int>(m_referenceLines.size()) - 1; i >= 0; --i) {
+        const auto& line = m_referenceLines[i];
+        const double distance = line.vertical ? std::abs(toX(layout, line.value) - position.x())
+                                              : std::abs(toY(layout, line.value) - position.y());
+        if (distance <= Reach) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+void PainterPlotBackend::drawReferenceLines(QPainter& painter, const Layout& layout) const
+{
+    if (m_referenceLines.isEmpty()) {
+        return;
+    }
+    const auto display = colours();
+    const QFontMetricsF metrics{painter.font()};
+    painter.save();
+    painter.setClipRect(layout.plotArea);
+    for (const auto& line : m_referenceLines) {
+        painter.setPen(QPen{display.marker, 1.2, Qt::DashDotLine});
+        QString text = line.name;
+        if (line.vertical) {
+            const double x = toX(layout, line.value);
+            painter.drawLine(QPointF{x, layout.plotArea.top()},
+                             QPointF{x, layout.plotArea.bottom()});
+            if (text.isEmpty()) {
+                text = tr("%1 MHz").arg(line.value / 1e6, 0, 'f', 3);
+            }
+            painter.setPen(display.marker);
+            painter.drawText(QPointF{x + 4.0, layout.plotArea.bottom() - 6.0}, text);
+        } else {
+            const double y = toY(layout, line.value);
+            painter.drawLine(QPointF{layout.plotArea.left(), y},
+                             QPointF{layout.plotArea.right(), y});
+            const QString level = QString::number(line.value, 'f', 1);
+            text = text.isEmpty() ? level : tr("%1 (%2)").arg(text, level);
+            painter.setPen(display.marker);
+            painter.drawText(
+                QPointF{layout.plotArea.right() - metrics.horizontalAdvance(text) - 6.0, y - 4.0},
+                text);
+        }
+    }
+    painter.restore();
+}
+
 void PainterPlotBackend::drawLabels(QPainter& painter, const Layout& layout) const
 {
     if (m_labels.isEmpty()) {
@@ -1292,6 +1352,7 @@ void PainterPlotBackend::render(QPainter& painter, QSize size) const
     }
     drawMarkers(painter, layout);
     drawHarmonics(painter, layout);
+    drawReferenceLines(painter, layout);
     drawLabels(painter, layout);
     drawUserMarkers(painter, layout, size);
     drawLegend(painter, layout);
@@ -1393,6 +1454,25 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     const bool measured = measurement() != nullptr;
 
     QMenu menu{this};
+    const int lineIndex = referenceLineAt(layout, event->pos());
+    QAction* renameLine = nullptr;
+    QAction* removeLine = nullptr;
+    if (lineIndex >= 0) {
+        renameLine = menu.addAction(tr("Name this line…"));
+        removeLine = menu.addAction(tr("Remove this line"));
+        menu.addSeparator();
+    }
+    const double clickedLevel = fromY(layout, event->pos().y());
+    const double clickedFrequency = fromX(layout, event->pos().x());
+    auto* addLevelLine =
+        menu.addAction(tr("Display line at %1").arg(QString::number(clickedLevel, 'f', 1)));
+    addLevelLine->setToolTip(tr("A horizontal line at this level, kept with the session and drawn "
+                                "in the report; drag it to move it"));
+    auto* addFrequencyLine =
+        menu.addAction(tr("Frequency line at %1 MHz").arg(clickedFrequency / 1e6, 0, 'f', 3));
+    addFrequencyLine->setToolTip(tr("A vertical line at this frequency, kept with the session; "
+                                    "drag it to move it"));
+    menu.addSeparator();
     const int labelIndex = labelAt(layout, event->pos());
     QAction* editLabel = nullptr;
     QAction* removeLabel = nullptr;
@@ -1425,6 +1505,37 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     measure->setEnabled(measured && isEnabled());
 
     const auto* chosen = menu.exec(event->globalPos());
+    if (chosen != nullptr && (chosen == addLevelLine || chosen == addFrequencyLine)) {
+        const bool vertical = chosen == addFrequencyLine;
+        m_referenceLines.append(PlotReferenceLine{
+            .vertical = vertical,
+            .value = vertical ? clickedFrequency : std::round(clickedLevel * 10.0) / 10.0,
+            .name = {}});
+        update();
+        emit referenceLinesChanged(m_referenceLines);
+        return;
+    }
+    if (chosen != nullptr && chosen == renameLine) {
+        bool ok = false;
+        const auto text = QInputDialog::getText(this,
+                                                tr("Name this line"),
+                                                tr("Name on the graph:"),
+                                                QLineEdit::Normal,
+                                                m_referenceLines[lineIndex].name,
+                                                &ok);
+        if (ok) {
+            m_referenceLines[lineIndex].name = text.trimmed();
+            update();
+            emit referenceLinesChanged(m_referenceLines);
+        }
+        return;
+    }
+    if (chosen != nullptr && chosen == removeLine) {
+        m_referenceLines.removeAt(lineIndex);
+        update();
+        emit referenceLinesChanged(m_referenceLines);
+        return;
+    }
     if (chosen == addLabel) {
         bool ok = false;
         const auto text = QInputDialog::getText(
@@ -1616,6 +1727,13 @@ void PainterPlotBackend::mousePressEvent(QMouseEvent* event)
         return;
     }
 
+    // A display or frequency line is moved by dragging it.
+    if (const int line = referenceLineAt(layout, event->position()); line >= 0) {
+        m_draggedLine = line;
+        setCursor(m_referenceLines[line].vertical ? Qt::SizeHorCursor : Qt::SizeVerCursor);
+        return;
+    }
+
     // A label is moved by dragging it.
     if (const int label = labelAt(layout, event->position()); label >= 0) {
         m_draggedLabel = label;
@@ -1656,6 +1774,17 @@ void PainterPlotBackend::mouseMoveEvent(QMouseEvent* event)
     m_cursor = event->position();
     emit cursorMoved(fromX(layout, event->position().x()), fromY(layout, event->position().y()));
 
+    if (m_draggedLine >= 0 && m_draggedLine < static_cast<int>(m_referenceLines.size())) {
+        const QRectF area = layout.plotArea;
+        auto& line = m_referenceLines[m_draggedLine];
+        line.value =
+            line.vertical
+                ? fromX(layout, std::clamp(event->position().x(), area.left(), area.right()))
+                : std::round(
+                      fromY(layout, std::clamp(event->position().y(), area.top(), area.bottom())) *
+                      10.0) /
+                      10.0;
+    }
     if (m_draggedLabel >= 0 && m_draggedLabel < static_cast<int>(m_labels.size())) {
         const QRectF area = layout.plotArea;
         const QPointF anchor = event->position() - m_labelGrab;
@@ -1690,6 +1819,12 @@ void PainterPlotBackend::mouseMoveEvent(QMouseEvent* event)
 
 void PainterPlotBackend::mouseReleaseEvent(QMouseEvent* event)
 {
+    if (event->button() == Qt::LeftButton && m_draggedLine >= 0) {
+        m_draggedLine = -1;
+        unsetCursor();
+        emit referenceLinesChanged(m_referenceLines);
+        return;
+    }
     if (event->button() == Qt::LeftButton && m_draggedLabel >= 0) {
         m_draggedLabel = -1;
         unsetCursor();

@@ -60,6 +60,9 @@ namespace peakemi::ui {
 /// A session's graph labels for the plot, and back.
 [[nodiscard]] QVector<PlotLabel> plotLabels(const std::vector<GraphLabel>& labels);
 [[nodiscard]] std::vector<GraphLabel> graphLabels(const QVector<PlotLabel>& labels);
+[[nodiscard]] QVector<PlotReferenceLine>
+plotReferenceLines(const std::vector<ReferenceLine>& lines);
+[[nodiscard]] std::vector<ReferenceLine> referenceLinesOf(const QVector<PlotReferenceLine>& lines);
 
 /// Draws everything a finished session holds: its last trace, the active limit
 /// lines and the verified Phase 2 points.

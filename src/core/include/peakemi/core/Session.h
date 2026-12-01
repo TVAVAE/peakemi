@@ -39,6 +39,22 @@ struct SessionMeta
 
 /// A note written on the graph -- "Fan on", "DC-DC 2nd harmonic" -- placed at a
 /// frequency and level, kept with the session and printed in its report.
+/// A line across the graph, as an analyzer's display and frequency lines:
+/// at a level ("internal limit, 6 dB under") or at a frequency ("clock 48 MHz").
+struct ReferenceLine
+{
+    enum class Kind : std::uint8_t
+    {
+        Level,     ///< horizontal, at `value` in the trace's unit
+        Frequency, ///< vertical, at `value` in hertz
+    };
+    Kind kind{Kind::Level};
+    double value{};
+    std::string name;
+
+    friend bool operator==(const ReferenceLine&, const ReferenceLine&) = default;
+};
+
 struct GraphLabel
 {
     Hertz frequency{};
@@ -76,6 +92,8 @@ struct Session
     std::vector<Trace> traces;
     std::vector<MeasurementPoint> results;
     std::vector<GraphLabel> labels;
+    /// Display and frequency lines drawn on the graph and in the report.
+    std::vector<ReferenceLine> referenceLines;
     /// A scan with the equipment switched off, to tell its emissions from
     /// the ambient.
     std::optional<Trace> ambient;

@@ -194,6 +194,14 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     m_liveZoomTimer->setSingleShot(true);
     m_liveZoomTimer->setInterval(700);
     connect(m_liveZoomTimer, &QTimer::timeout, this, &MainWindow::followZoomInLive);
+    connect(m_plot,
+            &PainterPlotBackend::referenceLinesChanged,
+            this,
+            [this](const QVector<PlotReferenceLine>& lines) {
+                m_session.referenceLines = referenceLinesOf(lines);
+                m_dirty = true;
+                updateWindowTitle();
+            });
     connect(m_plot, &PainterPlotBackend::frequencyViewChangedByUser, this, [this] {
         if (!m_live) {
             return;
@@ -3247,6 +3255,7 @@ void MainWindow::newSession()
     m_resultsDock->clear();
     m_plot->clearSeries();
     m_plot->setLabels({});
+    m_plot->setReferenceLines({});
     m_plot->setVerdict(PlotVerdict{});
     m_tracesDock->setCurrentTrace(std::nullopt);
     showLimitOverlays();
@@ -3300,6 +3309,7 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
     }
     m_plot->clearSeries();
     m_plot->setLabels(plotLabels(m_session.labels));
+    m_plot->setReferenceLines(plotReferenceLines(m_session.referenceLines));
     if (m_session.ambient) {
         m_plot->setSeries(ambientSeries(*m_session.ambient));
     }

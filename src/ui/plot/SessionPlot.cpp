@@ -240,6 +240,31 @@ std::vector<GraphLabel> graphLabels(const QVector<PlotLabel>& labels)
     return result;
 }
 
+QVector<PlotReferenceLine> plotReferenceLines(const std::vector<ReferenceLine>& lines)
+{
+    QVector<PlotReferenceLine> result;
+    result.reserve(static_cast<qsizetype>(lines.size()));
+    for (const auto& line : lines) {
+        result.append(PlotReferenceLine{.vertical = line.kind == ReferenceLine::Kind::Frequency,
+                                        .value = line.value,
+                                        .name = QString::fromStdString(line.name)});
+    }
+    return result;
+}
+
+std::vector<ReferenceLine> referenceLinesOf(const QVector<PlotReferenceLine>& lines)
+{
+    std::vector<ReferenceLine> result;
+    result.reserve(static_cast<std::size_t>(lines.size()));
+    for (const auto& line : lines) {
+        result.push_back(ReferenceLine{.kind = line.vertical ? ReferenceLine::Kind::Frequency
+                                                             : ReferenceLine::Kind::Level,
+                                       .value = line.value,
+                                       .name = line.name.toStdString()});
+    }
+    return result;
+}
+
 void showSession(IPlotBackend& plot, const Session& session)
 {
     plot.clearSeries();
@@ -289,6 +314,7 @@ void showSession(IPlotBackend& plot, const Session& session)
     }
     plot.setVerdict(plotVerdict(session.results, session.config.limits, !session.traces.empty()));
     plot.setLabels(plotLabels(session.labels));
+    plot.setReferenceLines(plotReferenceLines(session.referenceLines));
 
     plot.setFrequencyRange(session.config.span);
     plot.autoScale();
