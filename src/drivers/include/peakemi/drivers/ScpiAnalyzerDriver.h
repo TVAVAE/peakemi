@@ -26,6 +26,10 @@ struct ScpiDialect
     /// bandwidth left far under the resolution one on the front panel makes
     /// every sweep many times slower.
     std::string videoBandwidthAuto;
+    /// The reference level is taken in dBm whatever the display unit -- an
+    /// R&S FSL refuses "80.00" as 80 dBm, out of range, and keeps the level it
+    /// had -- so it is sent converted, with its unit: "-27.00DBM" for 80 dBuV.
+    bool referenceLevelInDbm{false};
     /// Sweeps per single sweep, set to 1 on connect: a count left at 50 on the
     /// front panel makes every "single" sweep fifty.
     std::string sweepCount;
@@ -104,6 +108,8 @@ protected:
     [[nodiscard]] Result<std::vector<std::byte>> queryBinary(const std::string& command,
                                                              const CancelToken& cancel);
     [[nodiscard]] std::string detectorKeyword(Detector detector) const;
+    /// The reference level as the analyzer takes it: see referenceLevelInDbm.
+    [[nodiscard]] std::string referenceLevelText(Decibel level) const;
 
     ScpiDialect m_dialect;
 

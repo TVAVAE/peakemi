@@ -214,6 +214,16 @@ void ScpiAnalyzerDriver::adoptProfileFor(const InstrumentId& identity)
                      << profile->capabilities.maximumPoints << "points";
 }
 
+std::string ScpiAnalyzerDriver::referenceLevelText(Decibel level) const
+{
+    // dBuV into 50 ohms less 107 is dBm.
+    constexpr double DbuvToDbm = 107.0;
+    if (m_dialect.referenceLevelInDbm && m_capabilities.nativeUnit == AmplitudeUnit::dBuV) {
+        return scpi::formatDecibel(Decibel{level.value() - DbuvToDbm}) + "DBM";
+    }
+    return scpi::formatDecibel(level);
+}
+
 Status ScpiAnalyzerDriver::configureSweep(const SweepParams& requested)
 {
     if (!isOpen()) {
@@ -236,7 +246,7 @@ Status ScpiAnalyzerDriver::configureSweep(const SweepParams& requested)
         {m_dialect.amplitudeUnit,
          m_capabilities.nativeUnit == AmplitudeUnit::dBm ? m_dialect.dBmKeyword
                                                          : m_dialect.dBuVKeyword},
-        {m_dialect.referenceLevel, scpi::formatDecibel(requested.refLevel)},
+        {m_dialect.referenceLevel, referenceLevelText(requested.refLevel)},
         {m_dialect.preamp, requested.preamp ? "ON" : "OFF"},
     };
     for (const auto& [command, value] : steps) {

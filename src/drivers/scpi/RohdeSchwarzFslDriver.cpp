@@ -265,6 +265,9 @@ ScpiDialect fslDialect()
     // with a sweep count of 50 and a fixed 1 s sweep time.
     dialect.sweepTimeAuto = ":SENSe:SWEep:TIME:AUTO";
     dialect.videoBandwidthAuto = ":SENSe:BANDwidth:VIDeo:AUTO";
+    // Tried on an FSL3: "...:RLEVel 80.00" gives -222 "Data out of range" with
+    // the unit at dBuV; "...:RLEVel -27.00DBM" reads back as 80.
+    dialect.referenceLevelInDbm = true;
     dialect.sweepCount = ":SENSe:SWEep:COUNt";
     dialect.traceMode = ":DISPlay:WINDow:TRACe:MODE";
     return dialect;

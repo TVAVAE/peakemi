@@ -13,6 +13,11 @@ kept ready to offer upstream; they stay for the history.
 
 ### Fixed
 
+- The reference level never reached an R&S FSL: it takes the level in dBm whatever the display
+  unit, refused "80.00" as 80 dBm, out of range, and kept its own -- an FSL3 stayed at
+  29.6 dBuV, with the attenuation following it down to 0 dB. It is now sent in dBm with its
+  unit, "-27.00DBM" for 80 dBuV, and read back as asked. Found with the analyzer settings'
+  read-back.
 - On an R&S FSL with a video bandwidth left far under the resolution one on its front panel,
   every sweep took four times what the analyzer said -- 19 s for 4.5 s -- and PeakEmi gave up
   after 15 s, three times, while the analyzer went on sweeping. A run that sets no video

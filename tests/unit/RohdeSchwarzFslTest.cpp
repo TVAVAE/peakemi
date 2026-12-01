@@ -300,6 +300,8 @@ void RohdeSchwarzFslTest::driverSpeaksTheRohdeSchwarzDialect()
         transport->indexOfCommandStartingWith(":DISPlay:WINDow:TRACe:Y:SCALe:RLEVel");
     QVERIFY(unit >= 0);
     QVERIFY(level > unit);
+    // In dBm with its unit, as the FSL takes it: 80 dBuV is -27 dBm.
+    QVERIFY(transport->sawCommandStartingWith(":DISPlay:WINDow:TRACe:Y:SCALe:RLEVel -27.00DBM"));
 }
 
 void RohdeSchwarzFslTest::frontPanelSweepSettingsAreUndone()

@@ -91,6 +91,7 @@
 #include <QSignalBlocker>
 #include <QStandardPaths>
 #include <QStatusBar>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
 #include <QToolBar>
@@ -291,11 +292,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
                     m_instrumentName,
                     m_connectedTo ? QString::fromStdString(m_connectedTo->displayName())
                                   : QString{});
-                // The analyzer just connected is the one selected: its settings show.
-                if (m_connectedTo) {
-                    m_instrumentDock->selectDescriptor(*m_connectedTo, m_instrumentName);
-                }
-                refreshAnalyzerSettingsVisibility();
+
                 refreshInstrumentButton();
                 setInstrumentStatus(QString::fromStdString(identity.displayName()), true);
                 log(tr("Connected to %1").arg(QString::fromStdString(identity.displayName())));
@@ -1109,25 +1106,12 @@ void MainWindow::createDocks()
     m_instrumentDialog = new QDialog{this};
     m_instrumentDialog->setObjectName(QStringLiteral("instrumentDialog"));
     m_instrumentDialog->setWindowTitle(tr("Instruments"));
-    m_instrumentDialog->resize(600, 560);
+    m_instrumentDialog->resize(560, 460);
     m_instrumentDock = new InstrumentDock{m_instrumentDialog};
     embed(m_instrumentDock);
     {
         auto* layout = new QVBoxLayout{m_instrumentDialog};
         layout->addWidget(m_instrumentDock, 1);
-        // Under the instruments, the connected one's settings: the window can
-        // stay open beside the spectrum, and a change takes in Live at once.
-        auto* settings =
-            new QGroupBox{tr("Settings of the connected analyzer"), m_instrumentDialog};
-        settings->setObjectName(QStringLiteral("analyzerSettings"));
-        auto* settingsLayout = new QVBoxLayout{settings};
-        settingsLayout->setContentsMargins(4, 4, 4, 4);
-        m_analyzerPanel = new AnalyzerPanel{settings};
-        settingsLayout->addWidget(m_analyzerPanel);
-        layout->addWidget(settings);
-        m_analyzerSettings = settings;
-        settings->setVisible(false);
-        connect(m_analyzerPanel, &AnalyzerPanel::edited, this, &MainWindow::applyAnalyzerPanel);
         auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, m_instrumentDialog};
         auto* keep = buttons->addButton(tr("Save to set-up"), QDialogButtonBox::ActionRole);
         keep->setObjectName(QStringLiteral("saveInstrumentToSetup"));
@@ -1143,20 +1127,30 @@ void MainWindow::createDocks()
         m_controller->disconnectInstrument();
     });
     connect(m_instrumentDock, &InstrumentDock::statusMessage, this, &MainWindow::log);
-    connect(m_instrumentDock,
-            &InstrumentDock::selectionChanged,
-            this,
-            &MainWindow::refreshAnalyzerSettingsVisibility);
 
     m_settingsDialog = new QDialog{this};
     m_settingsDialog->setObjectName(QStringLiteral("runSettingsDialog"));
-    m_settingsDialog->setWindowTitle(tr("Run settings"));
-    m_settingsDialog->resize(480, 760);
+    m_settingsDialog->setWindowTitle(tr("Settings"));
+    m_settingsDialog->resize(520, 760);
     m_configDock = new RunConfigDock{m_settingsDialog};
     embed(m_configDock);
     {
         auto* layout = new QVBoxLayout{m_settingsDialog};
-        layout->addWidget(m_configDock, 1);
+        // The analyzer first: the connected one and its settings, read back
+        // from it; then everything else about the run.
+        auto* tabs = new QTabWidget{m_settingsDialog};
+        tabs->setObjectName(QStringLiteral("settingsTabs"));
+        m_analyzerPanel = new AnalyzerPanel{tabs};
+        auto* analyzerScroll = new QScrollArea{tabs};
+        analyzerScroll->setWidgetResizable(true);
+        analyzerScroll->setFrameShape(QFrame::NoFrame);
+        analyzerScroll->setWidget(m_analyzerPanel);
+        tabs->addTab(analyzerScroll, tr("Analyzer"));
+        tabs->addTab(m_configDock, tr("Run"));
+        m_analyzerSettings = analyzerScroll;
+        m_settingsTabs = tabs;
+        layout->addWidget(tabs, 1);
+        connect(m_analyzerPanel, &AnalyzerPanel::edited, this, &MainWindow::applyAnalyzerPanel);
         auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, m_settingsDialog};
         auto* keep = buttons->addButton(tr("Save to set-up"), QDialogButtonBox::ActionRole);
         keep->setObjectName(QStringLiteral("saveRunSettingsToSetup"));
@@ -1531,7 +1525,6 @@ void MainWindow::onConnectionChanged(bool connected)
         m_analyzerPanel->setDevice({}, {});
         m_analyzerPanel->clearReadBack();
     }
-    refreshAnalyzerSettingsVisibility();
     refreshAnalyzerPanel();
     m_estimateTimer->start();
     if (connected) {
@@ -3795,22 +3788,12 @@ void MainWindow::showAboutDialog()
     dialog.exec();
 }
 
-void MainWindow::refreshAnalyzerSettingsVisibility()
-{
-    const auto selected = m_instrumentDock->selectedDescriptor();
-    m_analyzerSettings->setVisible(m_connected && m_connectedTo && selected &&
-                                   *selected == *m_connectedTo);
-}
-
 void MainWindow::showAnalyzerSettings()
 {
-    if (m_connected && m_connectedTo) {
-        m_instrumentDock->selectDescriptor(*m_connectedTo, m_instrumentName);
-    }
-    refreshAnalyzerSettingsVisibility();
-    m_instrumentDialog->show();
-    m_instrumentDialog->raise();
-    m_instrumentDialog->activateWindow();
+    m_settingsTabs->setCurrentWidget(m_analyzerSettings);
+    m_settingsDialog->show();
+    m_settingsDialog->raise();
+    m_settingsDialog->activateWindow();
 }
 
 void MainWindow::refreshAnalyzerPanel()

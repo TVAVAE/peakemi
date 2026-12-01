@@ -54,6 +54,7 @@
 #include <QRadioButton>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QTabWidget>
 #include <QTableWidget>
 #include <QTcpServer>
 #include <QTcpSocket>
@@ -1109,11 +1110,10 @@ void WorkflowTest::theFrontPanelSetsTheAnalyzer()
                                         .baudRate = 0,
                                         .terminator = "\n",
                                         .defaultTimeout = std::chrono::milliseconds{1000}};
-    // The settings show only for the connected analyzer, selected in the list.
-    auto* settings = window.findChild<QWidget*>(QStringLiteral("analyzerSettings"));
-    auto* tree = instruments->findChild<QTreeWidget*>();
-    QVERIFY(settings != nullptr && tree != nullptr);
-    QVERIFY(settings->isHidden());
+    // The analyzer's settings are the Settings window's first tab.
+    auto* tabs = window.findChild<QTabWidget*>(QStringLiteral("settingsTabs"));
+    QVERIFY(tabs != nullptr);
+    QCOMPARE(tabs->tabText(0), QStringLiteral("Analyzer"));
     emit instruments->connectRequested(simulated, QString{});
     QVERIFY(waitUntil([&] { return live->isEnabled(); }, 10000));
     auto run = config->configuration();
@@ -1121,11 +1121,9 @@ void WorkflowTest::theFrontPanelSetsTheAnalyzer()
     run.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
     config->setConfiguration(run);
     emit config->configurationChanged();
-    QVERIFY(waitUntil([&] { return !settings->isHidden(); }, 10000));
-    tree->setCurrentItem(nullptr);
-    QVERIFY(settings->isHidden());
+    tabs->setCurrentIndex(1);
     window.findChild<QAction*>(QStringLiteral("actionAnalyzerSettings"))->trigger();
-    QVERIFY(!settings->isHidden());
+    QCOMPARE(tabs->currentIndex(), 0);
 
     // A video bandwidth picked on the panel is the run's, and stays when the
     // run settings change elsewhere.
