@@ -22,6 +22,10 @@ struct ScpiDialect
     // Left empty where an instrument has no such setting; nothing is sent then.
     /// Automatic sweep time, switched on when a run sets none.
     std::string sweepTimeAuto;
+    /// Automatic video bandwidth, switched on when a run sets none: a video
+    /// bandwidth left far under the resolution one on the front panel makes
+    /// every sweep many times slower.
+    std::string videoBandwidthAuto;
     /// Sweeps per single sweep, set to 1 on connect: a count left at 50 on the
     /// front panel makes every "single" sweep fifty.
     std::string sweepCount;
@@ -120,6 +124,9 @@ private:
     SweepParams m_params;
     InstrumentId m_identity;
     std::chrono::milliseconds m_timeout{5000};
+    /// The sweep time the analyzer chose for the sweep set up last, when it was
+    /// left to it and it says; 0 when unknown.
+    std::chrono::milliseconds m_expectedSweep{0};
     std::atomic_bool m_abortRequested{false};
     std::atomic_bool m_clearPending{false};
     CancelToken m_abortToken;

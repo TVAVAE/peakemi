@@ -264,6 +264,11 @@ Status ScpiAnalyzerDriver::configureSweep(const SweepParams& requested)
         {
             return status;
         }
+    } else if (!m_dialect.videoBandwidthAuto.empty() && requested.detector != Detector::QuasiPeak) {
+        // With quasi-peak the analyzer has no video bandwidth to set.
+        if (auto status = sendValue(m_dialect.videoBandwidthAuto, "ON"); !status) {
+            return status;
+        }
     }
     if (requested.automaticAttenuation) {
         if (auto status = sendValue(m_dialect.attenuationAuto, "ON"); !status) {
@@ -289,6 +294,20 @@ Status ScpiAnalyzerDriver::configureSweep(const SweepParams& requested)
         // need, which the instrument flags as uncalibrated.
         if (auto status = sendValue(m_dialect.sweepTimeAuto, "ON"); !status) {
             return status;
+        }
+    }
+
+    // How long the sweep will take, to wait long enough for it: what was set,
+    // or what the analyzer chose. Not knowing it is no reason to fail.
+    m_expectedSweep = requested.sweepTime;
+    if (m_expectedSweep.count() <= 0 && !m_dialect.sweepTimeAuto.empty()) {
+        if (auto answer = query(m_dialect.sweepTime + '?', m_abortToken)) {
+            if (const auto values = scpi::parseAsciiTrace(*answer);
+                values && !values->empty() && values->front() > 0.0)
+            {
+                m_expectedSweep = std::chrono::milliseconds{
+                    static_cast<std::int64_t>(std::ceil(values->front() * 1000.0))};
+            }
         }
     }
     return {};
@@ -377,8 +396,10 @@ Status ScpiAnalyzerDriver::armAndTrigger(const CancelToken& cancel)
 
     // *OPC? blocks until the sweep is done; the transport slices the wait so the
     // token still takes effect (FR-HAL-5).
-    const auto sweepTimeout =
-        m_params.sweepTime.count() > 0 ? m_params.sweepTime + m_timeout : m_timeout;
+    // Generously: an R&S FSL that said 4.5 s took 19 s with a narrow video
+    // bandwidth, and a sweep given up on goes on in the analyzer regardless.
+    constexpr int SweepTimeAllowance = 5;
+    const auto sweepTimeout = m_expectedSweep * SweepTimeAllowance + m_timeout;
     auto response = m_transport->query(m_dialect.operationComplete, sweepTimeout, cancel);
     if (!response) {
         return std::unexpected(response.error());

@@ -11,6 +11,15 @@ kept ready to offer upstream; they stay for the history.
 
 ## [Unreleased]
 
+### Fixed
+
+- On an R&S FSL with a video bandwidth left far under the resolution one on its front panel,
+  every sweep took four times what the analyzer said -- 19 s for 4.5 s -- and PeakEmi gave up
+  after 15 s, three times, while the analyzer went on sweeping. A run that sets no video
+  bandwidth now switches it to automatic, and PeakEmi waits five times the sweep time the
+  analyzer gives, plus its usual margin, before calling it a timeout. Tried on an FSL3: a
+  30 MHz to 1 GHz scan with three peaks verified in 33 s.
+
 ### Added
 
 - **Catch intermittent emissions**: in Live, *Run ▸ Catch intermittent emissions* keeps every

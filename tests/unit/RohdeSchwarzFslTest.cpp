@@ -74,6 +74,7 @@ private slots:
     void driverCompletesASweep();
     void theSweepTimeComesFromTheAnalyzer();
     void theSettingsAreReadBack();
+    void frontPanelLeftoversDoNotSlowTheSweep();
 };
 
 void RohdeSchwarzFslTest::modelsComeFromTheIdentity()
@@ -477,6 +478,28 @@ void RohdeSchwarzFslTest::theSettingsAreReadBack()
     QCOMPARE(applied->sweepTime, std::chrono::milliseconds{4500});
     QCOMPARE(applied->points, 1001);
     QCOMPARE(applied->span, cisprBandC().span); // not asked back: as configured
+}
+
+void RohdeSchwarzFslTest::frontPanelLeftoversDoNotSlowTheSweep()
+{
+    // An FSL3 had a 10 kHz video bandwidth left on it: with 120 kHz the sweep
+    // took 19 s, not the 4.5 s it said, and every sweep timed out. A run that
+    // sets none switches it to automatic, and waits as long as the analyzer
+    // says a sweep takes, with room to spare.
+    auto transport = fslTransport();
+    transport->setResponse(":SENSe:SWEep:TIME?", "4.5");
+    auto driver = drivers::makeRohdeSchwarzFslDriver();
+    QVERIFY(driver->open(transport).has_value());
+    auto params = cisprBandC();
+    params.vbw = Hertz{0};
+    QVERIFY(driver->configureSweep(params).has_value());
+    QVERIFY(transport->sawCommandStartingWith(":SENSe:BANDwidth:VIDeo:AUTO ON"));
+    QVERIFY(transport->sawCommandStartingWith(":SENSe:SWEep:TIME?"));
+
+    // A video bandwidth that is set is sent as it is.
+    params.vbw = kilohertz(300);
+    QVERIFY(driver->configureSweep(params).has_value());
+    QVERIFY(transport->sawCommandStartingWith(":SENSe:BANDwidth:VIDeo 300000"));
 }
 
 QTEST_APPLESS_MAIN(RohdeSchwarzFslTest)

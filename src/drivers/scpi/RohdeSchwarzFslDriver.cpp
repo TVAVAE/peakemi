@@ -264,6 +264,7 @@ ScpiDialect fslDialect()
     // Front-panel settings that change what a single sweep is; an FSL3 came
     // with a sweep count of 50 and a fixed 1 s sweep time.
     dialect.sweepTimeAuto = ":SENSe:SWEep:TIME:AUTO";
+    dialect.videoBandwidthAuto = ":SENSe:BANDwidth:VIDeo:AUTO";
     dialect.sweepCount = ":SENSe:SWEep:COUNt";
     dialect.traceMode = ":DISPlay:WINDow:TRACe:MODE";
     return dialect;
