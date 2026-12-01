@@ -66,6 +66,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QImage>
@@ -1100,12 +1101,23 @@ void MainWindow::createDocks()
     m_instrumentDialog = new QDialog{this};
     m_instrumentDialog->setObjectName(QStringLiteral("instrumentDialog"));
     m_instrumentDialog->setWindowTitle(tr("Instruments"));
-    m_instrumentDialog->resize(560, 460);
+    m_instrumentDialog->resize(600, 820);
     m_instrumentDock = new InstrumentDock{m_instrumentDialog};
     embed(m_instrumentDock);
     {
         auto* layout = new QVBoxLayout{m_instrumentDialog};
         layout->addWidget(m_instrumentDock, 1);
+        // Under the instruments, the connected one's settings: the window can
+        // stay open beside the spectrum, and a change takes in Live at once.
+        auto* settings =
+            new QGroupBox{tr("Settings of the connected analyzer"), m_instrumentDialog};
+        settings->setObjectName(QStringLiteral("analyzerSettings"));
+        auto* settingsLayout = new QVBoxLayout{settings};
+        settingsLayout->setContentsMargins(4, 4, 4, 4);
+        m_analyzerPanel = new AnalyzerPanel{settings};
+        settingsLayout->addWidget(m_analyzerPanel);
+        layout->addWidget(settings);
+        connect(m_analyzerPanel, &AnalyzerPanel::edited, this, &MainWindow::applyAnalyzerPanel);
         auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, m_instrumentDialog};
         auto* keep = buttons->addButton(tr("Save to set-up"), QDialogButtonBox::ActionRole);
         keep->setObjectName(QStringLiteral("saveInstrumentToSetup"));
@@ -1181,20 +1193,6 @@ void MainWindow::createDocks()
     connect(m_logDock, &LogDock::commandEntered, m_controller, &RunController::sendRawCommand);
 
     tabifyDockWidget(m_resultsDock, m_logDock);
-
-    // The analyzer at the side: which one is connected, and its settings under
-    // it, as a front panel has them.
-    m_analyzerDock = new QDockWidget{tr("Analyzer"), this};
-    m_analyzerDock->setObjectName(QStringLiteral("analyzerDock"));
-    m_analyzerPanel = new AnalyzerPanel{m_analyzerDock};
-    auto* analyzerScroll = new QScrollArea{m_analyzerDock};
-    analyzerScroll->setWidgetResizable(true);
-    analyzerScroll->setFrameShape(QFrame::NoFrame);
-    analyzerScroll->setWidget(m_analyzerPanel);
-    m_analyzerDock->setWidget(analyzerScroll);
-    m_analyzerDock->setMinimumWidth(260);
-    addDockWidget(Qt::LeftDockWidgetArea, m_analyzerDock);
-    connect(m_analyzerPanel, &AnalyzerPanel::edited, this, &MainWindow::applyAnalyzerPanel);
 
     // The test plan is a mode: beside the spectrum while a campaign is
     // worked through, out of the way otherwise.
