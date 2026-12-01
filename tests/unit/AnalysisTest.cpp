@@ -342,6 +342,7 @@ void AnalysisTest::harmonicFamiliesAreFound()
     // with a 240 kHz step reads it; a 27.12 MHz one at odd harmonics only, as
     // a square wave has them; and three peaks belonging to neither.
     std::vector<EmissionPeak> peaks;
+    peaks.reserve(16);
     const std::vector<std::pair<int, double>> clock{
         {2, 0.05}, {3, -0.08}, {4, 0.1}, {6, -0.04}, {8, 0.07}, {9, -0.1}, {12, 0.02}, {16, -0.06}};
     for (const auto& [n, offsetMhz] : clock) {
@@ -423,9 +424,10 @@ void AnalysisTest::theProbeToneRisesWithTheLevel()
     QVERIFY(generator.open(QIODevice::ReadOnly));
     generator.setPitch(1000.0);
     const auto readSamples = [&](int count) {
+        const qsizetype wanted = qsizetype{count} * 2;
         QByteArray bytes;
-        while (bytes.size() < count * 2) {
-            bytes.append(generator.read(count * 2 - bytes.size()));
+        while (bytes.size() < wanted) {
+            bytes.append(generator.read(wanted - bytes.size()));
         }
         return bytes;
     };
