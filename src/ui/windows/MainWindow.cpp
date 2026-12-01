@@ -110,6 +110,8 @@ namespace {
 
 /// The item data of a quasi-peak and average pair, before the QP name.
 constexpr const char* PairChoice = "pair:";
+/// The limit choice that is none at all.
+constexpr const char* NoLimitChoice = ":none";
 
 /// "CISPR 32 Class B conducted (AV)" for "... (QP)"; empty for any other.
 [[nodiscard]] QString averageCounterpart(const QString& quasiPeak)
@@ -1002,6 +1004,10 @@ void MainWindow::createToolBar()
     toolBar->addWidget(m_benchLimit);
     connect(m_benchLimit, &QComboBox::activated, this, [this](int index) {
         const auto name = m_benchLimit->itemData(index).toString();
+        if (name == QLatin1String(NoLimitChoice)) {
+            chooseLimits({});
+            return;
+        }
         if (name.startsWith(QLatin1String(PairChoice))) {
             // The quasi-peak and the average limit together, both judged.
             const auto quasiPeak = name.mid(static_cast<qsizetype>(std::strlen(PairChoice)));
@@ -1705,6 +1711,8 @@ void MainWindow::toggleLive(bool on)
     m_liveFullSpan = config.span;
     m_catcher.reset();
     m_catcher.setLimits(config.limits, config.marginalThresholdDb);
+    // Every standard on offer while Live runs.
+    refreshLimitChoice();
     m_liveZoomedByUser = false;
     m_liveSpan = config.span;
     m_liveSegments = static_cast<int>(config.phase1Plan().size());
@@ -2483,6 +2491,28 @@ void MainWindow::markAmbientPoints()
 void MainWindow::chooseLimits(std::vector<LimitLine> limits)
 {
     auto config = m_configDock->configuration();
+    if (limits.empty() || m_live) {
+        // None at all; or in Live, where the limit is only drawn over what is
+        // swept: the span, the detectors and the view stay as they are.
+        config.limits = std::move(limits);
+        m_configDock->setConfiguration(config);
+        m_session.config = m_configDock->configuration();
+        if (!m_live) {
+            m_controller->setConfiguration(m_session.config);
+        }
+        m_catcher.setLimits(m_session.config.limits, m_session.config.marginalThresholdDb);
+        showLimitOverlays();
+        updatePlotSettings();
+        rejudgeMeasurement();
+        refreshLimitChoice();
+        log(m_session.config.limits.empty()
+                ? tr("No limit line.")
+                : tr("%1 drawn over the live sweep.")
+                      .arg(QString::fromStdString(m_session.config.limits.front().name)));
+        m_dirty = true;
+        updateWindowTitle();
+        return;
+    }
     // A limit is drawn, and judges, only over its own band: a conducted
     // limit with a radiated span would show nothing and flag nothing. A
     // span outside the limits' band moves to it; one inside it is kept.
@@ -2647,6 +2677,8 @@ void MainWindow::onRunFailed(const Error& error)
     if (std::exchange(m_live, false)) {
         m_liveZoomTimer->stop();
         m_liveZoomBanner->setVisible(false);
+        // The limit list goes back to the set-up's kind.
+        refreshLimitChoice();
 #ifdef PEAKEMI_HAVE_AUDIO
         m_probeTone->stop();
 #endif
@@ -2665,6 +2697,8 @@ void MainWindow::onRunFinished(const Session& session)
     if (std::exchange(m_live, false)) {
         m_liveZoomTimer->stop();
         m_liveZoomBanner->setVisible(false);
+        // The limit list goes back to the set-up's kind.
+        refreshLimitChoice();
 #ifdef PEAKEMI_HAVE_AUDIO
         m_probeTone->stop();
 #endif
@@ -3046,8 +3080,10 @@ void MainWindow::refreshLimitChoice()
     int select = -1;
     // Only the standards of the set-up's kind: a conducted set-up offers
     // conducted limits, a radiated one radiated limits.
-    const auto kind =
-        m_session.setup ? limitKindOf(m_session.setup->method) : std::optional<EmissionKind>{};
+    // In Live every standard, to hold any against what is seen; otherwise the
+    // set-up's kind.
+    const auto kind = m_session.setup && !m_live ? limitKindOf(m_session.setup->method)
+                                                 : std::optional<EmissionKind>{};
     auto names = builtInLimitLineNames();
     if (kind) {
         std::erase_if(names, [&kind](const std::string& name) {
@@ -3055,10 +3091,17 @@ void MainWindow::refreshLimitChoice()
             return limit && limit->kind != *kind;
         });
     }
-    m_benchLimit->setToolTip(!kind ? tr("The limit lines this run is judged against")
-                             : *kind == EmissionKind::Conducted
-                                 ? tr("Conducted limits only: the set-up measures on the cables")
-                                 : tr("Radiated limits only: the set-up measures the field"));
+    m_benchLimit->setToolTip(
+        m_live  ? tr("Every standard while Live runs: drawn over the sweep, which stays as it is")
+        : !kind ? tr("The limit lines this run is judged against")
+        : *kind == EmissionKind::Conducted
+            ? tr("Conducted limits only: the set-up measures on the cables")
+            : tr("Radiated limits only: the set-up measures the field"));
+    // None at all is always a choice.
+    m_benchLimit->addItem(tr("No limit line"), QString::fromLatin1(NoLimitChoice));
+    if (limits.empty()) {
+        select = 0;
+    }
     const auto inCatalogue = [&names](const QString& name) {
         return std::ranges::find(names, name.toStdString()) != names.end();
     };
@@ -3092,8 +3135,7 @@ void MainWindow::refreshLimitChoice()
     if (select < 0) {
         // Not one catalogue limit: say what it is, and leave changing it to
         // the run settings.
-        QString text = limits.empty() ? tr("No limit line")
-                       : limits.size() == 1
+        QString text = limits.size() == 1
                            ? QString::fromStdString(limits.front().name)
                            : tr("%n limit lines", nullptr, static_cast<int>(limits.size()));
         // One of the other kind, left from before the set-up was chosen.

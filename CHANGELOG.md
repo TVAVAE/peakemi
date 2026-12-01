@@ -75,7 +75,9 @@ to listen to, and the spectrum on a tablet; and a limit list that fits the set-u
 - The limit list in the top bar offers only the standards that fit the chosen set-up:
   conducted limits for a LISN or current-probe set-up, radiated ones for an antenna or TEM
   cell. A near-field probe or custom chain, or no set-up, offers them all. A limit of the
-  other kind left from before says so, to be replaced.
+  other kind left from before says so, to be replaced. While Live runs every standard is offered,
+  and one chosen is drawn over the sweep without moving its span. *No limit line* is always
+  the first choice.
 - PeakEmi looks for a newer version at every start, not once a day: a release is seen the
   first time PeakEmi is opened after it is out, as the button in the status bar.
 

@@ -331,6 +331,38 @@ void WorkflowTest::choosingASetupPreparesTheWholeMeasurement()
     }
     QCOMPARE(limits, QStringList{QStringLiteral("limit:") + other});
 
+    // None at all is a choice.
+    const int none = limit->findText(QStringLiteral("No limit line"));
+    QCOMPARE(none, 0);
+    limit->setCurrentIndex(none);
+    emit limit->activated(none);
+    QVERIFY(config->configuration().limits.empty());
+
+    // In Live every standard is offered, and one chosen is drawn over the
+    // sweep without moving it.
+    auto* live = window.findChild<QAction*>(QStringLiteral("actionLive"));
+    QVERIFY(live != nullptr && live->isEnabled());
+    live->setChecked(true);
+    QVERIFY(
+        waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:live")); }, 30000));
+    const auto spanBefore = config->configuration().span;
+    const int radiatedInLive =
+        limit->findText(QStringLiteral("CISPR 32 Class B radiated 10 m (QP)"));
+    QVERIFY(radiatedInLive >= 0);
+    limit->setCurrentIndex(radiatedInLive);
+    emit limit->activated(radiatedInLive);
+    QCOMPARE(config->configuration().limits.size(), std::size_t{1});
+    QCOMPARE(config->configuration().span, spanBefore);
+    QVERIFY(
+        plot->seriesIds().contains(QStringLiteral("limit:CISPR 32 Class B radiated 10 m (QP)")));
+
+    // Out of Live, the list is the set-up's kind again, and says the radiated
+    // one is not.
+    live->setChecked(false);
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 30000));
+    QCOMPARE(limit->findText(QStringLiteral("CISPR 32 Class B radiated 10 m (QP)")), -1);
+    QVERIFY(limit->currentText().contains(QStringLiteral("not conducted")));
+
     // Without a set-up, every limit is offered again.
     benches->setCurrentIndex(0);
     emit benches->activated(0);
