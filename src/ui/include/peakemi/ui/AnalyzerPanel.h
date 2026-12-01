@@ -14,7 +14,7 @@ class QSpinBox;
 
 namespace peakemi::ui {
 
-/// The analyzer's settings for the scan, in a row under the top bar as an
+/// The connected analyzer, and under it its settings for the scan as an
 /// analyzer's front panel has them: span, bandwidths, detector, levels,
 /// sweep time and points. A value typed or picked here is the run's at once,
 /// and in Live the analyzer's from the next sweep.
@@ -41,6 +41,9 @@ public:
     void showReadBack(const SweepParams& requested, const SweepParams& applied);
     void clearReadBack();
 
+    /// The analyzer it sets: its name and address, or not connected.
+    void setDevice(const QString& name, const QString& address);
+
 signals:
     /// A setting was changed here.
     void edited();
@@ -49,6 +52,8 @@ private:
     [[nodiscard]] QLabel* readBackLabel();
     void setReadBack(QLabel* label, const QString& applied, bool differs);
 
+    QLabel* m_device{nullptr};
+    QLabel* m_address{nullptr};
     QDoubleSpinBox* m_start{nullptr};
     QDoubleSpinBox* m_stop{nullptr};
     QComboBox* m_rbw{nullptr};

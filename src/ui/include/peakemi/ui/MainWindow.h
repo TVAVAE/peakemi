@@ -344,6 +344,7 @@ private:
     QAction* m_followZoomAction{nullptr};
     QAction* m_probeToneAction{nullptr};
     AnalyzerPanel* m_analyzerPanel{nullptr};
+    QDockWidget* m_analyzerDock{nullptr};
     std::vector<KnownEmission> m_knownEmissions;
     bool m_runPending{false};
     QAction* m_catchAction{nullptr};

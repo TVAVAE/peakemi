@@ -85,6 +85,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
 #include <QStandardPaths>
@@ -220,6 +221,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     createToolBar();
     createStatusBar();
     restoreLayout();
+    // The run settings are in place now: the front panel shows them from the start.
+    refreshAnalyzerPanel();
 
     connect(
         m_controller, &RunController::connectionChanged, this, &MainWindow::onConnectionChanged);
@@ -283,6 +286,10 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
             this,
             [this](const InstrumentId& identity) {
                 m_instrumentName = QString::fromStdString(identity.displayName());
+                m_analyzerPanel->setDevice(
+                    m_instrumentName,
+                    m_connectedTo ? QString::fromStdString(m_connectedTo->displayName())
+                                  : QString{});
                 refreshInstrumentButton();
                 setInstrumentStatus(QString::fromStdString(identity.displayName()), true);
                 log(tr("Connected to %1").arg(QString::fromStdString(identity.displayName())));
@@ -956,13 +963,6 @@ void MainWindow::createToolBar()
     auto* toolBar = addToolBar(tr("Measurement"));
     toolBar->setObjectName(QStringLiteral("runToolBar"));
 
-    // Under it, the analyzer's front panel: its settings at a glance, and at hand.
-    addToolBarBreak();
-    auto* analyzerBar = addToolBar(tr("Analyzer"));
-    analyzerBar->setObjectName(QStringLiteral("analyzerToolBar"));
-    m_analyzerPanel = new AnalyzerPanel{analyzerBar};
-    analyzerBar->addWidget(m_analyzerPanel);
-    connect(m_analyzerPanel, &AnalyzerPanel::edited, this, &MainWindow::applyAnalyzerPanel);
     toolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toolBar->setIconSize(QSize{16, 16});
     toolBar->setMovable(false);
@@ -1181,6 +1181,20 @@ void MainWindow::createDocks()
     connect(m_logDock, &LogDock::commandEntered, m_controller, &RunController::sendRawCommand);
 
     tabifyDockWidget(m_resultsDock, m_logDock);
+
+    // The analyzer at the side: which one is connected, and its settings under
+    // it, as a front panel has them.
+    m_analyzerDock = new QDockWidget{tr("Analyzer"), this};
+    m_analyzerDock->setObjectName(QStringLiteral("analyzerDock"));
+    m_analyzerPanel = new AnalyzerPanel{m_analyzerDock};
+    auto* analyzerScroll = new QScrollArea{m_analyzerDock};
+    analyzerScroll->setWidgetResizable(true);
+    analyzerScroll->setFrameShape(QFrame::NoFrame);
+    analyzerScroll->setWidget(m_analyzerPanel);
+    m_analyzerDock->setWidget(analyzerScroll);
+    m_analyzerDock->setMinimumWidth(260);
+    addDockWidget(Qt::LeftDockWidgetArea, m_analyzerDock);
+    connect(m_analyzerPanel, &AnalyzerPanel::edited, this, &MainWindow::applyAnalyzerPanel);
 
     // The test plan is a mode: beside the spectrum while a campaign is
     // worked through, out of the way otherwise.
@@ -1501,6 +1515,10 @@ void MainWindow::onConnectionChanged(bool connected)
 {
     m_connected = connected;
     m_analyzerPanel->setCapabilities(m_controller->capabilities());
+    if (!connected) {
+        m_analyzerPanel->setDevice({}, {});
+        m_analyzerPanel->clearReadBack();
+    }
     refreshAnalyzerPanel();
     m_estimateTimer->start();
     if (connected) {

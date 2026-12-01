@@ -3,6 +3,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QSignalBlocker>
@@ -44,17 +45,18 @@ namespace {
     return {};
 }
 
-/// A field with its name before it, as an analyzer's softkey label.
-void addField(QHBoxLayout* layout, const QString& name, QWidget* field, QLabel* applied = nullptr)
+/// A field in the form, with what the analyzer set beside it.
+void addField(QFormLayout* form, const QString& name, QWidget* field, QLabel* applied = nullptr)
 {
-    auto* label = new QLabel{name, field->parentWidget()};
-    label->setBuddy(field);
-    layout->addWidget(label);
-    layout->addWidget(field);
-    if (applied != nullptr) {
-        layout->addWidget(applied);
+    if (applied == nullptr) {
+        form->addRow(name, field);
+        return;
     }
-    layout->addSpacing(8);
+    auto* row = new QHBoxLayout;
+    row->setSpacing(6);
+    row->addWidget(field, 1);
+    row->addWidget(applied);
+    form->addRow(name, row);
 }
 
 } // namespace
@@ -62,9 +64,28 @@ void addField(QHBoxLayout* layout, const QString& name, QWidget* field, QLabel* 
 AnalyzerPanel::AnalyzerPanel(QWidget* parent) : QWidget{parent}
 {
     setObjectName(QStringLiteral("analyzerPanel"));
-    auto* layout = new QHBoxLayout{this};
-    layout->setContentsMargins(6, 2, 6, 2);
-    layout->setSpacing(4);
+    auto* layout = new QVBoxLayout{this};
+    layout->setContentsMargins(8, 6, 8, 6);
+    layout->setSpacing(6);
+
+    // Which analyzer these settings go to.
+    m_device = new QLabel{this};
+    m_device->setObjectName(QStringLiteral("panelDevice"));
+    m_device->setWordWrap(true);
+    QFont bold = m_device->font();
+    bold.setBold(true);
+    m_device->setFont(bold);
+    m_address = new QLabel{this};
+    m_address->setObjectName(QStringLiteral("panelAddress"));
+    m_address->setWordWrap(true);
+    m_address->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    layout->addWidget(m_device);
+    layout->addWidget(m_address);
+    auto* form = new QFormLayout;
+    form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+    form->setLabelAlignment(Qt::AlignRight | Qt::AlignVCenter);
+    layout->addLayout(form);
+    setDevice({}, {});
 
     m_start = new QDoubleSpinBox{this};
     m_start->setObjectName(QStringLiteral("panelStart"));
@@ -123,17 +144,22 @@ AnalyzerPanel::AnalyzerPanel(QWidget* parent) : QWidget{parent}
     m_sweepApplied = readBackLabel();
     m_pointsApplied = readBackLabel();
 
-    addField(layout, tr("Start"), m_start);
-    addField(layout, tr("Stop"), m_stop);
-    addField(layout, tr("RBW"), m_rbw, m_rbwApplied);
-    addField(layout, tr("VBW"), m_vbw, m_vbwApplied);
-    addField(layout, tr("Det"), m_detector);
-    addField(layout, tr("Ref"), m_refLevel, m_refApplied);
-    addField(layout, tr("Att"), m_attenuation, m_attApplied);
-    layout->addWidget(m_preamp);
-    layout->addSpacing(8);
-    addField(layout, tr("Sweep"), m_sweepTime, m_sweepApplied);
-    addField(layout, tr("Points"), m_points, m_pointsApplied);
+    addField(form, tr("Start"), m_start);
+    addField(form, tr("Stop"), m_stop);
+    addField(form, tr("RBW"), m_rbw, m_rbwApplied);
+    addField(form, tr("VBW"), m_vbw, m_vbwApplied);
+    addField(form, tr("Detector"), m_detector);
+    addField(form, tr("Ref level"), m_refLevel, m_refApplied);
+    addField(form, tr("Attenuation"), m_attenuation, m_attApplied);
+    form->addRow(QString{}, m_preamp);
+    addField(form, tr("Sweep time"), m_sweepTime, m_sweepApplied);
+    addField(form, tr("Points"), m_points, m_pointsApplied);
+    auto* note = new QLabel{tr("→ what the analyzer set, after a sweep; orange where it is not "
+                               "what was asked for."),
+                            this};
+    note->setWordWrap(true);
+    note->setStyleSheet(QStringLiteral("color: palette(mid);"));
+    layout->addWidget(note);
     layout->addStretch(1);
 
     // A value counts once it is complete: on leaving a number, or on a pick.
@@ -211,9 +237,9 @@ void AnalyzerPanel::setCapabilities(const Capabilities& capabilities)
 
     // What was chosen stays chosen, where the analyzer offers it.
     for (const auto& [combo, chosen] : {std::pair{m_rbw, rbw},
-                                      std::pair{m_vbw, vbw},
-                                      std::pair{m_detector, detector},
-                                      std::pair{m_attenuation, attenuation}})
+                                        std::pair{m_vbw, vbw},
+                                        std::pair{m_detector, detector},
+                                        std::pair{m_attenuation, attenuation}})
     {
         const int index = combo->findData(chosen);
         combo->setCurrentIndex(index >= 0 ? index : 0);
@@ -303,6 +329,13 @@ void AnalyzerPanel::showReadBack(const SweepParams& requested, const SweepParams
                     std::llabs(applied.sweepTime.count() - requested.sweepTime.count()) > 1);
     setReadBack(
         m_pointsApplied, QString::number(applied.points), applied.points != requested.points);
+}
+
+void AnalyzerPanel::setDevice(const QString& name, const QString& address)
+{
+    m_device->setText(name.isEmpty() ? tr("No analyzer connected") : name);
+    m_address->setText(address);
+    m_address->setVisible(!address.isEmpty());
 }
 
 void AnalyzerPanel::clearReadBack()
