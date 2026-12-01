@@ -154,6 +154,11 @@ private:
     void onLiveSweepProgress(const TracePtr& partial);
     /// The probe tone, if on: the highest level of @p trace in the view.
     void feedProbeTone(const Trace& trace);
+    /// What Live draws: the sweep, or its difference to the chosen reference.
+    [[nodiscard]] Trace liveShown(const Trace& sweep);
+    /// Into or out of showing Live against a reference: the zero line, the
+    /// limits and references hidden or back, the amplitude axis.
+    void applyLiveDifference();
     /// Tools > Live view on a tablet: the web page on the lab network.
     void toggleLiveView(bool on);
     /// The trace on screen, to the live view if it is on.
@@ -344,6 +349,11 @@ private:
     bool m_live{false};
     int m_liveSweeps{0};
     std::optional<Trace> m_maxHold;
+    /// The reference Live is shown against, and fitting the view to the first
+    /// difference drawn.
+    std::optional<Trace> m_differenceReference;
+    bool m_differenceFitPending{false};
+    bool m_differenceUnitWarned{false};
     QAction* m_followZoomAction{nullptr};
     QAction* m_probeToneAction{nullptr};
     AnalyzerPanel* m_analyzerPanel{nullptr};

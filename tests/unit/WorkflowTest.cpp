@@ -25,6 +25,7 @@
 #include <peakemi/ui/ScriptServer.h>
 #include <peakemi/ui/SessionPlot.h>
 #include <peakemi/ui/SetupLibraryDialog.h>
+#include <peakemi/ui/TracesDock.h>
 #include <peakemi/ui/UpdateChecker.h>
 #include <peakemi/ui/WaterfallView.h>
 
@@ -53,6 +54,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
+#include <QListWidget>
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -173,6 +175,7 @@ private slots:
     void aZoomedTraceStaysOneLine();
     void aDeepZoomDrawsQuickly();
     void liveSurvivesZoomingAndButtons();
+    void liveIsShownAgainstAReference();
     void aScriptRunsAMeasurement();
 };
 
@@ -1220,6 +1223,20 @@ void WorkflowTest::referenceLinesAreKeptWithTheSession()
     // Drawn without trouble, zoomed in or not.
     plot->resize(1000, 600);
     QVERIFY(!plot->renderToImage(QSize{1000, 600}).isNull());
+
+    // The pointer swept across until it is on the frequency line, and
+    // Delete: the line is gone, from the session too.
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    bool removed = false;
+    for (int x = 0; x < plot->width() && !removed; ++x) {
+        QTest::mouseMove(plot, QPoint{x, plot->height() / 2});
+        QTest::keyClick(plot, Qt::Key_Delete);
+        removed = plot->referenceLines().size() == 1;
+    }
+    QVERIFY(removed);
+    QCOMPARE(window.session().referenceLines.size(), std::size_t{1});
+    QVERIFY(!plot->referenceLines().front().vertical);
 }
 
 void WorkflowTest::aNamedEmissionIsKnownFromThenOn()
@@ -1612,6 +1629,116 @@ void WorkflowTest::aNearFieldMapIsBuiltSpotBySpot()
     const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
     QVERIFY(restored.has_value());
     QCOMPARE(restored->nearField, session.nearField);
+}
+
+void WorkflowTest::liveIsShownAgainstAReference()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    window.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&window));
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    auto* live = window.findChild<QAction*>(QStringLiteral("actionLive"));
+    auto* traces = window.findChild<ui::TracesDock*>();
+    QVERIFY(instruments != nullptr && config != nullptr && plot != nullptr && start != nullptr &&
+            live != nullptr && traces != nullptr);
+    traces->show();
+    traces->raise();
+    auto* list = traces->findChild<QListWidget*>(QStringLiteral("referenceTraces"));
+    auto* remove = traces->findChild<QPushButton*>(QStringLiteral("removeReference"));
+    auto* difference = traces->findChild<QPushButton*>(QStringLiteral("liveDifference"));
+    QPushButton* keep = nullptr;
+    for (auto* button : traces->findChildren<QPushButton*>()) {
+        if (button->text() == QStringLiteral("Keep current")) {
+            keep = button;
+        }
+    }
+    QVERIFY(list != nullptr && remove != nullptr && difference != nullptr && keep != nullptr);
+
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled() && live->isEnabled(); }, 10000));
+    auto run = config->configuration();
+    run.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    run.span = FrequencyRange{megahertz(30), gigahertz(1.0)};
+    run.dwellTime = std::chrono::milliseconds{20};
+    config->setConfiguration(run);
+
+    const auto hasLimit = [plot] {
+        const auto ids = plot->seriesIds();
+        return std::any_of(ids.cbegin(), ids.cend(), [](const QString& id) {
+            return id.startsWith(QStringLiteral("limit:"));
+        });
+    };
+    live->setChecked(true);
+    QVERIFY(waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:live")); },
+                      30000));
+    // Two references kept from Live, while it sweeps on.
+    QVERIFY(waitUntil([&] { return keep->isEnabled(); }, 30000));
+    keep->click();
+    QTest::qWait(50);
+    keep->click();
+    QCOMPARE(traces->referenceCount(), 2);
+    QCOMPARE(plot->overlayIds().size(), 2);
+
+    // Live shown against the first: a zero line, the limit and the other
+    // reference out of sight.
+    // A limit chosen in the bar, drawn over the sweep.
+    auto* limit = window.findChild<QComboBox*>(QStringLiteral("benchLimit"));
+    QVERIFY(limit != nullptr);
+    const int radiated = limit->findText(QStringLiteral("CISPR 32 Class B radiated 10 m (QP)"));
+    QVERIFY(radiated >= 0);
+    limit->setCurrentIndex(radiated);
+    emit limit->activated(radiated);
+    QVERIFY(hasLimit());
+    list->setCurrentRow(0);
+    QVERIFY(difference->isEnabled());
+    difference->click();
+    QVERIFY(difference->isChecked());
+    QVERIFY(plot->seriesIds().contains(QStringLiteral("difference:zero")));
+    QVERIFY(plot->overlayIds().isEmpty());
+    QVERIFY(!hasLimit());
+    QVERIFY(list->item(0)->text().endsWith(QStringLiteral("(Δ)")));
+    QVERIFY(waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:live")); },
+                      30000));
+
+    // Back to Live as measured.
+    difference->click();
+    QVERIFY(!difference->isChecked());
+    QVERIFY(!plot->seriesIds().contains(QStringLiteral("difference:zero")));
+    QCOMPARE(plot->overlayIds().size(), 2);
+    QVERIFY(hasLimit());
+
+    // A reference picked by hand and removed, while Live sweeps on.
+    const QRect first = list->visualItemRect(list->item(0));
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, first.center());
+    QTest::qWait(300);
+    QCOMPARE(list->selectedItems().size(), 1);
+    QVERIFY(remove->isEnabled());
+    QTest::mouseClick(remove, Qt::LeftButton);
+    QCOMPARE(traces->referenceCount(), 1);
+    QCOMPARE(plot->overlayIds().size(), 1);
+
+    // The one Live is shown against, removed: Live as measured again.
+    list->setCurrentRow(0);
+    difference->click();
+    QVERIFY(plot->seriesIds().contains(QStringLiteral("difference:zero")));
+    list->setCurrentRow(0);
+    remove->click();
+    QCOMPARE(traces->referenceCount(), 0);
+    QVERIFY(!plot->seriesIds().contains(QStringLiteral("difference:zero")));
+    QVERIFY(!difference->isChecked());
+
+    live->setChecked(false);
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 30000));
 }
 
 void WorkflowTest::liveSurvivesZoomingAndButtons()

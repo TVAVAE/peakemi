@@ -13,6 +13,10 @@ kept ready to offer upstream; they stay for the history.
 
 ### Fixed
 
+- Removing a reference: the Delete key in the Traces list removes the selected references, as
+  Remove does, and ticking a reference's box also selects it. A display or frequency line is
+  removed with Delete while the pointer is on it, as well as from its right-click menu.
+
 - The reference level never reached an R&S FSL: it takes the level in dBm whatever the display
   unit, refused "80.00" as 80 dBm, out of range, and kept its own -- an FSL3 stayed at
   29.6 dBuV, with the attenuation following it down to 0 dB. It is now sent in dBm with its
@@ -27,6 +31,10 @@ kept ready to offer upstream; they stay for the history.
 
 ### Added
 
+- **Live against a reference**: *Live − this reference* in the Traces tab shows each Live sweep
+  as its difference to the selected reference, around a 0 dB line, to see what a fix does while
+  it is made. Limits and the other references are hidden meanwhile; switching it off, or
+  removing that reference, gives Live as measured.
 - **Catch intermittent emissions**: in Live, *Run ▸ Catch intermittent emissions* keeps every
   sweep in which something goes over the limit where it usually is under it, or rises well
   above its usual level, with the time; *Run ▸ Caught emissions…* lists them and shows any on

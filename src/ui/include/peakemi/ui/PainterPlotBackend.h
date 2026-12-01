@@ -130,6 +130,8 @@ public:
     [[nodiscard]] QRectF view() const;
     /// The ids of the series drawn, overlays not included.
     [[nodiscard]] QStringList seriesIds() const;
+    /// The ids of the overlays drawn: the reference traces.
+    [[nodiscard]] QStringList overlayIds() const;
 
     /// Draw the display in @p scheme rather than in the interface's current
     /// one. The report sets Light: it is printed on white paper whatever the

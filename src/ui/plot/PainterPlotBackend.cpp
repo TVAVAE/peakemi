@@ -6,6 +6,7 @@
 #include <QFontMetricsF>
 #include <QInputDialog>
 #include <QKeyEvent>
+#include <QKeySequence>
 #include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
@@ -1460,6 +1461,7 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     if (lineIndex >= 0) {
         renameLine = menu.addAction(tr("Name this line…"));
         removeLine = menu.addAction(tr("Remove this line"));
+        removeLine->setShortcut(QKeySequence::Delete);
         menu.addSeparator();
     }
     const double clickedLevel = fromY(layout, event->pos().y());
@@ -1665,6 +1667,15 @@ QStringList PainterPlotBackend::seriesIds() const
 {
     QStringList ids;
     for (const auto& series : m_series) {
+        ids.append(series.id);
+    }
+    return ids;
+}
+
+QStringList PainterPlotBackend::overlayIds() const
+{
+    QStringList ids;
+    for (const auto& series : m_overlays) {
         ids.append(series.id);
     }
     return ids;
@@ -1893,6 +1904,21 @@ void PainterPlotBackend::keyPressEvent(QKeyEvent* event)
             autoScale();
             emit frequencyViewChangedByUser();
             return;
+        case Qt::Key_Delete:
+        case Qt::Key_Backspace: {
+            // The display or frequency line under the pointer, removed.
+            const int line =
+                m_cursor ? referenceLineAt(layoutFor(size()), *m_cursor) : -1;
+            if (line >= 0) {
+                m_referenceLines.removeAt(line);
+                m_draggedLine = -1;
+                unsetCursor();
+                update();
+                emit referenceLinesChanged(m_referenceLines);
+                return;
+            }
+            break;
+        }
         case Qt::Key_Escape:
             if (m_boxOrigin) {
                 m_boxOrigin.reset();

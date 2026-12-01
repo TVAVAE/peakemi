@@ -29,6 +29,14 @@ and its tick box shows or hides it.
   Where B has no data the result has none either. Traces in different units are not
   combined.
 * **Export CSV…** writes the selected reference in the same format as a measured trace.
+* **Remove**, or the Delete key in the list, takes the selected references away.
+* **Live − this reference** shows Live as its difference to the selected reference, sweep by
+  sweep: above the dashed 0 dB line the spectrum is louder than the reference, below it
+  quieter. Keep a reference before a fix, switch this on, and the effect of each change shows
+  as it is made. The reference is marked (Δ) in the list. Meanwhile the limit lines and the
+  other references are hidden -- a difference has no limit -- and the probe tone and the
+  intermittent catcher go on with the measured levels. Click the button again, or remove that
+  reference, for Live as measured.
 
 A reference added to the display rescales it so the new trace and its legend entry fit.
 

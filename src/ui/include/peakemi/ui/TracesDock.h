@@ -41,9 +41,15 @@ public:
 
     [[nodiscard]] int referenceCount() const { return static_cast<int>(m_entries.size()); }
 
+    /// The reference Live is shown against -- live minus it -- if one is chosen.
+    [[nodiscard]] std::optional<Trace> differenceReference() const;
+    [[nodiscard]] QString differenceName() const;
+
 signals:
     void overlaysChanged();
     void statusMessage(const QString& message);
+    /// Live minus a reference was switched on or off, or its reference changed.
+    void liveDifferenceChanged();
 
 private:
     struct Entry
@@ -60,6 +66,7 @@ private:
     void currentToField();
     void exportSelected();
     void removeSelected();
+    void toggleDifference(bool on);
     void refreshList();
     void updateEnabledState();
     [[nodiscard]] QColor nextColour() const;
@@ -74,6 +81,9 @@ private:
     QPushButton* m_field{nullptr};
     QPushButton* m_export{nullptr};
     QPushButton* m_remove{nullptr};
+    QPushButton* m_difference{nullptr};
+    /// The entry Live is shown against.
+    std::optional<std::size_t> m_differenceRow;
 };
 
 } // namespace peakemi::ui

@@ -16,6 +16,8 @@
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/TracesDock.h>
 
+#include <QListWidget>
+#include <QPushButton>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -309,6 +311,28 @@ void AnalysisTest::referencesBecomeColouredOverlays()
     QCOMPARE(overlays[0].points.size(), 8);
     QVERIFY(overlays[0].colour != overlays[1].colour);
     QCOMPARE(overlays[0].role, ui::PlotRole::Custom);
+
+    // Picked in the list and removed, as by hand.
+    dock.show();
+    QVERIFY(QTest::qWaitForWindowExposed(&dock));
+    auto* list = dock.findChild<QListWidget*>(QStringLiteral("referenceTraces"));
+    auto* remove = dock.findChild<QPushButton*>(QStringLiteral("removeReference"));
+    QVERIFY(list != nullptr && remove != nullptr);
+    QVERIFY(!remove->isEnabled());
+    const QRect first = list->visualItemRect(list->item(0));
+    QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, first.center());
+    QCOMPARE(list->selectedItems().size(), 1);
+    QVERIFY(remove->isEnabled());
+    QTest::mouseClick(remove, Qt::LeftButton);
+    QCOMPARE(dock.referenceCount(), 1);
+    QCOMPARE(dock.overlaySeries().size(), 1);
+    QCOMPARE(dock.overlaySeries()[0].label, QStringLiteral("After"));
+
+    // The Delete key in the list removes the one picked.
+    list->setFocus();
+    list->setCurrentRow(0);
+    QTest::keyClick(list, Qt::Key_Delete);
+    QCOMPARE(dock.referenceCount(), 0);
 }
 
 void AnalysisTest::editorRoundTripsALimitAndACorrection()

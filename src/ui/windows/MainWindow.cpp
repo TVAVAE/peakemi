@@ -1247,7 +1247,11 @@ void MainWindow::createDocks()
     m_tracesDock = new TracesDock{this};
     addDockWidget(Qt::BottomDockWidgetArea, m_tracesDock);
     tabifyDockWidget(m_resultsDock, m_tracesDock);
+    connect(m_tracesDock, &TracesDock::liveDifferenceChanged, this, &MainWindow::applyLiveDifference);
     connect(m_tracesDock, &TracesDock::overlaysChanged, this, [this] {
+        if (m_differenceReference) {
+            return; // the references stay hidden while Live is shown as a difference
+        }
         // A reference just added is brought into view, with room for its
         // legend entry; hiding or removing one leaves the view alone.
         const auto overlays = m_tracesDock->overlaySeries();
@@ -1428,6 +1432,11 @@ void MainWindow::showLimitOverlays()
         m_plot->removeSeries(id);
     }
     m_limitSeriesIds.clear();
+    if (m_differenceReference) {
+        // A difference has no limit: the levels it would be judged by are gone.
+        m_plot->setAmplitudeLabel(tr("dB, live − reference"));
+        return;
+    }
     for (const auto& limit : m_session.config.limits) {
         auto series =
             limitSeries(limit, m_session.config.span, m_session.config.marginalThresholdDb);
@@ -1591,11 +1600,15 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
         feedCatcher(*trace);
         PlotSeries live;
         live.id = QStringLiteral("trace:live");
-        live.label = tr("Live");
+        live.label = m_differenceReference ? tr("Live − %1").arg(m_tracesDock->differenceName())
+                                           : tr("Live");
         live.colour = traceColour();
         live.role = PlotRole::Trace;
-        live.points = tracePoints(*trace);
+        live.points = tracePoints(liveShown(*trace));
         m_plot->setSeries(live);
+        if (std::exchange(m_differenceFitPending, false)) {
+            m_plot->autoScale();
+        }
         // Faint under the next sweep while it fills in, segment by segment.
         if (m_liveSegments > 1) {
             PlotSeries previous = live;
@@ -1895,6 +1908,58 @@ void MainWindow::feedLiveView(const Trace& trace)
     m_liveView->setTrace(trace);
 }
 
+Trace MainWindow::liveShown(const Trace& sweep)
+{
+    if (!m_differenceReference) {
+        return sweep;
+    }
+    auto difference = combineTraces(sweep, *m_differenceReference, TraceOperation::Difference);
+    if (!difference) {
+        if (!m_differenceUnitWarned) {
+            m_differenceUnitWarned = true;
+            log(tr("Live cannot be shown against %1: %2")
+                    .arg(m_tracesDock->differenceName(),
+                         QString::fromStdString(difference.error().message())));
+        }
+        return sweep;
+    }
+    return *difference;
+}
+
+void MainWindow::applyLiveDifference()
+{
+    m_differenceReference = m_tracesDock->differenceReference();
+    m_differenceUnitWarned = false;
+    m_plot->removeSeries(QStringLiteral("trace:live-previous"));
+    m_plot->removeSeries(QStringLiteral("trace:maxhold"));
+    m_maxHold.reset();
+    if (m_differenceReference) {
+        m_plot->setOverlaySeries({});
+        PlotSeries zero;
+        zero.id = QStringLiteral("difference:zero");
+        zero.label = tr("0 dB: %1").arg(m_tracesDock->differenceName());
+        zero.colour = QColor{0x8A, 0x8F, 0x98};
+        zero.style = PlotStyle::Dashed;
+        zero.points = {QPointF{static_cast<double>(m_differenceReference->axis.start.value()), 0.0},
+                       QPointF{static_cast<double>(m_differenceReference->axis.stop.value()), 0.0}};
+        m_plot->setSeries(zero);
+        showLimitOverlays();
+        m_differenceFitPending = true;
+        log(tr("Live is shown as its difference to %1: above 0 dB louder, below quieter.")
+                .arg(m_tracesDock->differenceName()));
+    } else {
+        m_plot->removeSeries(QStringLiteral("difference:zero"));
+        m_plot->setOverlaySeries(m_tracesDock->overlaySeries());
+        showLimitOverlays();
+        m_plot->autoScale();
+        log(tr("Live is shown as measured again."));
+    }
+    if (m_live) {
+        // The sweep in view, at once, rather than at the end of the next one.
+        m_plot->removeSeries(QStringLiteral("trace:live"));
+    }
+}
+
 void MainWindow::feedProbeTone(const Trace& trace)
 {
 #ifdef PEAKEMI_HAVE_AUDIO
@@ -1927,10 +1992,11 @@ void MainWindow::onLiveSweepProgress(const TracePtr& partial)
     feedLiveView(*partial);
     PlotSeries live;
     live.id = QStringLiteral("trace:live");
-    live.label = tr("Live");
+    live.label = m_differenceReference ? tr("Live − %1").arg(m_tracesDock->differenceName())
+                                       : tr("Live");
     live.colour = traceColour();
     live.role = PlotRole::Trace;
-    live.points = tracePoints(*partial);
+    live.points = tracePoints(liveShown(*partial));
     m_plot->setSeries(live);
 }
 

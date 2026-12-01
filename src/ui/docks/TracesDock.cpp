@@ -21,6 +21,8 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
+#include <QShortcut>
+#include <QSignalBlocker>
 #include <QStringList>
 #include <QVBoxLayout>
 
@@ -117,6 +119,8 @@ TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
                            "would radiate, to lay against a radiated limit"));
     m_export = new QPushButton{tr("Export CSV…"), content};
     m_remove = new QPushButton{tr("Remove"), content};
+    m_remove->setObjectName(QStringLiteral("removeReference"));
+    m_remove->setToolTip(tr("Remove the selected references (Delete)"));
     buttons->addWidget(load);
     buttons->addWidget(m_keep);
     buttons->addWidget(m_math);
@@ -125,12 +129,32 @@ TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
     buttons->addWidget(m_export);
     buttons->addWidget(m_remove);
     layout->addLayout(buttons);
+
+    m_difference = new QPushButton{tr("Live − this reference"), content};
+    m_difference->setObjectName(QStringLiteral("liveDifference"));
+    m_difference->setCheckable(true);
+    m_difference->setToolTip(
+        tr("Show Live as its difference to the selected reference, in dB, around a 0 dB line -- "
+           "the effect of a fix as it is made. Limits and other references are hidden "
+           "meanwhile."));
+    connect(m_difference, &QPushButton::toggled, this, &TracesDock::toggleDifference);
+    layout->addWidget(m_difference);
     connect(load, &QPushButton::clicked, this, &TracesDock::loadReferences);
     connect(m_keep, &QPushButton::clicked, this, &TracesDock::keepCurrent);
     connect(m_math, &QPushButton::clicked, this, &TracesDock::combine);
     connect(m_field, &QPushButton::clicked, this, &TracesDock::currentToField);
     connect(m_export, &QPushButton::clicked, this, &TracesDock::exportSelected);
     connect(m_remove, &QPushButton::clicked, this, &TracesDock::removeSelected);
+    // The Delete key in the list does the same.
+    auto* removeKey = new QShortcut{QKeySequence::Delete, m_list};
+    removeKey->setContext(Qt::WidgetShortcut);
+    connect(removeKey, &QShortcut::activated, this, &TracesDock::removeSelected);
+    // Ticking a reference picks it too, so Remove and Export act on it.
+    connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
+        if (item != nullptr && !item->isSelected()) {
+            m_list->setCurrentItem(item);
+        }
+    });
 
     setWidget(content);
     updateEnabledState();
@@ -177,8 +201,11 @@ void TracesDock::refreshList()
 {
     m_updating = true;
     m_list->clear();
-    for (const auto& entry : m_entries) {
-        auto* item = new QListWidgetItem{swatch(entry.colour), qs(entry.trace.label), m_list};
+    for (std::size_t row = 0; row < m_entries.size(); ++row) {
+        const auto& entry = m_entries[row];
+        const QString label = m_differenceRow == row ? tr("%1 (Δ)").arg(qs(entry.trace.label))
+                                                     : qs(entry.trace.label);
+        auto* item = new QListWidgetItem{swatch(entry.colour), label, m_list};
         item->setFlags(item->flags() | Qt::ItemIsUserCheckable);
         item->setCheckState(entry.visible ? Qt::Checked : Qt::Unchecked);
         item->setToolTip(entry.source);
@@ -195,6 +222,41 @@ void TracesDock::updateEnabledState()
     m_math->setEnabled(m_entries.size() + (m_current ? 1 : 0) >= 2);
     m_export->setEnabled(selected == 1);
     m_remove->setEnabled(selected > 0);
+    const QSignalBlocker blocker{m_difference};
+    m_difference->setChecked(m_differenceRow.has_value());
+    m_difference->setEnabled(m_differenceRow.has_value() || selected == 1);
+}
+
+std::optional<Trace> TracesDock::differenceReference() const
+{
+    if (!m_differenceRow || *m_differenceRow >= m_entries.size()) {
+        return std::nullopt;
+    }
+    return m_entries[*m_differenceRow].trace;
+}
+
+QString TracesDock::differenceName() const
+{
+    if (!m_differenceRow || *m_differenceRow >= m_entries.size()) {
+        return {};
+    }
+    return qs(m_entries[*m_differenceRow].trace.label);
+}
+
+void TracesDock::toggleDifference(bool on)
+{
+    if (!on) {
+        m_differenceRow.reset();
+    } else {
+        const auto selected = m_list->selectedItems();
+        if (selected.size() != 1) {
+            refreshList();
+            return;
+        }
+        m_differenceRow = static_cast<std::size_t>(m_list->row(selected.front()));
+    }
+    refreshList();
+    emit liveDifferenceChanged();
 }
 
 void TracesDock::loadReferences()
@@ -401,13 +463,24 @@ void TracesDock::removeSelected()
         rows.push_back(m_list->row(item));
     }
     std::sort(rows.rbegin(), rows.rend());
+    bool differenceGone = false;
     for (const int row : rows) {
         if (row >= 0 && static_cast<std::size_t>(row) < m_entries.size()) {
             m_entries.erase(m_entries.begin() + row);
+            // The reference Live was shown against, gone: back to plain Live.
+            if (m_differenceRow && *m_differenceRow == static_cast<std::size_t>(row)) {
+                m_differenceRow.reset();
+                differenceGone = true;
+            } else if (m_differenceRow && *m_differenceRow > static_cast<std::size_t>(row)) {
+                --*m_differenceRow;
+            }
         }
     }
     refreshList();
     emit overlaysChanged();
+    if (differenceGone) {
+        emit liveDifferenceChanged();
+    }
 }
 
 } // namespace peakemi::ui
