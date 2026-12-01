@@ -82,6 +82,10 @@ public:
     /// the real one.
     [[nodiscard]] Result<std::vector<std::byte>> captureScreen(const CancelToken& cancel) override;
     [[nodiscard]] Status setTrackingGenerator(bool on, double levelDbm) override;
+    /// The settings as configured, with what a real analyzer's "auto" would
+    /// choose: three times the bandwidth for the video bandwidth, 10 dB for the
+    /// attenuation, and its own pace for the sweep time.
+    [[nodiscard]] Result<SweepParams> readBackSettings() override;
 
 private:
     [[nodiscard]] double amplitudeAt(Hertz frequency, Detector detector) const;

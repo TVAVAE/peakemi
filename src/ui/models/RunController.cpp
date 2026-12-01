@@ -40,6 +40,7 @@ RunController::RunController(QObject* parent)
         m_engine, &MeasurementEngine::liveSweepProgress, this, &RunController::liveSweepProgress);
     connect(m_engine, &MeasurementEngine::liveSpanApplied, this, &RunController::liveSpanApplied);
     connect(m_engine, &MeasurementEngine::runEnded, this, &RunController::runEnded);
+    connect(m_engine, &MeasurementEngine::settingsReadBack, this, &RunController::settingsReadBack);
     connect(m_engine, &MeasurementEngine::peaksFlagged, this, &RunController::peaksFlagged);
     connect(m_engine, &MeasurementEngine::pointMeasured, this, &RunController::pointMeasured);
     connect(m_engine, &MeasurementEngine::progress, this, &RunController::progress);
@@ -267,6 +268,11 @@ void RunController::estimate(const RunConfiguration& config)
                                }));
         },
         Qt::QueuedConnection);
+}
+
+void RunController::setLiveSettings(const RunConfiguration& config)
+{
+    m_engine->requestLiveSettings(config);
 }
 
 void RunController::setLiveSpan(FrequencyRange span)

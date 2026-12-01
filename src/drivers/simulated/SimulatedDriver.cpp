@@ -178,6 +178,24 @@ Result<InstrumentId> SimulatedDriver::identify()
                         .raw = "PeakEmi,Simulated Analyzer,SIM-0001,1.0"};
 }
 
+Result<SweepParams> SimulatedDriver::readBackSettings()
+{
+    if (!m_open) {
+        return fail(ErrorCode::NotConnected, "simulated driver is not open");
+    }
+    SweepParams applied = m_params;
+    if (applied.vbw <= Hertz{0}) {
+        applied.vbw = applied.rbw * 3;
+    }
+    if (applied.automaticAttenuation) {
+        applied.attenuation = Decibel{10.0};
+    }
+    if (applied.sweepTime.count() <= 0) {
+        applied.sweepTime = std::chrono::milliseconds{50};
+    }
+    return applied;
+}
+
 Status SimulatedDriver::configureSweep(const SweepParams& params)
 {
     if (!m_open) {

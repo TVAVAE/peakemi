@@ -81,6 +81,9 @@ private:
     QListWidget* m_corrections{nullptr};
     std::vector<LimitLine> m_availableLimits;
     std::vector<SweepSegment> m_segments;
+    /// The configuration last set: what this panel shows no field for -- the
+    /// video bandwidth, the attenuation, the scan's sweep time -- is kept from it.
+    RunConfiguration m_base;
     QTableWidget* m_segmentTable{nullptr};
     QDoubleSpinBox* m_labUncertainty{nullptr};
     QCheckBox* m_stopOnOverload{nullptr};

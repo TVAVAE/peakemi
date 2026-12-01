@@ -84,6 +84,8 @@ public:
     /// Sets the sweep up and asks the analyzer its sweep time ("...:TIME?").
     [[nodiscard]] Result<std::chrono::milliseconds>
     sweepTimeFor(const SweepParams& params) override;
+    /// Asks the analyzer each setting back ("...:RESolution?" and so on).
+    [[nodiscard]] Result<SweepParams> readBackSettings() override;
     [[nodiscard]] Status armAndTrigger(const CancelToken& cancel) override;
     [[nodiscard]] Result<Trace> fetchTrace(const CancelToken& cancel) override;
     void abort() override;

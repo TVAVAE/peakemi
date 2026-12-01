@@ -9,6 +9,7 @@
 #include <peakemi/core/SetupLibrary.h>
 #include <peakemi/drivers/SimulatedDriver.h>
 #include <peakemi/reporting/NearFieldRender.h>
+#include <peakemi/ui/AnalyzerPanel.h>
 #include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/FixJournalDialog.h>
@@ -34,6 +35,7 @@
 #include <QCryptographicHash>
 #include <QDialog>
 #include <QDir>
+#include <QDoubleSpinBox>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -157,6 +159,7 @@ private slots:
     void theRunTimeIsShownBeforeStarting();
     void aNamedEmissionIsKnownFromThenOn();
     void referenceLinesAreKeptWithTheSession();
+    void theFrontPanelSetsTheAnalyzer();
     void theLiveViewServesTheSpectrumReadOnly();
     void updateVersionsAndChecksumsAreRead();
     void anUpdateIsDownloadedAndCheckedBeforeUse();
@@ -1081,6 +1084,68 @@ void WorkflowTest::theFixJournalFollowsTheRuns()
     QVERIFY(window.session().fixes.front().gainDb().has_value());
     QVERIFY2(logDock->logText().contains(QStringLiteral("Fix journal: Ferrite on the USB cable")),
              qPrintable(logDock->logText().right(400)));
+}
+
+void WorkflowTest::theFrontPanelSetsTheAnalyzer()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* panel = window.findChild<ui::AnalyzerPanel*>();
+    auto* live = window.findChild<QAction*>(QStringLiteral("actionLive"));
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    auto* logDock = window.findChild<ui::LogDock*>();
+    QVERIFY(instruments != nullptr && config != nullptr && panel != nullptr && live != nullptr &&
+            start != nullptr && logDock != nullptr);
+    auto* vbw = panel->findChild<QComboBox*>(QStringLiteral("panelVbw"));
+    auto* detector = panel->findChild<QComboBox*>(QStringLiteral("panelDetector"));
+    auto* refLevel = panel->findChild<QDoubleSpinBox*>(QStringLiteral("panelRefLevel"));
+    QVERIFY(vbw != nullptr && detector != nullptr && refLevel != nullptr);
+
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return live->isEnabled(); }, 10000));
+    auto run = config->configuration();
+    run.span = FrequencyRange{megahertz(30), megahertz(300)};
+    run.limits = {*builtInLimitLine("CISPR 32 Class B radiated 10 m (QP)")};
+    config->setConfiguration(run);
+    emit config->configurationChanged();
+
+    // A video bandwidth picked on the panel is the run's, and stays when the
+    // run settings change elsewhere.
+    QVERIFY(vbw->count() > 1);
+    vbw->setCurrentIndex(vbw->count() - 1);
+    emit vbw->activated(vbw->count() - 1);
+    const auto picked = Hertz{vbw->currentData().toLongLong()};
+    QCOMPARE(config->configuration().phase1Vbw, picked);
+    auto other = config->configuration();
+    other.dwellTime = std::chrono::milliseconds{30};
+    config->setConfiguration(other);
+    QCOMPARE(config->configuration().phase1Vbw, picked);
+
+    // In Live, a change goes to the analyzer from the next sweep, and what it
+    // set is shown beside the fields.
+    live->setChecked(true);
+    QVERIFY(waitUntil(
+        [&] {
+            const auto labels = panel->findChildren<QLabel*>(QStringLiteral("panelApplied"));
+            return std::ranges::any_of(
+                labels, [](const QLabel* label) { return !label->text().isEmpty(); });
+        },
+        30000));
+    refLevel->setValue(refLevel->value() - 10.0);
+    QCOMPARE(config->configuration().refLevel.value(), refLevel->value());
+    QVERIFY(waitUntil(
+        [&] { return logDock->logText().contains(QStringLiteral("new analyzer settings")); },
+        30000));
+    live->setChecked(false);
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 30000));
 }
 
 void WorkflowTest::referenceLinesAreKeptWithTheSession()

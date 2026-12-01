@@ -89,6 +89,15 @@ public:
         return fail(ErrorCode::NotImplemented, "this analyzer does not say its sweep time");
     }
 
+    /// The settings the analyzer is at after the last configureSweep, as it
+    /// reports them: what "auto" chose for the attenuation, the video
+    /// bandwidth and the sweep time, and what it made of a value it does not
+    /// take. Optional; the default says it cannot.
+    [[nodiscard]] virtual Result<SweepParams> readBackSettings()
+    {
+        return fail(ErrorCode::NotImplemented, "this analyzer does not report its settings");
+    }
+
     /// The instrument's own screen as an image file (PNG, or what the
     /// instrument writes), for the session and the report. Optional: an
     /// analyzer that cannot hand its screen over says so.

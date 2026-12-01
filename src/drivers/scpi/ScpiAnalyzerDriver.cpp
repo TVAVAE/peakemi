@@ -319,6 +319,52 @@ Result<std::chrono::milliseconds> ScpiAnalyzerDriver::sweepTimeFor(const SweepPa
         static_cast<std::int64_t>(std::ceil(values->front() * 1000.0))};
 }
 
+Result<SweepParams> ScpiAnalyzerDriver::readBackSettings()
+{
+    if (!isOpen()) {
+        return fail(ErrorCode::NotConnected, m_info.name);
+    }
+    const auto number = [this](const std::string& command) -> std::optional<double> {
+        if (command.empty()) {
+            return std::nullopt;
+        }
+        auto answer = query(command + '?', m_abortToken);
+        if (!answer) {
+            return std::nullopt;
+        }
+        const auto values = scpi::parseAsciiTrace(*answer);
+        if (!values || values->empty()) {
+            return std::nullopt;
+        }
+        return values->front();
+    };
+    // What was asked for, where the analyzer cannot be asked back.
+    SweepParams applied = m_params;
+    if (const auto rbw = number(m_dialect.resolutionBandwidth)) {
+        applied.rbw = Hertz{std::llround(*rbw)};
+    }
+    if (const auto vbw = number(m_dialect.videoBandwidth)) {
+        applied.vbw = Hertz{std::llround(*vbw)};
+    }
+    if (const auto level = number(m_dialect.referenceLevel)) {
+        applied.refLevel = Decibel{*level};
+    }
+    if (const auto attenuation = number(m_dialect.attenuation)) {
+        applied.attenuation = Decibel{*attenuation};
+    }
+    if (const auto automatic = number(m_dialect.attenuationAuto)) {
+        applied.automaticAttenuation = *automatic != 0.0;
+    }
+    if (const auto seconds = number(m_dialect.sweepTime)) {
+        applied.sweepTime =
+            std::chrono::milliseconds{static_cast<std::int64_t>(std::ceil(*seconds * 1000.0))};
+    }
+    if (const auto points = number(m_dialect.sweepPoints)) {
+        applied.points = static_cast<int>(std::lround(*points));
+    }
+    return applied;
+}
+
 Status ScpiAnalyzerDriver::armAndTrigger(const CancelToken& cancel)
 {
     if (!isOpen()) {

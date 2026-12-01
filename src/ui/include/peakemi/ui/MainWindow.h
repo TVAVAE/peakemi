@@ -28,6 +28,7 @@ class QToolButton;
 #include <peakemi/core/TestSetup.h>
 
 namespace peakemi::ui {
+class AnalyzerPanel;
 class LiveViewServer;
 class ProbeTone;
 } // namespace peakemi::ui
@@ -214,6 +215,10 @@ private:
     void showHarmonicFamilies();
     /// After a run: a line in the log when most of what fails is one family.
     void reportHarmonicFamilies();
+    /// The front panel's settings into the run, and in Live into the analyzer.
+    void applyAnalyzerPanel();
+    /// The front panel shows the run's settings as they are now.
+    void refreshAnalyzerPanel();
     /// A run is going, or the last one's end has not reached the window yet.
     /// Until it has, a new run must not start: the old run's finished signal,
     /// still on its way, would be taken for the new one's.
@@ -338,6 +343,7 @@ private:
     std::optional<Trace> m_maxHold;
     QAction* m_followZoomAction{nullptr};
     QAction* m_probeToneAction{nullptr};
+    AnalyzerPanel* m_analyzerPanel{nullptr};
     std::vector<KnownEmission> m_knownEmissions;
     bool m_runPending{false};
     QAction* m_catchAction{nullptr};

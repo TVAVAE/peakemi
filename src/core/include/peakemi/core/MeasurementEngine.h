@@ -82,6 +82,10 @@ public:
     /// segment under way is finished first, so the analyzer is never cut off
     /// mid-sweep.
     void requestLiveSpan(FrequencyRange span);
+    /// Live only, thread-safe: sweep with @p config's analyzer settings -- span,
+    /// points, bandwidths, detector, levels, sweep time -- from the next
+    /// segment on.
+    void requestLiveSettings(const RunConfiguration& config);
 
 public slots:
     /// Runs the complete two-phase loop. Invoke queued on the worker thread.
@@ -106,6 +110,9 @@ signals:
     void liveSweepProgress(peakemi::TracePtr partial);
     /// Live: a requested span is now being swept, in this many segments.
     void liveSpanApplied(double startHz, double stopHz, int segments);
+    /// What the analyzer set for the first scan segment after the settings
+    /// were chosen or changed, beside what was asked of it.
+    void settingsReadBack(peakemi::SweepParams requested, peakemi::SweepParams applied);
 
 private:
     /// Send the start or stop hooks, in order.
@@ -148,6 +155,8 @@ private:
     [[nodiscard]] std::optional<FrequencyRange> takeLiveSpan();
     std::mutex m_liveSpanMutex;
     std::optional<FrequencyRange> m_pendingLiveSpan;
+    std::optional<RunConfiguration> m_pendingLiveSettings;
+    std::atomic_bool m_readBackPending{false};
     std::atomic_bool m_liveSpanPending{false};
 
     std::mutex m_pauseMutex;
@@ -160,4 +169,5 @@ Q_DECLARE_METATYPE(peakemi::TracePtr)
 Q_DECLARE_METATYPE(peakemi::MeasurementPoint)
 Q_DECLARE_METATYPE(peakemi::Session)
 Q_DECLARE_METATYPE(peakemi::Error)
+Q_DECLARE_METATYPE(peakemi::SweepParams)
 Q_DECLARE_METATYPE(std::vector<peakemi::PeakCandidate>)

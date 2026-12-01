@@ -31,10 +31,12 @@ peakemi_add_module(ui
         plot/SessionPlot.cpp
         plot/WaterfallView.cpp
         theme/Theme.cpp
+        widgets/AnalyzerPanel.cpp
         widgets/SetupDiagramView.cpp
         windows/MainWindow.cpp
     HEADERS
         include/peakemi/ui/AboutDialog.h
+        include/peakemi/ui/AnalyzerPanel.h
         include/peakemi/ui/CampaignDock.h
         include/peakemi/ui/CampaignPlot.h
         include/peakemi/ui/CurveEditorDialog.h

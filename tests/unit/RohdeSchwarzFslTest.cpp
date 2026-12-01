@@ -73,6 +73,7 @@ private slots:
     void zeroSpanIsSetAsZeroSpan();
     void driverCompletesASweep();
     void theSweepTimeComesFromTheAnalyzer();
+    void theSettingsAreReadBack();
 };
 
 void RohdeSchwarzFslTest::modelsComeFromTheIdentity()
@@ -449,6 +450,33 @@ void RohdeSchwarzFslTest::theSweepTimeComesFromTheAnalyzer()
     // Set up as the run would sweep it, the EMI filters included.
     QVERIFY(transport->sawCommandStartingWith(":SENSe:BANDwidth:RESolution:TYPE PULSe"));
     QVERIFY(transport->sawCommandStartingWith(":SENSe:SWEep:TIME:AUTO ON"));
+}
+
+void RohdeSchwarzFslTest::theSettingsAreReadBack()
+{
+    // Asked for 120 kHz, automatic attenuation and automatic sweep time; the
+    // analyzer says what it chose.
+    auto transport = fslTransport();
+    transport->setResponse(":SENSe:BANDwidth:RESolution?", "120000");
+    transport->setResponse(":SENSe:BANDwidth:VIDeo?", "300000");
+    transport->setResponse(":DISPlay:WINDow:TRACe:Y:SCALe:RLEVel?", "80");
+    transport->setResponse(":INPut:ATTenuation?", "15");
+    transport->setResponse(":INPut:ATTenuation:AUTO?", "1");
+    transport->setResponse(":SENSe:SWEep:TIME?", "4.5");
+    transport->setResponse(":SENSe:SWEep:POINts?", "1001");
+    auto driver = drivers::makeRohdeSchwarzFslDriver();
+    QVERIFY(driver->open(transport).has_value());
+    QVERIFY(driver->configureSweep(cisprBandC()).has_value());
+    const auto applied = driver->readBackSettings();
+    QVERIFY2(applied.has_value(), test::errorText(applied).constData());
+    QCOMPARE(applied->rbw, kilohertz(120));
+    QCOMPARE(applied->vbw, kilohertz(300));
+    QCOMPARE(applied->refLevel.value(), 80.0);
+    QCOMPARE(applied->attenuation.value(), 15.0);
+    QVERIFY(applied->automaticAttenuation);
+    QCOMPARE(applied->sweepTime, std::chrono::milliseconds{4500});
+    QCOMPARE(applied->points, 1001);
+    QCOMPARE(applied->span, cisprBandC().span); // not asked back: as configured
 }
 
 QTEST_APPLESS_MAIN(RohdeSchwarzFslTest)

@@ -63,7 +63,7 @@ SweepParams RunConfiguration::phase1SweepParams(FrequencyRange segment) const
                        .attenuation = attenuation,
                        .automaticAttenuation = automaticAttenuation,
                        .preamp = preamp,
-                       .sweepTime = std::chrono::milliseconds{0}};
+                       .sweepTime = phase1SweepTime};
 }
 
 SweepParams RunConfiguration::phase2SweepParams(Hertz frequency) const

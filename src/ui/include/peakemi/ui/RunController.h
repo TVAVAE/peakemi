@@ -49,6 +49,8 @@ public slots:
     void abort();
     /// Live: sweep @p span from the next segment on.
     void setLiveSpan(peakemi::FrequencyRange span);
+    /// Live: sweep with @p config's analyzer settings from the next segment on.
+    void setLiveSettings(const peakemi::RunConfiguration& config);
     /// How long @p config would take: the analyzer's own sweep times when one
     /// is connected and idle, else the rule of thumb. Answers runEstimated().
     void estimate(const peakemi::RunConfiguration& config);
@@ -84,6 +86,8 @@ signals:
     void runFinished(peakemi::Session session);
     /// Every run's last signal, whatever became of it.
     void runEnded();
+    void settingsReadBack(const peakemi::SweepParams& requested,
+                          const peakemi::SweepParams& applied);
     void logMessage(QString message);
     void rawResponse(QString response);
 

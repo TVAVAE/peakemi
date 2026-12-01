@@ -49,6 +49,8 @@ struct RunConfiguration
     Detector phase1Detector{Detector::Peak};
     Hertz phase1Rbw{0}; ///< 0 = mandated RBW of the band being swept
     Hertz phase1Vbw{0};
+    /// The scan's sweep time; 0 leaves it to the analyzer.
+    std::chrono::milliseconds phase1SweepTime{0};
     Decibel refLevel{80.0};
     Decibel attenuation{10.0};
     bool automaticAttenuation{true};

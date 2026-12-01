@@ -22,6 +22,7 @@
 #include <peakemi/reporting/ReportTemplateIo.h>
 #include <peakemi/reporting/XlsxExporter.h>
 #include <peakemi/ui/AboutDialog.h>
+#include <peakemi/ui/AnalyzerPanel.h>
 #include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/CampaignPlot.h>
@@ -232,6 +233,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     connect(m_controller, &RunController::progress, this, &MainWindow::onProgress);
     connect(m_controller, &RunController::runFailed, this, &MainWindow::onRunFailed);
     connect(m_controller, &RunController::runFinished, this, &MainWindow::onRunFinished);
+    connect(m_controller,
+            &RunController::settingsReadBack,
+            this,
+            [this](const SweepParams& requested, const SweepParams& applied) {
+                m_analyzerPanel->showReadBack(requested, applied);
+            });
     connect(m_controller, &RunController::runEnded, this, [this] {
         m_runPending = false;
         updateActionStates();
@@ -948,6 +955,14 @@ void MainWindow::createToolBar()
     // then the actions. Everything else is a click behind it.
     auto* toolBar = addToolBar(tr("Measurement"));
     toolBar->setObjectName(QStringLiteral("runToolBar"));
+
+    // Under it, the analyzer's front panel: its settings at a glance, and at hand.
+    addToolBarBreak();
+    auto* analyzerBar = addToolBar(tr("Analyzer"));
+    analyzerBar->setObjectName(QStringLiteral("analyzerToolBar"));
+    m_analyzerPanel = new AnalyzerPanel{analyzerBar};
+    analyzerBar->addWidget(m_analyzerPanel);
+    connect(m_analyzerPanel, &AnalyzerPanel::edited, this, &MainWindow::applyAnalyzerPanel);
     toolBar->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     toolBar->setIconSize(QSize{16, 16});
     toolBar->setMovable(false);
@@ -1129,6 +1144,10 @@ void MainWindow::createDocks()
     m_estimateTimer->setInterval(1500);
     connect(m_estimateTimer, &QTimer::timeout, this, &MainWindow::requestEstimate);
     connect(m_controller, &RunController::runEstimated, this, &MainWindow::showEstimate);
+    connect(m_configDock,
+            &RunConfigDock::configurationChanged,
+            this,
+            &MainWindow::refreshAnalyzerPanel);
     connect(m_configDock, &RunConfigDock::configurationChanged, m_estimateTimer, [this] {
         m_estimateTimer->start();
     });
@@ -1481,6 +1500,8 @@ void MainWindow::onConnectRequested(const TransportDescriptor& descriptor, const
 void MainWindow::onConnectionChanged(bool connected)
 {
     m_connected = connected;
+    m_analyzerPanel->setCapabilities(m_controller->capabilities());
+    refreshAnalyzerPanel();
     m_estimateTimer->start();
     if (connected) {
         m_configDock->applyCapabilities(m_controller->capabilities());
@@ -2923,6 +2944,7 @@ void MainWindow::applySetupToSession(const TestSetup& chosen, bool connect)
     m_controller->setConfiguration(m_session.config);
     m_session.meta.testSetup = setup.name;
     m_session.setup = setup;
+    refreshAnalyzerPanel();
     m_dirty = true;
     QSettings{}.setValue(QStringLiteral("bench/setupId"), QString::fromStdString(setup.id));
     refreshBenches(QString::fromStdString(setup.id));
@@ -3117,6 +3139,7 @@ void MainWindow::storeSetup(const TestSetup& setup)
         return;
     }
     m_session.setup = setup;
+    refreshAnalyzerPanel();
     refreshBenches(QString::fromStdString(setup.id));
     refreshInstrumentButton();
 }
@@ -3301,6 +3324,7 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
     refreshCatchStatus();
 
     m_configDock->setConfiguration(m_session.config);
+    refreshAnalyzerPanel();
     m_resultsDock->setPoints(m_session.results);
     m_judgedLimits.clear();
     m_judgedLimits.reserve(m_session.config.limits.size());
@@ -3735,6 +3759,38 @@ void MainWindow::showAboutDialog()
 {
     AboutDialog dialog{this};
     dialog.exec();
+}
+
+void MainWindow::refreshAnalyzerPanel()
+{
+    m_analyzerPanel->setConfiguration(m_configDock->configuration());
+}
+
+void MainWindow::applyAnalyzerPanel()
+{
+    const auto before = m_configDock->configuration();
+    const auto config = m_analyzerPanel->applyTo(before);
+    if (auto status = config.validate(); !status) {
+        log(tr("Not taken: %1").arg(QString::fromStdString(status.error().message())));
+        refreshAnalyzerPanel();
+        return;
+    }
+    m_configDock->setConfiguration(config);
+    // Set by hand, so said as the run settings say a change of their own.
+    emit m_configDock->configurationChanged();
+    if (!m_live) {
+        return;
+    }
+    m_controller->setLiveSettings(config);
+    if (config.span != before.span) {
+        // A new span is a new whole span to follow the zoom within.
+        m_liveFullSpan = config.span;
+        m_liveSpan = config.span;
+        m_liveZoomedByUser = false;
+        m_plot->setFrequencyRange(config.span);
+        showLiveSpan(false);
+    }
+    log(tr("Live: the analyzer takes the new settings from the next sweep."));
 }
 
 bool MainWindow::runInProgress() const

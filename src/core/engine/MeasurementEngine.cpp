@@ -67,6 +67,7 @@ void registerMetaTypes()
     qRegisterMetaType<Error>("peakemi::Error");
     qRegisterMetaType<std::vector<PeakCandidate>>("std::vector<peakemi::PeakCandidate>");
     qRegisterMetaType<MeasurementEngine::Phase>("peakemi::MeasurementEngine::Phase");
+    qRegisterMetaType<SweepParams>("peakemi::SweepParams");
 }
 
 MeasurementEngine::MeasurementEngine(QObject* parent) : QObject{parent} {}
@@ -181,6 +182,13 @@ void MeasurementEngine::requestLiveSpan(FrequencyRange span)
     m_liveSpanPending.store(true);
 }
 
+void MeasurementEngine::requestLiveSettings(const RunConfiguration& config)
+{
+    const std::lock_guard<std::mutex> lock{m_liveSpanMutex};
+    m_pendingLiveSettings = config;
+    m_liveSpanPending.store(true);
+}
+
 std::optional<FrequencyRange> MeasurementEngine::takeLiveSpan()
 {
     const std::lock_guard<std::mutex> lock{m_liveSpanMutex};
@@ -266,6 +274,12 @@ Result<Trace> MeasurementEngine::acquireSegment(const SweepParams& requested)
         if (!configured) {
             lastError = configured.error();
             continue;
+        }
+        // Once per choice of settings: what the analyzer made of them.
+        if (m_readBackPending.exchange(false)) {
+            if (auto applied = m_driver->readBackSettings()) {
+                emit settingsReadBack(params, *applied);
+            }
         }
         auto armed = m_driver->armAndTrigger(m_cancel);
         if (!armed) {
@@ -435,6 +449,13 @@ void MeasurementEngine::start()
         return; // already running
     }
     m_abortRequested.store(false);
+    // The settings of a scan are read back from its first segment; a run of
+    // chosen peaks only has no scan to read them from.
+    m_readBackPending.store(m_config.verifyOnly.empty());
+    {
+        const std::lock_guard<std::mutex> lock{m_liveSpanMutex};
+        m_pendingLiveSettings.reset();
+    }
     // A span asked for after the last live run ended is not this run's.
     [[maybe_unused]] const auto stale = takeLiveSpan();
     m_pauseRequested.store(false);
@@ -505,6 +526,26 @@ void MeasurementEngine::start()
                     .arg(toMegahertz(m_config.span.stop), 0, 'f', 3));
         int sweeps = 0;
         while (waitWhilePaused()) {
+            std::optional<RunConfiguration> settings;
+            {
+                const std::lock_guard<std::mutex> lock{m_liveSpanMutex};
+                settings = std::exchange(m_pendingLiveSettings, std::nullopt);
+            }
+            if (settings) {
+                m_config.span = settings->span;
+                m_config.phase1Points = settings->phase1Points;
+                m_config.phase1Detector = settings->phase1Detector;
+                m_config.phase1Rbw = settings->phase1Rbw;
+                m_config.phase1Vbw = settings->phase1Vbw;
+                m_config.phase1SweepTime = settings->phase1SweepTime;
+                m_config.refLevel = settings->refLevel;
+                m_config.attenuation = settings->attenuation;
+                m_config.automaticAttenuation = settings->automaticAttenuation;
+                m_config.preamp = settings->preamp;
+                m_config.maximumPointsPerSweep = settings->maximumPointsPerSweep;
+                m_readBackPending.store(true);
+                emitLog(tr("Live: new analyzer settings from this sweep on."));
+            }
             if (const auto span = takeLiveSpan()) {
                 m_config.span = *span;
                 const auto segments = static_cast<int>(m_config.phase1Plan().size());

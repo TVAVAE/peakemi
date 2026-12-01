@@ -558,7 +558,13 @@ std::vector<LimitLine> RunConfigDock::selectedLimits() const
 
 RunConfiguration RunConfigDock::configuration() const
 {
-    RunConfiguration config;
+    RunConfiguration config = m_base;
+    // What describes one run only, and what the fields below set only when
+    // they hold something, starts empty.
+    config.live = false;
+    config.verifyOnly.clear();
+    config.labUncertaintyDb.reset();
+    config.commandDevice.reset();
     config.span =
         FrequencyRange{megahertz(m_startFrequency->value()), megahertz(m_stopFrequency->value())};
     config.phase1Points = m_points->value();
@@ -615,6 +621,7 @@ RunConfiguration RunConfigDock::configuration() const
 void RunConfigDock::setConfiguration(const RunConfiguration& config)
 {
     const QSignalBlocker blocker{this};
+    m_base = config;
     m_startFrequency->setValue(toMegahertz(config.span.start));
     m_stopFrequency->setValue(toMegahertz(config.span.stop));
     m_points->setValue(config.phase1Points);

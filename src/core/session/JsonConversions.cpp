@@ -456,6 +456,7 @@ Json toJson(const RunConfiguration& value)
         {"phase1_detector", detectorKey(value.phase1Detector)},
         {"phase1_rbw_hz", value.phase1Rbw.value()},
         {"phase1_vbw_hz", value.phase1Vbw.value()},
+        {"phase1_sweep_time_ms", value.phase1SweepTime.count()},
         {"ref_level_db", value.refLevel.value()},
         {"attenuation_db", value.attenuation.value()},
         {"automatic_attenuation", value.automaticAttenuation},
@@ -498,6 +499,8 @@ Result<RunConfiguration> runConfigurationFromJson(const Json& json)
         enumFrom(json, "phase1_detector", &detectorFromKey, config.phase1Detector);
     config.phase1Rbw = hertzFrom(json, "phase1_rbw_hz", config.phase1Rbw);
     config.phase1Vbw = hertzFrom(json, "phase1_vbw_hz", config.phase1Vbw);
+    config.phase1SweepTime =
+        std::chrono::milliseconds{get<std::int64_t>(json, "phase1_sweep_time_ms", 0)};
     config.refLevel = decibelFrom(json, "ref_level_db", config.refLevel);
     config.attenuation = decibelFrom(json, "attenuation_db", config.attenuation);
     config.automaticAttenuation =
