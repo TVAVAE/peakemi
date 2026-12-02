@@ -5,6 +5,7 @@
 #include <QMetaObject>
 #include <QThread>
 
+#include <memory>
 #include <utility>
 
 namespace peakemi::ui {
@@ -255,9 +256,11 @@ void RunController::estimate(const RunConfiguration& config)
     // On the worker thread, like every other conversation with the analyzer.
     QMetaObject::invokeMethod(
         m_engine,
-        [driver = m_driver, config, report] {
+        // Shared, not copied: a lambda holding the configuration itself could
+        // throw while Qt moves it.
+        [driver = m_driver, config = std::make_shared<const RunConfiguration>(config), report] {
             const auto capabilities = driver->capabilities();
-            report(estimateRun(config,
+            report(estimateRun(*config,
                                [&driver, &capabilities](const SweepParams& params)
                                    -> std::optional<std::chrono::milliseconds> {
                                    auto time = driver->sweepTimeFor(capabilities.coerce(params));
