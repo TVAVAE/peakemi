@@ -234,6 +234,16 @@ void RohdeSchwarzFslTest::theTrackingGeneratorIsSwitchedOnTheModelsThatHaveIt()
         QCOMPARE(refused.error().code, ErrorCode::UnsupportedSetting);
         QVERIFY(!transport->sawCommandStartingWith("OUTP"));
     }
+    // One with the generator switches it off when it is identified: left on
+    // from the front panel, an FSL3's held its sweeps through 545 MHz.
+    {
+        auto transport = fslTransport(Fsl6TrackingGeneratorIdn, "B10");
+        auto driver = drivers::makeRohdeSchwarzFslDriver();
+        QVERIFY(driver->open(transport).has_value());
+        QVERIFY(driver->identify().has_value());
+        QVERIFY(transport->sawCommandStartingWith("OUTP OFF"));
+        QVERIFY(!transport->sawCommandStartingWith("OUTP ON"));
+    }
     // Before *IDN? the family's widest, which has one: the level first, then
     // the output on; off after, and the level kept within -20 to 0 dBm.
     auto transport = fslTransport();

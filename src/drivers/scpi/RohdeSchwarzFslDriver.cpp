@@ -341,6 +341,16 @@ Result<InstrumentId> RohdeSchwarzFslDriver::identify()
         // one the generic driver skips.
         m_dialect.preamp.clear();
     }
+    if (m_fslCapabilities.trackingGenerator) {
+        // A generator left on from the front panel puts out a swept signal,
+        // and on an FSL3 it held every sweep through 545 MHz for good -- *OPC?
+        // never came -- while its alignment never finished. A run that wants
+        // it switches it on itself (setTrackingGenerator).
+        if (auto off = send("OUTP OFF"); !off) {
+            qCWarning(lcDriver) << "could not switch the tracking generator off:"
+                                << QString::fromStdString(off.error().message());
+        }
+    }
     qCInfo(lcDriver) << "profile adopted:" << QString::fromStdString(m_name) << "- range up to"
                      << toMegahertz(model->maximumFrequency) << "MHz,"
                      << "narrow filters" << m_options.narrowFilters << "preamplifier"

@@ -17,6 +17,11 @@ kept ready to offer upstream; they stay for the history.
   Remove does, and ticking a reference's box also selects it. A display or frequency line is
   removed with Delete while the pointer is on it, as well as from its right-click menu.
 
+- An R&S FSL's tracking generator left on from its front panel held every sweep through
+  544.5-545 MHz for good on an FSL3: the analyzer never answered *OPC?, so a scan or Live over
+  30 MHz to 1 GHz timed out, and its self alignment stopped at the generator. PeakEmi now switches
+  the generator off when it identifies an FSL that has one; a run that uses it switches it on
+  itself. With it off the same FSL3 sweeps 30 MHz to 1 GHz in its 3.4 s.
 - Trace math left on at an R&S FSL's front panel made every PeakEmi measurement one trace minus
   another: a flat line near 0 dB whatever was connected. PeakEmi now switches trace math off when
   it connects, as it already set the trace back to clear/write and the sweep count to 1. Found on
