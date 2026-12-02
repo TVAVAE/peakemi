@@ -9,13 +9,11 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.11.0] – 2026-12-02
 
-### Added
-
-- **Keep max hold** in Traces captures the accumulated maximum as a reference during Live
-  or after it stops. **Reset max hold** starts a fresh accumulation while preserving kept
-  references, so device-off and device-on maxima can be compared without stopping Live.
+Working against a reference: Live as a difference to a kept trace, the max hold kept and reset
+without stopping, intermittent emissions caught; the analyzer's settings read back from it; and
+an R&S FSL left in a front-panel state now measures what is connected.
 
 ### Fixed
 
@@ -47,6 +45,16 @@ kept ready to offer upstream; they stay for the history.
 
 ### Added
 
+- **Keep max hold** in Traces captures the accumulated maximum as a reference during Live
+  or after it stops. **Reset max hold** starts a fresh accumulation while preserving kept
+  references, so device-off and device-on maxima can be compared without stopping Live.
+- **The analyzer's settings**: a row under the top bar holds the scan's start and stop, RBW,
+  VBW, detector, reference level, attenuation, preamplifier, sweep time and points, offering
+  what the connected analyzer has, and shows beside each what the analyzer actually set, marked
+  where it differs from what was asked. They are also the *Analyzer* tab of the Settings window.
+- **Display and frequency lines**: a right-click on the graph puts a line at that level or that
+  frequency; drag it to move it, name or remove it from its own menu. The lines are kept in the
+  session file and drawn in the report's graph.
 - **Live against a reference**: *Live − this reference* in the Traces tab shows each Live sweep
   as its difference to the selected reference, around a 0 dB line, to see what a fix does while
   it is made. Limits and the other references are hidden meanwhile; switching it off, or
