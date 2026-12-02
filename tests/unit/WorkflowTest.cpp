@@ -48,13 +48,13 @@
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QSettings>
-#include <QListWidget>
 #include <QStandardPaths>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -1768,8 +1768,8 @@ void WorkflowTest::liveIsShownAgainstAReference()
         });
     };
     live->setChecked(true);
-    QVERIFY(waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:live")); },
-                      30000));
+    QVERIFY(
+        waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:live")); }, 30000));
     // Two references kept from Live, while it sweeps on.
     QVERIFY(waitUntil([&] { return keep->isEnabled(); }, 30000));
     keep->click();
@@ -1796,8 +1796,8 @@ void WorkflowTest::liveIsShownAgainstAReference()
     QVERIFY(plot->overlayIds().isEmpty());
     QVERIFY(!hasLimit());
     QVERIFY(list->item(0)->text().endsWith(QStringLiteral("(Δ)")));
-    QVERIFY(waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:live")); },
-                      30000));
+    QVERIFY(
+        waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:live")); }, 30000));
 
     // Back to Live as measured.
     difference->click();

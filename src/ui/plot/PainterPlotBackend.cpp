@@ -1907,8 +1907,7 @@ void PainterPlotBackend::keyPressEvent(QKeyEvent* event)
         case Qt::Key_Delete:
         case Qt::Key_Backspace: {
             // The display or frequency line under the pointer, removed.
-            const int line =
-                m_cursor ? referenceLineAt(layoutFor(size()), *m_cursor) : -1;
+            const int line = m_cursor ? referenceLineAt(layoutFor(size()), *m_cursor) : -1;
             if (line >= 0) {
                 m_referenceLines.removeAt(line);
                 m_draggedLine = -1;

@@ -1244,7 +1244,8 @@ void MainWindow::createDocks()
     addDockWidget(Qt::BottomDockWidgetArea, m_tracesDock);
     tabifyDockWidget(m_resultsDock, m_tracesDock);
     connect(m_tracesDock, &TracesDock::resetMaxHoldRequested, this, &MainWindow::resetHeldTrace);
-    connect(m_tracesDock, &TracesDock::liveDifferenceChanged, this, &MainWindow::applyLiveDifference);
+    connect(
+        m_tracesDock, &TracesDock::liveDifferenceChanged, this, &MainWindow::applyLiveDifference);
     connect(m_tracesDock, &TracesDock::overlaysChanged, this, [this] {
         if (m_differenceReference) {
             return; // the references stay hidden while Live is shown as a difference
@@ -2000,8 +2001,8 @@ void MainWindow::onLiveSweepProgress(const TracePtr& partial)
     feedLiveView(*partial);
     PlotSeries live;
     live.id = QStringLiteral("trace:live");
-    live.label = m_differenceReference ? tr("Live − %1").arg(m_tracesDock->differenceName())
-                                       : tr("Live");
+    live.label =
+        m_differenceReference ? tr("Live − %1").arg(m_tracesDock->differenceName()) : tr("Live");
     live.colour = traceColour();
     live.role = PlotRole::Trace;
     live.points = tracePoints(liveShown(*partial));
