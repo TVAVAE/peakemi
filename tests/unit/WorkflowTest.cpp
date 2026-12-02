@@ -176,6 +176,7 @@ private slots:
     void aDeepZoomDrawsQuickly();
     void liveSurvivesZoomingAndButtons();
     void liveIsShownAgainstAReference();
+    void maxHoldReferencesSurviveResetAndDeviceOnSweeps();
     void aScriptRunsAMeasurement();
 };
 
@@ -1629,6 +1630,94 @@ void WorkflowTest::aNearFieldMapIsBuiltSpotBySpot()
     const auto restored = SessionSerializer::fromJson(SessionSerializer::toJson(session));
     QVERIFY(restored.has_value());
     QCOMPARE(restored->nearField, session.nearField);
+}
+
+void WorkflowTest::maxHoldReferencesSurviveResetAndDeviceOnSweeps()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* traces = window.findChild<ui::TracesDock*>();
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    auto* live = window.findChild<QAction*>(QStringLiteral("actionLive"));
+    auto* maximum = window.findChild<QAction*>(QStringLiteral("actionMaxHold"));
+    auto* average = window.findChild<QAction*>(QStringLiteral("actionAverage"));
+    QVERIFY(instruments && config && traces && plot && live && maximum && average);
+    auto* keep = traces->findChild<QPushButton*>(QStringLiteral("keepMaxHold"));
+    auto* reset = traces->findChild<QPushButton*>(QStringLiteral("resetMaxHold"));
+    QVERIFY(keep && reset);
+    QVERIFY(!keep->isEnabled());
+    QVERIFY(!reset->isEnabled());
+
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return live->isEnabled(); }, 10000));
+    auto run = config->configuration();
+    run.span = FrequencyRange{megahertz(100), megahertz(120)};
+    run.phase1Rbw = kilohertz(10);
+    config->setConfiguration(run);
+    maximum->setChecked(true);
+    live->setChecked(true);
+    QVERIFY(waitUntil([&] { return keep->isEnabled(); }, 30000));
+    reset->click();
+    QVERIFY(!keep->isEnabled());
+
+    // Controlled complete sweeps: each bin peaks in a different acquisition.
+    const auto acquire = [&window, &run](std::vector<double> levels) {
+        Trace trace;
+        trace.axis = FrequencyAxis::linear(run.span, 3);
+        trace.amplitudes = std::move(levels);
+        trace.params = run.phase1SweepParams(run.span);
+        return QMetaObject::invokeMethod(&window,
+                                         "onTraceAcquired",
+                                         Qt::DirectConnection,
+                                         Q_ARG(peakemi::TracePtr, makeTracePtr(std::move(trace))));
+    };
+    QVERIFY(acquire({40.0, 20.0, 30.0}));
+    QVERIFY(acquire({10.0, 50.0, 15.0}));
+    QVERIFY(keep->isEnabled());
+    keep->click();
+    const QVector<QPointF> off{
+        QPointF{100000000.0, 40.0}, QPointF{110000000.0, 50.0}, QPointF{120000000.0, 30.0}};
+    QCOMPARE(traces->overlaySeries().size(), 1);
+    QCOMPARE(traces->overlaySeries().front().points, off);
+    QVERIFY(traces->overlaySeries().front().label.startsWith(QStringLiteral("Max hold reference")));
+    QVERIFY(live->isChecked());
+
+    // Reset starts a fresh device-on maximum without changing the off reference.
+    reset->click();
+    QVERIFY(!keep->isEnabled());
+    QVERIFY(!reset->isEnabled());
+    QVERIFY(!plot->seriesIds().contains(QStringLiteral("trace:maxhold")));
+    QVERIFY(maximum->isChecked());
+    QVERIFY(acquire({5.0, 10.0, 15.0}));
+    QVERIFY(acquire({8.0, 6.0, 25.0}));
+    keep->click();
+    const auto references = traces->overlaySeries();
+    QCOMPARE(references.size(), 2);
+    QCOMPARE(references.front().points, off);
+    QCOMPARE(references.back().points,
+             (QVector<QPointF>{QPointF{100000000.0, 8.0},
+                               QPointF{110000000.0, 10.0},
+                               QPointF{120000000.0, 25.0}}));
+
+    // A minimum/average must never be offered as a max-hold snapshot.
+    average->setChecked(true);
+    QVERIFY(acquire({1.0, 2.0, 3.0}));
+    QVERIFY(!keep->isEnabled());
+    maximum->setChecked(true);
+    QVERIFY(!keep->isEnabled());
+    QVERIFY(acquire({2.0, 3.0, 4.0}));
+    QVERIFY(keep->isEnabled());
+    live->setChecked(false);
+    QVERIFY(waitUntil(
+        [&] { return window.findChild<QAction*>(QStringLiteral("actionStartRun"))->isEnabled(); },
+        30000));
+    QVERIFY(keep->isEnabled());
+    QCOMPARE(traces->referenceCount(), 2);
 }
 
 void WorkflowTest::liveIsShownAgainstAReference()

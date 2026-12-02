@@ -11,6 +11,12 @@ kept ready to offer upstream; they stay for the history.
 
 ## [Unreleased]
 
+### Added
+
+- **Keep max hold** in Traces captures the accumulated maximum as a reference during Live
+  or after it stops. **Reset max hold** starts a fresh accumulation while preserving kept
+  references, so device-off and device-on maxima can be compared without stopping Live.
+
 ### Fixed
 
 - Removing a reference: the Delete key in the Traces list removes the selected references, as

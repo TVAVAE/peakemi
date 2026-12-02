@@ -144,6 +144,8 @@ private:
     void markAmbientPoints();
     /// Live sweeping, started and stopped by the Live action.
     void toggleLive(bool on);
+    /// Clear the held acquisition without changing any kept reference.
+    void resetHeldTrace();
     /// Live follows the zoom: the span on screen, once the zooming has paused,
     /// becomes the span the analyzer sweeps; zoomed out, the whole span again.
     void followZoomInLive();

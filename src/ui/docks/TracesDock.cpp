@@ -130,6 +130,22 @@ TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
     buttons->addWidget(m_remove);
     layout->addLayout(buttons);
 
+    auto* holdButtons = new QHBoxLayout;
+    m_keepMaxHold = new QPushButton{tr("Keep max hold"), content};
+    m_keepMaxHold->setObjectName(QStringLiteral("keepMaxHold"));
+    m_keepMaxHold->setToolTip(tr("Keep the accumulated maximum as a reference while Live "
+                                 "continues, or after it stops"));
+    m_resetMaxHold = new QPushButton{tr("Reset max hold"), content};
+    m_resetMaxHold->setObjectName(QStringLiteral("resetMaxHold"));
+    m_resetMaxHold->setToolTip(tr("Clear the accumulated maximum for a new comparison; "
+                                  "kept references stay unchanged"));
+    holdButtons->addWidget(m_keepMaxHold);
+    holdButtons->addWidget(m_resetMaxHold);
+    holdButtons->addStretch(1);
+    layout->addLayout(holdButtons);
+    connect(m_keepMaxHold, &QPushButton::clicked, this, &TracesDock::keepMaxHold);
+    connect(m_resetMaxHold, &QPushButton::clicked, this, &TracesDock::resetMaxHoldRequested);
+
     m_difference = new QPushButton{tr("Live − this reference"), content};
     m_difference->setObjectName(QStringLiteral("liveDifference"));
     m_difference->setCheckable(true);
@@ -163,6 +179,12 @@ TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
 void TracesDock::setCurrentTrace(const std::optional<Trace>& trace)
 {
     m_current = trace;
+    updateEnabledState();
+}
+
+void TracesDock::setMaxHoldTrace(const std::optional<Trace>& trace)
+{
+    m_maxHold = trace;
     updateEnabledState();
 }
 
@@ -218,6 +240,9 @@ void TracesDock::updateEnabledState()
 {
     const int selected = static_cast<int>(m_list->selectedItems().size());
     m_keep->setEnabled(m_current.has_value() && !m_current->isEmpty());
+    const bool hasMaxHold = m_maxHold && !m_maxHold->isEmpty();
+    m_keepMaxHold->setEnabled(hasMaxHold);
+    m_resetMaxHold->setEnabled(hasMaxHold);
     m_field->setEnabled(referenceCount() > 0 || (m_current && !m_current->isEmpty()));
     m_math->setEnabled(m_entries.size() + (m_current ? 1 : 0) >= 2);
     m_export->setEnabled(selected == 1);
@@ -301,6 +326,20 @@ void TracesDock::keepCurrent()
                       .toStdString();
     addReference(std::move(trace), tr("Kept from the measurement on screen"));
     emit statusMessage(tr("The measurement on screen is kept as a reference."));
+}
+
+void TracesDock::keepMaxHold()
+{
+    if (!m_maxHold || m_maxHold->isEmpty()) {
+        return;
+    }
+    auto trace = *m_maxHold;
+    trace.label = tr("Max hold reference %1")
+                      .arg(QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss")))
+                      .toStdString();
+    addReference(std::move(trace), tr("Kept from the accumulated max hold"));
+    emit statusMessage(tr("Max hold is kept as a reference. Reset max hold before the next "
+                          "off/on comparison."));
 }
 
 void TracesDock::combine()

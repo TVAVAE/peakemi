@@ -14,6 +14,13 @@ and its tick box shows or hides it.
 
 * **Keep current** keeps the measurement on screen as a reference. Keep one before a fix,
   apply the ferrite or the shield, run again, and both are on the display.
+* **Keep max hold** keeps a separate copy of the accumulated maximum, while Live is running
+  or after it stops. **Reset max hold** clears the accumulation without changing references
+  or stopping Live. For an off/on comparison, enable **Max hold**, scan with the device off,
+  click **Keep max hold**, then **Reset max hold** before turning the device on. Its new
+  maximum is drawn against the saved off reference; **Keep max hold** can keep that too.
+  These buttons become available after a complete max-hold sweep; minimum and average
+  traces are not offered as max hold.
 * **Load…** reads a PeakEmi session (its last trace) or a trace CSV, including the files
   **Export CSV…** writes. Several files can be loaded at once.
 * **Math…** combines two traces into a new reference:
@@ -119,6 +126,9 @@ change while a near-field probe is moved over the board, a ferrite is clipped on
 rerouted. **Max hold** beside it keeps the highest level of every sweep in orange; switch it
 off and on to start again. Sweep segments, with their bandwidths and commands, apply as in a
 run.
+
+**Keep current** captures the latest sweep while Live runs; **Keep max hold** captures the
+accumulated maximum. Use **Reset max hold** to start a fresh accumulation for the next condition.
 
 Nothing of a live run goes into the session. When it stops, the last sweep -- or the max-hold,
 when it was on -- is the measurement the traces panel's **Keep current** keeps as a reference.

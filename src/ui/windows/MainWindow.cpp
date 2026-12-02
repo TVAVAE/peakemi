@@ -514,11 +514,7 @@ void MainWindow::createActions()
     holds->setExclusionPolicy(QActionGroup::ExclusionPolicy::ExclusiveOptional);
     for (auto* action : {m_maxHoldAction, m_minHoldAction, m_averageAction}) {
         holds->addAction(action);
-        connect(action, &QAction::toggled, this, [this] {
-            m_maxHold.reset();
-            m_averaged = 0;
-            m_plot->removeSeries(QStringLiteral("trace:maxhold"));
-        });
+        connect(action, &QAction::toggled, this, [this] { resetHeldTrace(); });
     }
 
     m_pauseAction = new QAction{tr("&Pause run"), this};
@@ -1247,6 +1243,7 @@ void MainWindow::createDocks()
     m_tracesDock = new TracesDock{this};
     addDockWidget(Qt::BottomDockWidgetArea, m_tracesDock);
     tabifyDockWidget(m_resultsDock, m_tracesDock);
+    connect(m_tracesDock, &TracesDock::resetMaxHoldRequested, this, &MainWindow::resetHeldTrace);
     connect(m_tracesDock, &TracesDock::liveDifferenceChanged, this, &MainWindow::applyLiveDifference);
     connect(m_tracesDock, &TracesDock::overlaysChanged, this, [this] {
         if (m_differenceReference) {
@@ -1622,7 +1619,9 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
         const bool minimum = m_minHoldAction->isChecked();
         const bool average = m_averageAction->isChecked();
         if (maximum || minimum || average) {
-            if (!m_maxHold || m_maxHold->amplitudes.size() != trace->amplitudes.size()) {
+            if (!m_maxHold || m_maxHold->axis != trace->axis || m_maxHold->unit != trace->unit ||
+                m_maxHold->amplitudes.size() != trace->amplitudes.size())
+            {
                 m_maxHold = *trace;
                 m_averaged = 1;
             } else {
@@ -1642,6 +1641,7 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
                                  : minimum ? tr("Min hold")
                                            : tr("Average of %n", nullptr, m_averaged);
             m_maxHold->label = name.toStdString();
+            m_tracesDock->setMaxHoldTrace(maximum ? m_maxHold : std::nullopt);
             PlotSeries held;
             held.id = QStringLiteral("trace:maxhold");
             held.label = name;
@@ -1695,6 +1695,16 @@ void MainWindow::fitView()
     m_plot->setFrequencyRange(m_session.config.span);
 }
 
+void MainWindow::resetHeldTrace()
+{
+    m_maxHold.reset();
+    m_averaged = 0;
+    m_plot->removeSeries(QStringLiteral("trace:maxhold"));
+    if (m_tracesDock != nullptr) {
+        m_tracesDock->setMaxHoldTrace(std::nullopt);
+    }
+}
+
 void MainWindow::toggleLive(bool on)
 {
     if (!on) {
@@ -1720,7 +1730,7 @@ void MainWindow::toggleLive(bool on)
     }
     m_live = true;
     m_liveSweeps = 0;
-    m_maxHold.reset();
+    resetHeldTrace();
     m_liveFullSpan = config.span;
     m_catcher.reset();
     m_catcher.setLimits(config.limits, config.marginalThresholdDb);
@@ -1831,8 +1841,7 @@ void MainWindow::onLiveSpanApplied(double startHz, double stopHz, int segments)
     m_liveSegments = segments;
     // Another span: what was held or averaged, and the faint previous sweep,
     // belong to the old one.
-    m_maxHold.reset();
-    m_plot->removeSeries(QStringLiteral("trace:maxhold"));
+    resetHeldTrace();
     m_plot->removeSeries(QStringLiteral("trace:live-previous"));
     if (applied == m_liveSpan) {
         showLiveSpan(false);
@@ -1931,8 +1940,7 @@ void MainWindow::applyLiveDifference()
     m_differenceReference = m_tracesDock->differenceReference();
     m_differenceUnitWarned = false;
     m_plot->removeSeries(QStringLiteral("trace:live-previous"));
-    m_plot->removeSeries(QStringLiteral("trace:maxhold"));
-    m_maxHold.reset();
+    resetHeldTrace();
     if (m_differenceReference) {
         m_plot->setOverlaySeries({});
         PlotSeries zero;
@@ -2880,6 +2888,7 @@ void MainWindow::startRun()
     m_session.config.autosavePath =
         autosavePathFor(QString::fromStdString(m_session.meta.runId)).toStdString();
 
+    resetHeldTrace();
     m_resultsDock->clear();
     m_session.results.clear();
     m_session.warnings.clear();
@@ -3406,6 +3415,7 @@ void MainWindow::newSession()
             setup = chooser.chosen();
         }
     }
+    resetHeldTrace();
     m_session = Session::createNew(std::string{ProjectVersion});
     m_session.config = m_configDock->configuration();
     m_sessionPath.clear();
@@ -3453,6 +3463,7 @@ void MainWindow::openSessionFile(const QString& path)
 
 void MainWindow::showSessionInWindow(Session session, const QString& path)
 {
+    resetHeldTrace();
     m_session = std::move(session);
     m_sessionPath = path;
     m_dirty = path.isEmpty();

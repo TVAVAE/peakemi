@@ -33,6 +33,9 @@ public:
     /// The measurement on screen, offered for snapshots and as an operand.
     void setCurrentTrace(const std::optional<Trace>& trace);
 
+    /// The accumulated maximum, separate from the latest live sweep.
+    void setMaxHoldTrace(const std::optional<Trace>& trace);
+
     /// Add @p trace as a reference, e.g. from a file loaded elsewhere.
     void addReference(Trace trace, const QString& source);
 
@@ -50,6 +53,7 @@ signals:
     void statusMessage(const QString& message);
     /// Live minus a reference was switched on or off, or its reference changed.
     void liveDifferenceChanged();
+    void resetMaxHoldRequested();
 
 private:
     struct Entry
@@ -62,6 +66,7 @@ private:
 
     void loadReferences();
     void keepCurrent();
+    void keepMaxHold();
     void combine();
     void currentToField();
     void exportSelected();
@@ -73,10 +78,13 @@ private:
 
     std::vector<Entry> m_entries;
     std::optional<Trace> m_current;
+    std::optional<Trace> m_maxHold;
     bool m_updating{false};
 
     QListWidget* m_list{nullptr};
     QPushButton* m_keep{nullptr};
+    QPushButton* m_keepMaxHold{nullptr};
+    QPushButton* m_resetMaxHold{nullptr};
     QPushButton* m_math{nullptr};
     QPushButton* m_field{nullptr};
     QPushButton* m_export{nullptr};
