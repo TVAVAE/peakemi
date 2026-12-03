@@ -9,6 +9,32 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [0.12.0] – 2026-12-03
+
+The DUT off and on compared in one guided run, its increases verified with the run's detectors;
+and an analyzer reply that arrives late can no longer be drawn as a spectrum.
+
+### Added
+
+- **DUT off/on comparison** (Windows): *Run ▸ DUT off/on comparison…* opens a PowerShell template
+  that takes a max hold of a set number of complete sweeps with the DUT off, asks for it to be
+  switched on, waits the settling time and takes the same with it on. The largest increases are
+  listed in a new *DUT comparison* tab in Results, with the off and on levels and the difference,
+  and are verified with the run's detectors; the graph shows on minus off. Everything is saved in
+  a timestamped folder under *Documents\PeakEmi comparisons* and in the session;
+  *Run ▸ Open DUT comparison…* opens a saved one. The script takes `-SetDutOff` and `-SetDutOn`
+  blocks, so a power supply or relay can switch the DUT instead of the operator.
+- The scripting interface: `CAPTURE <N>`, `CAPTURE?`, `CAPTURE KEEP`, `CAPTURE CSV` for a max
+  hold of exactly N complete sweeps, and `COMPARISON LOAD`, `CHECK` and `VERIFY`. See
+  docs/scripting.md.
+
+### Fixed
+
+- A late sweep-complete reply ("1") from an analyzer was read as a one-point spectrum, and
+  stitched into the scan as flat 1 dBuV spans and diagonal drops. The reply to `*OPC?` must now be
+  1, a trace must have more than one point, and either failure clears the interface before the
+  next sweep. Stopping Live no longer leaves the analyzer's next queries cancelled.
+
 ## [0.11.0] – 2026-12-02
 
 Working against a reference: Live as a difference to a kept trace, the max hold kept and reset
