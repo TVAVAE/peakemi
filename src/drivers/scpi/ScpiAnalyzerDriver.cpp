@@ -417,7 +417,20 @@ Status ScpiAnalyzerDriver::armAndTrigger(const CancelToken& cancel)
     const auto sweepTimeout = m_expectedSweep * SweepTimeAllowance + m_timeout;
     auto response = m_transport->query(m_dialect.operationComplete, sweepTimeout, cancel);
     if (!response) {
+        // A late reply must not become the next query's answer on a retry.
+        m_clearPending.store(true);
         return std::unexpected(response.error());
+    }
+    const auto complete = scpi::parseAsciiTrace(*response);
+    if (!complete || complete->size() != 1 || complete->front() != 1.0) {
+        m_clearPending.store(true);
+        auto preview = scpi::trim(*response).substr(0, 160);
+        std::transform(preview.begin(), preview.end(), preview.begin(), [](char character) {
+            return character >= ' ' && character <= '~' ? character : '?';
+        });
+        return fail(ErrorCode::ProtocolViolation,
+                    "expected sweep-complete reply 1; received " +
+                        std::to_string(response->size()) + " bytes: '" + preview + "'");
     }
     if (m_abortRequested.load()) {
         return fail(ErrorCode::Cancelled, "sweep aborted");
@@ -435,11 +448,22 @@ Result<Trace> ScpiAnalyzerDriver::fetchTrace(const CancelToken& cancel)
     }
     auto response = query(m_dialect.traceQuery, cancel);
     if (!response) {
+        m_clearPending.store(true);
         return std::unexpected(response.error());
     }
     auto values = scpi::parseAsciiTrace(*response);
     if (!values) {
+        m_clearPending.store(true);
         return std::unexpected(values.error());
+    }
+    if (m_params.points > 1 && values->size() < 2) {
+        // A delayed *OPC? reply ("1") is a valid number, not a spectrum.
+        // Stitching such replies made flat 1 dBuV spans and diagonal drops.
+        m_clearPending.store(true);
+        return fail(
+            ErrorCode::ProtocolViolation,
+            "expected a spectrum with multiple points, received " + std::to_string(values->size()) +
+                " point; possible stale sweep-complete reply; retrying needs a device clear");
     }
 
     Trace trace;
@@ -469,6 +493,9 @@ void ScpiAnalyzerDriver::clearAfterAbort()
 {
     if (m_clearPending.exchange(false) && m_transport) {
         m_transport->clear();
+        // abort() cancels this token too. A new transaction must be able to
+        // consume its replies instead of leaving them queued for *OPC?.
+        m_abortToken.reset();
     }
 }
 

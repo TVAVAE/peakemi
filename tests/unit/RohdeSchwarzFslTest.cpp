@@ -72,6 +72,9 @@ private slots:
     void quasiPeakRefusesAVideoBandwidth();
     void zeroSpanIsSetAsZeroSpan();
     void driverCompletesASweep();
+    void scalarRepliesAreNeverAcceptedAsSpectra();
+    void sweepCompletionMustBeAcknowledged();
+    void readsResumeAfterStoppingALiveSweep();
     void theSweepTimeComesFromTheAnalyzer();
     void theSettingsAreReadBack();
     void frontPanelLeftoversDoNotSlowTheSweep();
@@ -418,6 +421,84 @@ void RohdeSchwarzFslTest::zeroSpanIsSetAsZeroSpan()
     QVERIFY(span > centre);
     QVERIFY2(stop < centre, "zero span must be set after start and stop");
     QVERIFY(transport->sawCommandStartingWith(":SENSe:SWEep:TIME 1.0"));
+}
+
+void RohdeSchwarzFslTest::scalarRepliesAreNeverAcceptedAsSpectra()
+{
+    auto transport = fslTransport();
+    auto driver = drivers::makeRohdeSchwarzFslDriver();
+    QVERIFY(driver->open(transport).has_value());
+    const auto params = cisprBandC();
+    QVERIFY(driver->configureSweep(params).has_value());
+    const CancelToken cancel;
+    for (const auto* reply : {"1", "1\n", "+1", "0", "25.3"}) {
+        transport->setResponse(":TRACe:DATA? TRACE1", reply);
+        QVERIFY(driver->armAndTrigger(cancel).has_value());
+        const auto trace = driver->fetchTrace(cancel);
+        QVERIFY2(!trace.has_value(), "a scalar reply must never reach stitching or max hold");
+        QCOMPARE(trace.error().code, ErrorCode::ProtocolViolation);
+    }
+    // A fresh acquisition can recover, rather than storing the bad reading.
+    transport->setResponse(":TRACe:DATA? TRACE1", "35.2,38.9,61.4,40.1");
+    QVERIFY(driver->configureSweep(params).has_value());
+    QVERIFY(driver->armAndTrigger(cancel).has_value());
+    const auto recovered = driver->fetchTrace(cancel);
+    QVERIFY(recovered.has_value());
+    QCOMPARE(recovered->amplitudes, (std::vector<double>{35.2, 38.9, 61.4, 40.1}));
+}
+
+void RohdeSchwarzFslTest::readsResumeAfterStoppingALiveSweep()
+{
+    auto transport = fslTransport();
+    transport->setResponse(":SENSe:SWEep:TIME?", "+4.500000000E+000");
+    transport->setResponse(":SENSe:BANDwidth:RESolution?", "120000");
+    transport->setResponse(":TRACe:DATA? TRACE1", "35.2,38.9,61.4,40.1");
+    auto driver = drivers::makeRohdeSchwarzFslDriver();
+    QVERIFY(driver->open(transport).has_value());
+    const auto params = cisprBandC();
+    const CancelToken cancel;
+    for (int run = 0; run < 3; ++run) {
+        // Live and bounded captures stop through abort(), without reconnecting.
+        driver->abort();
+        const auto time = driver->sweepTimeFor(params);
+        QVERIFY2(time.has_value(), test::errorText(time).constData());
+        QCOMPARE(*time, std::chrono::milliseconds{4500});
+        const auto settings = driver->readBackSettings();
+        QVERIFY(settings.has_value());
+        QCOMPARE(settings->rbw, kilohertz(120));
+        QCOMPARE(settings->sweepTime, std::chrono::milliseconds{4500});
+        QVERIFY(driver->armAndTrigger(cancel).has_value());
+        const auto trace = driver->fetchTrace(cancel);
+        QVERIFY(trace.has_value());
+        QCOMPARE(trace->amplitudes, (std::vector<double>{35.2, 38.9, 61.4, 40.1}));
+    }
+    driver->abort();
+    QVERIFY(driver->configureSweep(params).has_value());
+    CancelToken cancelled;
+    cancelled.cancel();
+    const auto stopped = driver->armAndTrigger(cancelled);
+    QVERIFY(!stopped.has_value());
+    QCOMPARE(stopped.error().code, ErrorCode::Cancelled);
+}
+
+void RohdeSchwarzFslTest::sweepCompletionMustBeAcknowledged()
+{
+    auto transport = fslTransport();
+    auto driver = drivers::makeRohdeSchwarzFslDriver();
+    QVERIFY(driver->open(transport).has_value());
+    QVERIFY(driver->configureSweep(cisprBandC()).has_value());
+    const CancelToken cancel;
+    for (const auto* reply : {"0", "35.2,38.9,61.4,40.1", "garbage"}) {
+        transport->setResponse("*OPC?", reply);
+        const auto armed = driver->armAndTrigger(cancel);
+        QVERIFY(!armed.has_value());
+        QCOMPARE(armed.error().code, ErrorCode::ProtocolViolation);
+        QVERIFY(armed.error().message().find(reply) != std::string::npos);
+    }
+    for (const auto* reply : {"1\n", "+1\r\n"}) {
+        transport->setResponse("*OPC?", reply);
+        QVERIFY(driver->armAndTrigger(cancel).has_value());
+    }
 }
 
 void RohdeSchwarzFslTest::driverCompletesASweep()
