@@ -231,6 +231,12 @@ try {
             }
         }
         Copy-Item -Recurse (Join-Path $root 'resources') (Join-Path $stage 'resources')
+        $templates = Join-Path $stage 'scripts'
+        New-Item -ItemType Directory -Force -Path $templates | Out-Null
+        Copy-Item -Recurse (Join-Path $binDir 'scripts\*') $templates
+        if (-not (Test-Path -LiteralPath (Join-Path $templates 'compare-dut.ps1') -PathType Leaf)) {
+            Stop-Build 'The DUT comparison template is missing from the package.'
+        }
         # Deployed into the package on its own, so it carries only what the two
         # programs need, and the runtime installer for a PC without it.
         foreach ($program in 'peakemi.exe', 'peakemi-cli.exe') {

@@ -17,6 +17,10 @@
 #ifndef StageDir
   #error Pass /DStageDir=<folder with peakemi.exe and its Qt libraries>
 #endif
+; Refuse an incomplete stage, including when built outside the release workflow.
+#if !FileExists(StageDir + "\scripts\compare-dut.ps1")
+  #error The DUT comparison template is missing from StageDir\scripts
+#endif
 #ifndef OutputDir
   #define OutputDir "."
 #endif

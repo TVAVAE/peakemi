@@ -161,6 +161,12 @@ jobs:
           Copy-Item build/release/bin/peakemi-cli.exe $stage
           Copy-Item README.md, tasklist.md, LICENSE $stage
           Copy-Item -Recurse resources $stage/resources
+          # UI templates are runtime files: include them in both the zip and installer.
+          New-Item -ItemType Directory -Force -Path "$stage/scripts" | Out-Null
+          Copy-Item -Recurse build/release/bin/scripts/* "$stage/scripts/"
+          if (-not (Test-Path -LiteralPath "$stage/scripts/compare-dut.ps1" -PathType Leaf)) {
+            throw "The DUT comparison template is missing from the release stage"
+          }
           # Both binaries, into the same directory: windeployqt is run for each
           # so the console tool gets the Qt libraries it needs of its own, and
           # the second pass simply finds most of them already there.

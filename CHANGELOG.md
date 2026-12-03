@@ -9,6 +9,14 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [0.12.1] – 2026-12-03
+
+### Fixed
+
+- Windows installers and ZIPs now include the DUT off/on comparison script beside the
+  executable, so the Run-menu template works after installation without a manual repair.
+  Both release and local ZIP packaging retain the scripts folder, and installer builds
+  reject a stage that is missing the comparison template.
 ## [0.12.0] – 2026-12-03
 
 The DUT off and on compared in one guided run, its increases verified with the run's detectors;
