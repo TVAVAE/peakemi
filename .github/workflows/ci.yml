@@ -125,6 +125,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
           Copy-Item build/ci/bin/peakemi.exe, build/ci/bin/peakemi-cli.exe $stage
           Copy-Item README.md, tasklist.md, LICENSE $stage
+          New-Item -ItemType Directory -Force -Path "$stage/scripts" | Out-Null
+          Copy-Item -Recurse build/ci/bin/scripts/* "$stage/scripts/"
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --no-compiler-runtime "$stage/peakemi.exe"
           & "$env:QT_ROOT_DIR/bin/windeployqt.exe" --no-compiler-runtime "$stage/peakemi-cli.exe"
           Copy-Item "$env:QT_ROOT_DIR/plugins/platforms/qoffscreen.dll" "$stage/platforms/" -Force
@@ -138,8 +140,12 @@ jobs:
           $setup = Start-Process -FilePath "./PeakEmi-ci-setup.exe" -Wait -PassThru `
             -ArgumentList "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CURRENTUSER", "/DIR=`"$target`""
           if ($setup.ExitCode -ne 0) { throw "Installing failed with $($setup.ExitCode)" }
-          foreach ($file in "peakemi.exe", "peakemi-cli.exe", "unins000.exe") {
+          foreach ($file in "peakemi.exe", "peakemi-cli.exe", "unins000.exe", "scripts/compare-dut.ps1") {
             if (-not (Test-Path "$target/$file")) { throw "The installer left out $file" }
+          }
+          if ((Get-FileHash "$target/scripts/compare-dut.ps1").Hash -ne
+              (Get-FileHash "$stage/scripts/compare-dut.ps1").Hash) {
+            throw "The installed comparison template differs from the packaged script"
           }
           & "$target/peakemi-cli.exe" --version
           if ($LASTEXITCODE -ne 0) { throw "The installed peakemi-cli did not start" }
