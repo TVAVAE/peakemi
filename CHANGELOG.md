@@ -17,6 +17,7 @@ kept ready to offer upstream; they stay for the history.
   executable, so the Run-menu template works after installation without a manual repair.
   Both release and local ZIP packaging retain the scripts folder, and installer builds
   reject a stage that is missing the comparison template.
+
 ## [0.12.0] – 2026-12-03
 
 The DUT off and on compared in one guided run, its increases verified with the run's detectors;
