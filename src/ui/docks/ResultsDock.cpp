@@ -7,7 +7,9 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QSortFilterProxyModel>
+#include <QTabWidget>
 #include <QTableView>
+#include <QTableWidget>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -37,7 +39,46 @@ ResultsDock::ResultsDock(QWidget* parent) : QDockWidget{tr("Results"), parent}
     m_view->setAlternatingRowColors(true);
     m_view->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_view->verticalHeader()->setVisible(false);
-    layout->addWidget(m_view, 1);
+    m_tabs = new QTabWidget{content};
+    m_tabs->setObjectName(QStringLiteral("resultTabs"));
+    m_tabs->addTab(m_view, tr("Verified measurements"));
+    auto* comparisonPage = new QWidget{m_tabs};
+    auto* comparisonLayout = new QVBoxLayout{comparisonPage};
+    auto* explanation = new QLabel{tr("Max-hold prescan comparison. Δ = DUT on − DUT off; "
+                                      "these increases are not verified detector measurements."),
+                                   comparisonPage};
+    explanation->setWordWrap(true);
+    comparisonLayout->addWidget(explanation);
+    m_comparison = new QTableWidget{0, 5, comparisonPage};
+    m_comparison->setObjectName(QStringLiteral("dutComparisonResults"));
+    m_comparison->setHorizontalHeaderLabels(
+        {tr("Frequency (MHz)"), tr("DUT off"), tr("DUT on"), tr("Δ (dB)"), tr("Selection")});
+    m_comparison->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    m_comparison->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_comparison->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    m_comparison->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_comparison->setAlternatingRowColors(true);
+    comparisonLayout->addWidget(m_comparison, 1);
+    m_measureComparison = new QPushButton{tr("Measure selected peaks"), comparisonPage};
+    m_measureComparison->setObjectName(QStringLiteral("measureComparisonPeaks"));
+    comparisonLayout->addWidget(m_measureComparison);
+    m_tabs->addTab(comparisonPage, tr("DUT comparison"));
+    m_tabs->setTabEnabled(1, false);
+    connect(m_comparison,
+            &QTableWidget::itemSelectionChanged,
+            this,
+            &ResultsDock::updateComparisonButton);
+    connect(m_measureComparison, &QPushButton::clicked, this, [this] {
+        std::vector<Hertz> frequencies;
+        for (const auto& row : m_comparison->selectionModel()->selectedRows()) {
+            frequencies.push_back(
+                hertz(m_comparison->item(row.row(), 0)->data(Qt::UserRole).toLongLong()));
+        }
+        std::sort(frequencies.begin(), frequencies.end());
+        if (!frequencies.empty())
+            emit comparisonRemeasureRequested(std::move(frequencies));
+    });
+    layout->addWidget(m_tabs, 1);
 
     auto* footer = new QHBoxLayout;
     m_summary = new QLabel{tr("No results yet."), content};
@@ -89,13 +130,76 @@ ResultsDock::ResultsDock(QWidget* parent) : QDockWidget{tr("Results"), parent}
             &QItemSelectionModel::selectionChanged,
             this,
             &ResultsDock::updateRemeasureButton);
+    connect(m_tabs, &QTabWidget::currentChanged, this, [this](int tab) {
+        m_summary->setVisible(tab == 0);
+        m_name->setVisible(tab == 0);
+        m_remeasure->setVisible(tab == 0);
+    });
     updateRemeasureButton();
+    updateComparisonButton();
+}
+
+void ResultsDock::setComparison(const std::vector<ComparisonPoint>& points)
+{
+    m_comparison->setSortingEnabled(false);
+    m_comparison->setRowCount(static_cast<int>(points.size()));
+    for (int row = 0; row < static_cast<int>(points.size()); ++row) {
+        const auto& point = points[static_cast<std::size_t>(row)];
+        const double values[]{toMegahertz(point.frequency), point.off, point.on, point.delta};
+        for (int column = 0; column < 4; ++column) {
+            auto* item = new QTableWidgetItem;
+            item->setData(Qt::EditRole, values[column]);
+            if (column == 0)
+                item->setData(Qt::UserRole, static_cast<qlonglong>(point.frequency.value()));
+            if (column == 1 || column == 2)
+                item->setToolTip(
+                    QString::fromUtf8(amplitudeUnitKey(point.unit).data(),
+                                      static_cast<qsizetype>(amplitudeUnitKey(point.unit).size())));
+            m_comparison->setItem(row, column, item);
+        }
+        m_comparison->setItem(row, 4, new QTableWidgetItem{point.reason});
+    }
+    if (!points.empty()) {
+        const auto unit = amplitudeUnitKey(points.front().unit);
+        const auto name = QString::fromUtf8(unit.data(), static_cast<qsizetype>(unit.size()));
+        m_comparison->horizontalHeaderItem(1)->setText(tr("DUT off (%1)").arg(name));
+        m_comparison->horizontalHeaderItem(2)->setText(tr("DUT on (%1)").arg(name));
+    }
+    m_comparison->setSortingEnabled(true);
+    m_comparison->sortItems(3, Qt::DescendingOrder);
+    m_tabs->setTabEnabled(1, !points.empty());
+    if (!points.empty()) {
+        m_tabs->setCurrentIndex(1);
+        m_comparison->selectAll();
+    } else {
+        m_tabs->setCurrentIndex(0);
+    }
+    updateComparisonButton();
+}
+
+std::vector<Hertz> ResultsDock::comparisonFrequencies() const
+{
+    std::vector<Hertz> frequencies;
+    frequencies.reserve(static_cast<std::size_t>(m_comparison->rowCount()));
+    for (int row = 0; row < m_comparison->rowCount(); ++row) {
+        frequencies.push_back(hertz(m_comparison->item(row, 0)->data(Qt::UserRole).toLongLong()));
+    }
+    std::sort(frequencies.begin(), frequencies.end());
+    return frequencies;
+}
+
+void ResultsDock::updateComparisonButton()
+{
+    const auto count = m_comparison->selectionModel()->selectedRows().size();
+    m_measureComparison->setEnabled(m_remeasureEnabled && count > 0);
+    m_measureComparison->setText(tr("Measure %1 selected peak(s)").arg(count));
 }
 
 void ResultsDock::setRemeasureEnabled(bool enabled)
 {
     m_remeasureEnabled = enabled;
     updateRemeasureButton();
+    updateComparisonButton();
 }
 
 void ResultsDock::updateRemeasureButton()
@@ -117,7 +221,7 @@ void ResultsDock::mergePoints(const std::vector<MeasurementPoint>& measured, Her
         std::int64_t best = tolerance.value();
         for (auto it = points.begin(); it != points.end(); ++it) {
             const auto distance = std::abs((it->frequency - point.frequency).value());
-            if (distance <= best) {
+            if (it->detector == point.detector && distance <= best) {
                 best = distance;
                 nearest = it;
             }
@@ -132,6 +236,7 @@ void ResultsDock::mergePoints(const std::vector<MeasurementPoint>& measured, Her
         return a.frequency < b.frequency;
     });
     setPoints(std::move(points));
+    m_tabs->setCurrentIndex(0);
 }
 
 const std::vector<MeasurementPoint>& ResultsDock::points() const
@@ -142,6 +247,7 @@ const std::vector<MeasurementPoint>& ResultsDock::points() const
 void ResultsDock::appendPoint(const MeasurementPoint& point)
 {
     m_model->appendPoint(point);
+    m_tabs->setCurrentIndex(0);
     updateSummary();
 }
 
@@ -154,6 +260,7 @@ void ResultsDock::setPoints(std::vector<MeasurementPoint> points)
 void ResultsDock::clear()
 {
     m_model->clear();
+    setComparison({});
     updateSummary();
 }
 

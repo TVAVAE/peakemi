@@ -32,6 +32,7 @@
 #include <QAbstractButton>
 #include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QDialog>
@@ -1704,6 +1705,46 @@ void WorkflowTest::maxHoldReferencesSurviveResetAndDeviceOnSweeps()
                                QPointF{110000000.0, 10.0},
                                QPointF{120000000.0, 25.0}}));
 
+    // Hiding Live also hides the previous sweep and stays effective on new data.
+    // The acquisition and max hold still run, and the references remain intact.
+    auto* showLive = traces->findChild<QCheckBox*>(QStringLiteral("showLiveTrace"));
+    QVERIFY(showLive && showLive->isChecked());
+    const QSize imageSize{1200, 800};
+    showLive->setChecked(false);
+    const auto hidden = plot->renderToImage(imageSize);
+    QVERIFY(acquire({1.0, 2.0, 3.0}));
+    QCOMPARE(plot->renderToImage(imageSize), hidden);
+    QVERIFY(live->isChecked());
+    QVERIFY(keep->isEnabled());
+    QCOMPARE(traces->overlaySeries().front().points, off);
+    showLive->setChecked(true);
+    QVERIFY(plot->renderToImage(imageSize) != hidden);
+    QCOMPARE(plot->measuredAmplitudeAt(110000000.0), 2.0);
+    QVERIFY(acquire({8.0, 6.0, 25.0}));
+
+    // Comparison transforms both curves without resetting the on measurement.
+    auto* list = traces->findChild<QListWidget*>(QStringLiteral("referenceTraces"));
+    auto* difference = traces->findChild<QPushButton*>(QStringLiteral("liveDifference"));
+    QVERIFY(list && difference);
+    list->setCurrentRow(0);
+    difference->click();
+    QVERIFY(difference->isChecked());
+    QVERIFY(keep->isEnabled());
+    QVERIFY(plot->seriesIds().contains(QStringLiteral("trace:maxhold")));
+    QCOMPARE(plot->measuredAmplitudeAt(110000000.0), -44.0);
+    QVERIFY(acquire({6.0, 7.0, 20.0}));
+    QCOMPARE(plot->measuredAmplitudeAt(110000000.0), -43.0);
+    // Raw 8/10/25 on the delta axis would force the top above 25.
+    plot->resize(1200, 900);
+    plot->autoScale();
+    QVERIFY(plot->view().bottom() < 25.0);
+    keep->click();
+    QCOMPARE(traces->overlaySeries().back().points, references.back().points);
+    difference->click();
+    QVERIFY(keep->isEnabled());
+    QCOMPARE(plot->measuredAmplitudeAt(110000000.0), 7.0);
+    QCOMPARE(traces->overlaySeries().front().points, off);
+
     // A minimum/average must never be offered as a max-hold snapshot.
     average->setChecked(true);
     QVERIFY(acquire({1.0, 2.0, 3.0}));
@@ -1717,7 +1758,7 @@ void WorkflowTest::maxHoldReferencesSurviveResetAndDeviceOnSweeps()
         [&] { return window.findChild<QAction*>(QStringLiteral("actionStartRun"))->isEnabled(); },
         30000));
     QVERIFY(keep->isEnabled());
-    QCOMPARE(traces->referenceCount(), 2);
+    QCOMPARE(traces->referenceCount(), 3);
 }
 
 void WorkflowTest::liveIsShownAgainstAReference()
@@ -2023,6 +2064,7 @@ void WorkflowTest::aZoomedTraceStaysOneLine()
 void WorkflowTest::aScriptRunsAMeasurement()
 {
     QSettings{}.remove(QStringLiteral("bench/setupId"));
+    QSettings{}.remove(QStringLiteral("scripting/enabled"));
     QSettings{}.setValue(QStringLiteral("scripting/port"), 0); // any free port
     ui::MainWindow window;
     auto* instruments = window.findChild<ui::InstrumentDock*>();
@@ -2080,6 +2122,169 @@ void WorkflowTest::aScriptRunsAMeasurement()
     QVERIFY(ask(QStringLiteral("WORST?")).contains(QLatin1Char(',')));
     const auto results = QJsonDocument::fromJson(ask(QStringLiteral("RESULTS?")).toUtf8());
     QVERIFY(results.isArray() && !results.array().isEmpty());
+
+    QCOMPARE(ask(QStringLiteral("SPAN 100000000,120000000")), QStringLiteral("OK"));
+    QVERIFY(ask(QStringLiteral("CAPTURE 0")).startsWith(QStringLiteral("ERR")));
+    QVERIFY(ask(QStringLiteral("CAPTURE KEEP too early")).startsWith(QStringLiteral("ERR")));
+    const auto captureStatus = [&ask] {
+        return QJsonDocument::fromJson(ask(QStringLiteral("CAPTURE?")).toUtf8()).object();
+    };
+    QCOMPARE(ask(QStringLiteral("CAPTURE 2")), QStringLiteral("OK"));
+    QVERIFY(waitUntil(
+        [&] {
+            return captureStatus().value(QStringLiteral("state")).toString() ==
+                   QLatin1String("complete");
+        },
+        30000));
+    const auto off = captureStatus();
+    QCOMPARE(off.value(QStringLiteral("completed_sweeps")).toInt(), 2);
+    QVERIFY(off.value(QStringLiteral("levels")).toArray().size() > 2);
+    QCOMPARE(ask(QStringLiteral("CAPTURE KEEP DUT off max hold")), QStringLiteral("OK"));
+    auto* traces = window.findChild<ui::TracesDock*>();
+    QVERIFY(traces);
+    const auto baseline = traces->overlaySeries().back().points;
+    QTemporaryDir captureDirectory;
+    QVERIFY(captureDirectory.isValid());
+    const auto csvPath = captureDirectory.filePath(QStringLiteral("off.csv"));
+    QCOMPARE(ask(QStringLiteral("CAPTURE CSV ") + csvPath), QStringLiteral("OK"));
+    QVERIFY(QFileInfo::exists(csvPath));
+    QCOMPARE(ask(QStringLiteral("CAPTURE 2")), QStringLiteral("OK"));
+    QVERIFY(waitUntil(
+        [&] {
+            return captureStatus().value(QStringLiteral("state")).toString() ==
+                   QLatin1String("complete");
+        },
+        30000));
+    const auto on = captureStatus();
+    QCOMPARE(on.value(QStringLiteral("completed_sweeps")).toInt(), 2);
+    QCOMPARE(on.value(QStringLiteral("frequency_hz")), off.value(QStringLiteral("frequency_hz")));
+    QCOMPARE(on.value(QStringLiteral("config")), off.value(QStringLiteral("config")));
+    QCOMPARE(traces->overlaySeries().back().points, baseline);
+    QCOMPARE(ask(QStringLiteral("CAPTURE KEEP DUT on max hold")), QStringLiteral("OK"));
+    QCOMPARE(traces->referenceCount(), 2);
+    // Publish a known comparison through the actual scripting connection.
+    auto* resultsDock = window.findChild<ui::ResultsDock*>();
+    QVERIFY(resultsDock);
+    const auto verifiedBefore = resultsDock->points();
+    auto offFile = off;
+    auto onFile = on;
+    QJsonArray offLevels;
+    QJsonArray onLevels;
+    const int bins = static_cast<int>(off.value(QStringLiteral("levels")).toArray().size());
+    for (int bin = 0; bin < bins; ++bin) {
+        offLevels.append(20.0);
+        onLevels.append(bin == bins / 2 ? 34.0 : 20.0);
+    }
+    offFile.insert(QStringLiteral("levels"), offLevels);
+    onFile.insert(QStringLiteral("levels"), onLevels);
+    const auto writeCapture = [&captureDirectory](const QString& name, const QJsonObject& object) {
+        QFile file{captureDirectory.filePath(name)};
+        if (!file.open(QIODevice::WriteOnly))
+            return false;
+        return file.write(QJsonDocument{object}.toJson(QJsonDocument::Compact)) > 0;
+    };
+    QVERIFY(writeCapture(QStringLiteral("dut-off.json"), offFile));
+    QVERIFY(writeCapture(QStringLiteral("dut-on.json"), onFile));
+    QCOMPARE(ask(QStringLiteral("COMPARISON LOAD ") + captureDirectory.path()),
+             QStringLiteral("OK"));
+    auto* comparison =
+        resultsDock->findChild<QTableWidget*>(QStringLiteral("dutComparisonResults"));
+    auto* measure = resultsDock->findChild<QPushButton*>(QStringLiteral("measureComparisonPeaks"));
+    QVERIFY(comparison && measure);
+    QCOMPARE(comparison->rowCount(), 1);
+    QCOMPARE(comparison->item(0, 3)->data(Qt::EditRole).toDouble(), 14.0);
+    QCOMPARE(resultsDock->points().size(), verifiedBefore.size());
+    QCOMPARE(traces->referenceCount(), 2); // importing upserts, without duplicate traces
+    QVERIFY(traces->differenceReference().has_value());
+#ifdef Q_OS_WIN
+    auto* templateAction =
+        window.findChild<QAction*>(QStringLiteral("actionDutComparisonTemplate"));
+    QVERIFY(templateAction && templateAction->isEnabled());
+    bool templateOpened = false;
+    QTimer::singleShot(0, &window, [&templateOpened] {
+        if (auto* dialog = qobject_cast<QDialog*>(QApplication::activeModalWidget())) {
+            templateOpened = dialog->objectName() == QLatin1String("dutComparisonTemplate");
+            auto* automatic =
+                dialog->findChild<QCheckBox*>(QStringLiteral("autoVerifyComparisonPeaks"));
+            templateOpened = templateOpened && automatic && automatic->isChecked();
+            dialog->reject();
+        }
+    });
+    templateAction->trigger();
+    QVERIFY(templateOpened);
+#endif
+    // Invalid imports leave the accepted UI comparison untouched.
+    onFile.insert(QStringLiteral("unit"), QStringLiteral("dBm"));
+    QVERIFY(writeCapture(QStringLiteral("dut-on.json"), onFile));
+    QVERIFY(ask(QStringLiteral("COMPARISON LOAD ") + captureDirectory.path())
+                .startsWith(QStringLiteral("ERR")));
+    QCOMPARE(comparison->rowCount(), 1);
+    onFile.insert(QStringLiteral("unit"), offFile.value(QStringLiteral("unit")));
+    QVERIFY(writeCapture(QStringLiteral("dut-on.json"), onFile));
+    // Quasi-peak and average at one frequency must both survive remeasurement.
+    auto* runConfig = window.findChild<ui::RunConfigDock*>();
+    QVERIFY(runConfig);
+    auto verification = runConfig->configuration();
+    LimitLine qp;
+    qp.name = "Test QP";
+    qp.standard = "Test fixture";
+    qp.unit = AmplitudeUnit::dBuV;
+    qp.detector = Detector::QuasiPeak;
+    qp.points = {{megahertz(100), 50.0}, {megahertz(120), 50.0}};
+    auto av = qp;
+    av.name = "Test AV";
+    av.detector = Detector::Average;
+    verification.limits = {qp, av};
+    verification.dwellTime = std::chrono::milliseconds{20};
+    verification.verificationDetector = Detector::QuasiPeak;
+    runConfig->setConfiguration(verification);
+    QVERIFY(measure->isEnabled());
+    QCOMPARE(ask(QStringLiteral("COMPARISON CHECK")), QStringLiteral("OK"));
+    QCOMPARE(ask(QStringLiteral("COMPARISON VERIFY")), QStringLiteral("OK"));
+    QVERIFY(!traces->differenceReference().has_value());
+    QVERIFY(
+        waitUntil([&] { return ask(QStringLiteral("STATE?")) == QLatin1String("IDLE"); }, 30000));
+    const auto verificationStatus =
+        QJsonDocument::fromJson(ask(QStringLiteral("COMPARISON VERIFY?")).toUtf8()).object();
+    QCOMPARE(verificationStatus.value(QStringLiteral("state")).toString(),
+             QStringLiteral("complete"));
+    QCOMPARE(verificationStatus.value(QStringLiteral("completed_points")).toInt(), 2);
+    QCOMPARE(verificationStatus.value(QStringLiteral("target_points")).toInt(), 2);
+    QCOMPARE(resultsDock->points().size(), 2U);
+    const auto frequency = hertz(comparison->item(0, 0)->data(Qt::UserRole).toLongLong());
+    bool measuredQp = false;
+    bool measuredAv = false;
+    for (const auto& point : resultsDock->points()) {
+        if (std::abs((point.frequency - frequency).value()) > kilohertz(100).value())
+            continue;
+        measuredQp |= point.detector == Detector::QuasiPeak;
+        measuredAv |= point.detector == Detector::Average;
+    }
+    QVERIFY(measuredQp && measuredAv);
+    const auto saved = captureDirectory.filePath(QStringLiteral("comparison.session.json"));
+    QCOMPARE(ask(QStringLiteral("SAVE ") + saved), QStringLiteral("OK"));
+    ui::MainWindow restoredComparison;
+    restoredComparison.openSessionFile(saved);
+    auto* restoredRows =
+        restoredComparison.findChild<QTableWidget*>(QStringLiteral("dutComparisonResults"));
+    QVERIFY(restoredRows && restoredRows->rowCount() > 0);
+    auto noChange = offFile;
+    QVERIFY(writeCapture(QStringLiteral("dut-on.json"), noChange));
+    verification.limits.clear();
+    runConfig->setConfiguration(verification);
+    QCOMPARE(ask(QStringLiteral("COMPARISON LOAD ") + captureDirectory.path()),
+             QStringLiteral("OK"));
+    QCOMPARE(ask(QStringLiteral("COMPARISON VERIFY")), QStringLiteral("OK"));
+    const auto skipped =
+        QJsonDocument::fromJson(ask(QStringLiteral("COMPARISON VERIFY?")).toUtf8()).object();
+    QCOMPARE(skipped.value(QStringLiteral("state")).toString(), QStringLiteral("skipped"));
+    QCOMPARE(resultsDock->points().size(), 0U);
+    QCOMPARE(ask(QStringLiteral("CAPTURE 1000")), QStringLiteral("OK"));
+    QCOMPARE(ask(QStringLiteral("ABORT")), QStringLiteral("OK"));
+    QVERIFY(
+        waitUntil([&] { return ask(QStringLiteral("STATE?")) == QLatin1String("IDLE"); }, 30000));
+    QCOMPARE(captureStatus().value(QStringLiteral("state")).toString(), QStringLiteral("error"));
+    QVERIFY(ask(QStringLiteral("CAPTURE KEEP incomplete")).startsWith(QStringLiteral("ERR")));
 
     scripting->setChecked(false);
     QVERIFY(!server->isListening());

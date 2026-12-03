@@ -11,6 +11,7 @@
 
 #include <QMainWindow>
 #include <QString>
+#include <QStringList>
 
 #include <cstddef>
 #include <cstdint>
@@ -146,6 +147,18 @@ private:
     void toggleLive(bool on);
     /// Clear the held acquisition without changing any kept reference.
     void resetHeldTrace();
+    void captureScriptSweep(const Trace& trace);
+    void runDutComparisonTemplate();
+    [[nodiscard]] Status loadDutComparison(const QString& directory);
+    void showDutComparison(Trace off, Trace on, bool store);
+    void measureComparisonPeaks(std::vector<Hertz> frequencies);
+    [[nodiscard]] Status startComparisonVerification(std::vector<Hertz> frequencies,
+                                                     bool replaceResults = false);
+    [[nodiscard]] Status
+    validateComparisonVerification(const std::vector<Hertz>& frequencies,
+                                   std::optional<AmplitudeUnit> expectedUnit) const;
+    /// Redraw held data in the same absolute or difference units as Live.
+    void showHeldTrace();
     /// Live follows the zoom: the span on screen, once the zooming has paused,
     /// becomes the span the analyzer sweeps; zoomed out, the whole span again.
     void followZoomInLive();
@@ -351,6 +364,21 @@ private:
     bool m_live{false};
     int m_liveSweeps{0};
     std::optional<Trace> m_maxHold;
+    TracePtr m_liveTrace;
+    bool m_liveTraceVisible{true};
+    std::optional<AmplitudeUnit> m_comparisonUnit;
+    QString m_comparisonVerificationState{QStringLiteral("idle")};
+    QString m_comparisonVerificationError;
+    QStringList m_comparisonVerificationDetectors;
+    int m_comparisonVerificationTarget{0};
+    int m_comparisonVerificationCompleted{0};
+    bool m_scriptCaptureActive{false};
+    bool m_scriptCaptureFollowZoom{false};
+    int m_scriptCaptureTarget{0};
+    int m_scriptCaptureCount{0};
+    std::optional<Trace> m_scriptCaptureTrace;
+    RunConfiguration m_scriptCaptureConfig;
+    QString m_scriptCaptureError;
     /// The reference Live is shown against, and fitting the view to the first
     /// difference drawn.
     std::optional<Trace> m_differenceReference;

@@ -12,6 +12,7 @@
 #include <peakemi/core/Version.h>
 #include <peakemi/drivers/SimulatedDriver.h>
 #include <peakemi/hal/DriverRegistry.h>
+#include <peakemi/hal/Scpi.h>
 #include <peakemi/hal/TransportFactory.h>
 #include <peakemi/hal/UsbTmcTransport.h>
 #include <peakemi/hal/VisaTransport.h>
@@ -54,6 +55,7 @@
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
 #include <QDateTime>
@@ -62,6 +64,7 @@
 #include <QDir>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -89,6 +92,7 @@
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QTabWidget>
@@ -96,6 +100,9 @@
 #include <QTimer>
 #include <QToolBar>
 #include <QToolButton>
+#ifdef Q_OS_WIN
+#    include <qt_windows.h>
+#endif
 #include <QUrl>
 #include <QVBoxLayout>
 
@@ -103,6 +110,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 namespace peakemi::ui {
@@ -222,6 +230,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     createMenus();
     // The panels first: the bar offers the test plan's switch.
     createDocks();
+    findChild<QAction*>(QStringLiteral("actionScripting"))
+        ->setChecked(QSettings{}.value(QStringLiteral("scripting/enabled"), false).toBool());
     createToolBar();
     createStatusBar();
     restoreLayout();
@@ -678,6 +688,29 @@ void MainWindow::createMenus()
     auto* runMenu = menuBar()->addMenu(tr("&Run"));
     runMenu->addAction(m_startAction);
     runMenu->addAction(m_liveAction);
+#ifdef Q_OS_WIN
+    auto* comparisonTemplate = runMenu->addAction(
+        tr("DUT off/on comparison…"), this, &MainWindow::runDutComparisonTemplate);
+    comparisonTemplate->setObjectName(QStringLiteral("actionDutComparisonTemplate"));
+    comparisonTemplate->setEnabled(m_startAction->isEnabled());
+    connect(m_startAction, &QAction::changed, comparisonTemplate, [this, comparisonTemplate] {
+        comparisonTemplate->setEnabled(m_startAction->isEnabled());
+    });
+#endif
+    auto* openComparison = runMenu->addAction(tr("Open DUT comparison…"), this, [this] {
+        if (runInProgress())
+            return;
+        const auto directory =
+            QFileDialog::getExistingDirectory(this, tr("Open DUT comparison folder"));
+        if (!directory.isEmpty()) {
+            if (auto loaded = loadDutComparison(directory); !loaded) {
+                QMessageBox::warning(this,
+                                     tr("Cannot load comparison"),
+                                     QString::fromStdString(loaded.error().message()));
+            }
+        }
+    });
+    openComparison->setObjectName(QStringLiteral("actionOpenDutComparison"));
     runMenu->addAction(m_followZoomAction);
     runMenu->addAction(m_probeToneAction);
     runMenu->addAction(m_catchAction);
@@ -1244,6 +1277,13 @@ void MainWindow::createDocks()
     addDockWidget(Qt::BottomDockWidgetArea, m_tracesDock);
     tabifyDockWidget(m_resultsDock, m_tracesDock);
     connect(m_tracesDock, &TracesDock::resetMaxHoldRequested, this, &MainWindow::resetHeldTrace);
+    connect(m_tracesDock, &TracesDock::liveTraceVisibilityChanged, this, [this](bool visible) {
+        m_liveTraceVisible = visible;
+        if (m_live || m_liveTrace) {
+            m_plot->setSeriesVisible(QStringLiteral("trace:live"), visible);
+            m_plot->setSeriesVisible(QStringLiteral("trace:live-previous"), visible);
+        }
+    });
     connect(
         m_tracesDock, &TracesDock::liveDifferenceChanged, this, &MainWindow::applyLiveDifference);
     connect(m_tracesDock, &TracesDock::overlaysChanged, this, [this] {
@@ -1256,12 +1296,16 @@ void MainWindow::createDocks()
         const bool added = overlays.size() > m_overlayCount;
         m_overlayCount = overlays.size();
         m_plot->setOverlaySeries(overlays);
-        if (added) {
+        if (added && !m_live) {
             m_plot->autoScale();
         }
     });
     connect(m_tracesDock, &TracesDock::statusMessage, this, &MainWindow::log);
     connect(m_resultsDock, &ResultsDock::remeasureRequested, this, &MainWindow::verifyFrequencies);
+    connect(m_resultsDock,
+            &ResultsDock::comparisonRemeasureRequested,
+            this,
+            &MainWindow::measureComparisonPeaks);
     connect(m_resultsDock, &ResultsDock::nameRequested, this, &MainWindow::nameEmission);
     connect(m_plot, &PainterPlotBackend::measurePeakRequested, this, [this](double frequency) {
         verifyFrequencies({Hertz{static_cast<std::int64_t>(std::llround(frequency))}});
@@ -1596,17 +1640,16 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
         feedProbeTone(*trace);
         feedLiveView(*trace);
         feedCatcher(*trace);
+        m_liveTrace = trace;
         PlotSeries live;
         live.id = QStringLiteral("trace:live");
         live.label = m_differenceReference ? tr("Live − %1").arg(m_tracesDock->differenceName())
                                            : tr("Live");
         live.colour = traceColour();
         live.role = PlotRole::Trace;
+        live.visible = m_liveTraceVisible;
         live.points = tracePoints(liveShown(*trace));
         m_plot->setSeries(live);
-        if (std::exchange(m_differenceFitPending, false)) {
-            m_plot->autoScale();
-        }
         // Faint under the next sweep while it fills in, segment by segment.
         if (m_liveSegments > 1) {
             PlotSeries previous = live;
@@ -1643,21 +1686,22 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
                                            : tr("Average of %n", nullptr, m_averaged);
             m_maxHold->label = name.toStdString();
             m_tracesDock->setMaxHoldTrace(maximum ? m_maxHold : std::nullopt);
-            PlotSeries held;
-            held.id = QStringLiteral("trace:maxhold");
-            held.label = name;
-            held.colour = QColor{0xE6, 0x7E, 0x22};
-            held.points = tracePoints(*m_maxHold);
-            m_plot->setSeries(held);
+            showHeldTrace();
         }
+        captureScriptSweep(*trace);
         m_plot->setSettingsSummary(settingsSummary(trace->params, trace->unit));
-        m_plot->setAmplitudeLabel(qs(amplitudeUnitKey(trace->unit)));
+        m_plot->setAmplitudeLabel(m_differenceReference ? QStringLiteral("dB")
+                                                        : qs(amplitudeUnitKey(trace->unit)));
+        if (std::exchange(m_differenceFitPending, false)) {
+            m_plot->autoScale();
+        }
         // Fitted once, unless the user has zoomed in the meantime.
         if (m_liveSweeps++ == 0 && !m_liveZoomedByUser) {
             m_plot->autoScale();
         }
         return;
     }
+    m_liveTrace.reset();
     m_session.traces.push_back(*trace);
     m_tracesDock->setCurrentTrace(*trace);
     feedLiveView(*trace);
@@ -1696,6 +1740,44 @@ void MainWindow::fitView()
     m_plot->setFrequencyRange(m_session.config.span);
 }
 
+void MainWindow::captureScriptSweep(const Trace& trace)
+{
+    if (!m_scriptCaptureActive || !m_scriptCaptureError.isEmpty() ||
+        m_scriptCaptureCount >= m_scriptCaptureTarget)
+    {
+        return;
+    }
+    if (m_configDock->configuration() != m_scriptCaptureConfig) {
+        m_scriptCaptureError = tr("Settings changed during capture; repeat this measurement.");
+    } else if (trace.size() < 2 || trace.axis.size() != trace.size() ||
+               !std::all_of(trace.amplitudes.begin(), trace.amplitudes.end(), [](double level) {
+                   return std::isfinite(level);
+               }))
+    {
+        m_scriptCaptureError = tr("Capture received an invalid or incomplete sweep.");
+    } else if (trace.maximumAmplitude() >= trace.params.refLevel.value() - 0.5) {
+        m_scriptCaptureError =
+            tr("Capture reached the reference level; adjust the input settings.");
+    } else if (!m_scriptCaptureTrace) {
+        m_scriptCaptureTrace = trace;
+    } else if (trace.params != m_scriptCaptureTrace->params ||
+               trace.detector != m_scriptCaptureTrace->detector ||
+               trace.corrected != m_scriptCaptureTrace->corrected ||
+               trace.source != m_scriptCaptureTrace->source)
+    {
+        m_scriptCaptureError = tr("Sweep settings or instrument changed during capture.");
+    } else if (auto merged = m_scriptCaptureTrace->mergeMaxHold(trace); !merged) {
+        m_scriptCaptureError = QString::fromStdString(merged.error().message());
+    }
+    if (m_scriptCaptureError.isEmpty()) {
+        ++m_scriptCaptureCount;
+    }
+    if (!m_scriptCaptureError.isEmpty() || m_scriptCaptureCount == m_scriptCaptureTarget) {
+        // Freeze exactly N complete sweeps, even if another queued sweep arrives.
+        m_controller->abort();
+    }
+}
+
 void MainWindow::resetHeldTrace()
 {
     m_maxHold.reset();
@@ -1731,6 +1813,7 @@ void MainWindow::toggleLive(bool on)
     }
     m_live = true;
     m_liveSweeps = 0;
+    m_liveTrace.reset();
     resetHeldTrace();
     m_liveFullSpan = config.span;
     m_catcher.reset();
@@ -1931,17 +2014,38 @@ Trace MainWindow::liveShown(const Trace& sweep)
                     .arg(m_tracesDock->differenceName(),
                          QString::fromStdString(difference.error().message())));
         }
-        return sweep;
+        // Never put absolute levels onto an axis labelled as a difference.
+        Trace unavailable = sweep;
+        unavailable.amplitudes.clear();
+        return unavailable;
     }
     return *difference;
+}
+
+void MainWindow::showHeldTrace()
+{
+    if (!m_maxHold) {
+        return;
+    }
+    PlotSeries held;
+    held.id = QStringLiteral("trace:maxhold");
+    const auto name = QString::fromStdString(m_maxHold->label);
+    held.label =
+        m_differenceReference ? tr("%1 − %2").arg(name, m_tracesDock->differenceName()) : name;
+    held.colour = QColor{0xE6, 0x7E, 0x22};
+    held.points = tracePoints(liveShown(*m_maxHold));
+    m_plot->setSeries(held);
 }
 
 void MainWindow::applyLiveDifference()
 {
     m_differenceReference = m_tracesDock->differenceReference();
     m_differenceUnitWarned = false;
+    for (const auto* id : {"phase2", "ambient", "noisefloor"}) {
+        m_plot->setSeriesVisible(QString::fromLatin1(id), !m_differenceReference);
+    }
     m_plot->removeSeries(QStringLiteral("trace:live-previous"));
-    resetHeldTrace();
+    m_plot->removeSeries(QStringLiteral("trace:live"));
     if (m_differenceReference) {
         m_plot->setOverlaySeries({});
         PlotSeries zero;
@@ -1960,13 +2064,25 @@ void MainWindow::applyLiveDifference()
         m_plot->removeSeries(QStringLiteral("difference:zero"));
         m_plot->setOverlaySeries(m_tracesDock->overlaySeries());
         showLimitOverlays();
-        m_plot->autoScale();
         log(tr("Live is shown as measured again."));
     }
-    if (m_live) {
-        // The sweep in view, at once, rather than at the end of the next one.
-        m_plot->removeSeries(QStringLiteral("trace:live"));
+    // Comparison changes only the display, never the accumulated measurement.
+    if (m_liveTrace) {
+        PlotSeries live;
+        live.id = QStringLiteral("trace:live");
+        live.label = m_differenceReference ? tr("Live − %1").arg(m_tracesDock->differenceName())
+                                           : tr("Live");
+        live.colour = traceColour();
+        live.role = PlotRole::Trace;
+        live.visible = m_liveTraceVisible;
+        live.points = tracePoints(liveShown(*m_liveTrace));
+        m_plot->setSeries(live);
+        m_plot->setAmplitudeLabel(m_differenceReference ? QStringLiteral("dB")
+                                                        : qs(amplitudeUnitKey(m_liveTrace->unit)));
     }
+    showHeldTrace();
+    m_differenceFitPending = !m_liveTrace && !m_maxHold;
+    m_plot->autoScale();
 }
 
 void MainWindow::feedProbeTone(const Trace& trace)
@@ -1997,6 +2113,7 @@ void MainWindow::onLiveSweepProgress(const TracePtr& partial)
     if (!m_live || !partial) {
         return;
     }
+    m_liveTrace = partial;
     feedProbeTone(*partial);
     feedLiveView(*partial);
     PlotSeries live;
@@ -2005,8 +2122,11 @@ void MainWindow::onLiveSweepProgress(const TracePtr& partial)
         m_differenceReference ? tr("Live − %1").arg(m_tracesDock->differenceName()) : tr("Live");
     live.colour = traceColour();
     live.role = PlotRole::Trace;
+    live.visible = m_liveTraceVisible;
     live.points = tracePoints(liveShown(*partial));
     m_plot->setSeries(live);
+    m_plot->setAmplitudeLabel(m_differenceReference ? QStringLiteral("dB")
+                                                    : qs(amplitudeUnitKey(partial->unit)));
 }
 
 void MainWindow::runWholePlan()
@@ -2700,6 +2820,8 @@ void MainWindow::refreshMarkers()
 
 void MainWindow::onPointMeasured(const MeasurementPoint& point)
 {
+    if (m_comparisonVerificationState == QLatin1String("running"))
+        ++m_comparisonVerificationCompleted;
     if (m_verifyOnly) {
         // A re-measurement takes the place of the point it re-measures.
         m_resultsDock->mergePoints({point}, m_verifyTolerance);
@@ -2745,6 +2867,11 @@ void MainWindow::onProgress(int completed, int total, qint64 estimatedRemainingM
 
 void MainWindow::onRunFailed(const Error& error)
 {
+    if (m_comparisonVerificationState == QLatin1String("running"))
+        m_comparisonVerificationError = QString::fromStdString(error.message());
+    if (m_scriptCaptureActive) {
+        m_scriptCaptureError = QString::fromStdString(error.message());
+    }
     m_progress->setVisible(false);
     m_campaignRun = CampaignRun::None;
     m_verifyOnly = false;
@@ -2763,12 +2890,29 @@ void MainWindow::onRunFailed(const Error& error)
     }
     const auto message = QString::fromStdString(error.message());
     log(tr("Run failed: %1").arg(message));
-    QMessageBox::warning(this, tr("Run failed"), message);
+    if (!m_scriptCaptureActive && m_comparisonVerificationState != QLatin1String("running")) {
+        QMessageBox::warning(this, tr("Run failed"), message);
+    }
 }
 
 void MainWindow::onRunFinished(const Session& session)
 {
+    if (m_comparisonVerificationState == QLatin1String("running")) {
+        if (m_comparisonVerificationError.isEmpty() &&
+            m_comparisonVerificationCompleted != m_comparisonVerificationTarget)
+            m_comparisonVerificationError =
+                tr("Peak verification stopped before every detector measurement completed.");
+        m_comparisonVerificationState = m_comparisonVerificationError.isEmpty()
+                                            ? QStringLiteral("complete")
+                                            : QStringLiteral("error");
+    }
     m_progress->setVisible(false);
+    if (m_scriptCaptureActive && !m_scriptCaptureError.isEmpty() && !m_live) {
+        m_scriptCaptureActive = false;
+        m_followZoomAction->setChecked(m_scriptCaptureFollowZoom);
+        updateActionStates();
+        return;
+    }
     if (std::exchange(m_live, false)) {
         m_liveZoomTimer->stop();
         m_liveZoomBanner->setVisible(false);
@@ -2778,6 +2922,17 @@ void MainWindow::onRunFinished(const Session& session)
         m_probeTone->stop();
 #endif
         m_plot->removeSeries(QStringLiteral("trace:live-previous"));
+        if (std::exchange(m_scriptCaptureActive, false)) {
+            if (m_scriptCaptureError.isEmpty() && m_scriptCaptureCount != m_scriptCaptureTarget) {
+                m_scriptCaptureError = tr("Capture stopped before all requested sweeps completed.");
+            }
+            if (m_scriptCaptureError.isEmpty()) {
+                m_maxHold = m_scriptCaptureTrace;
+                m_tracesDock->setMaxHoldTrace(m_maxHold);
+                showHeldTrace();
+            }
+            m_followZoomAction->setChecked(m_scriptCaptureFollowZoom);
+        }
         // Nothing of the session changes; the last sweep and the max-hold
         // stay on the display to be kept as references.
         const QSignalBlocker blocker{m_liveAction};
@@ -3335,6 +3490,361 @@ void MainWindow::saveRunSettingsToSetup()
     log(tr("Set-up '%1' keeps these run settings.").arg(QString::fromStdString(setup.name)));
 }
 
+void MainWindow::runDutComparisonTemplate()
+{
+#ifdef Q_OS_WIN
+    if (!m_connected || runInProgress())
+        return;
+    QDialog dialog{this};
+    dialog.setObjectName(QStringLiteral("dutComparisonTemplate"));
+    dialog.setWindowTitle(tr("DUT off/on comparison"));
+    auto* form = new QFormLayout{&dialog};
+    auto* hint = new QLabel{
+        tr("Record DUT-off max hold, prompt for DUT on, record the same number of sweeps, then "
+           "return the comparison to Results, verify the peaks and save the complete session."),
+        &dialog};
+    hint->setWordWrap(true);
+    form->addRow(hint);
+    const auto config = m_configDock->configuration();
+    auto* start = new QDoubleSpinBox{&dialog};
+    auto* stop = new QDoubleSpinBox{&dialog};
+    for (auto* frequency : {start, stop}) {
+        frequency->setRange(0.000001, 100000.0);
+        frequency->setDecimals(6);
+        frequency->setSuffix(tr(" MHz"));
+    }
+    start->setValue(toMegahertz(config.span.start));
+    stop->setValue(toMegahertz(config.span.stop));
+    auto* sweeps = new QSpinBox{&dialog};
+    sweeps->setRange(1, 10000);
+    sweeps->setValue(5);
+    auto* settle = new QSpinBox{&dialog};
+    settle->setRange(0, 3600);
+    settle->setValue(3);
+    settle->setSuffix(tr(" s"));
+    form->addRow(tr("Start"), start);
+    form->addRow(tr("Stop"), stop);
+    form->addRow(tr("Complete sweeps per state"), sweeps);
+    form->addRow(tr("Settling time"), settle);
+    auto* autoVerify = new QCheckBox{tr("Automatically measure peaks and save results"), &dialog};
+    autoVerify->setObjectName(QStringLiteral("autoVerifyComparisonPeaks"));
+    autoVerify->setChecked(true);
+    form->addRow(autoVerify);
+    auto* buttons = new QDialogButtonBox{QDialogButtonBox::Ok | QDialogButtonBox::Cancel, &dialog};
+    buttons->button(QDialogButtonBox::Ok)->setText(tr("Run comparison"));
+    form->addRow(buttons);
+    connect(buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    if (dialog.exec() != QDialog::Accepted)
+        return;
+    if (stop->value() <= start->value()) {
+        QMessageBox::warning(this, tr("Invalid range"), tr("Stop must exceed start."));
+        return;
+    }
+    const auto script = QDir{QCoreApplication::applicationDirPath()}.filePath(
+        QStringLiteral("scripts/compare-dut.ps1"));
+    if (!QFileInfo::exists(script)) {
+        QMessageBox::warning(this,
+                             tr("Template missing"),
+                             tr("The packaged comparison script was not found. Rebuild PeakEmi."));
+        return;
+    }
+    findChild<QAction*>(QStringLiteral("actionScripting"))->setChecked(true);
+    if (!m_scriptServer->isListening())
+        return;
+    QProcess process;
+    process.setProgram(QStringLiteral("powershell.exe"));
+    process.setArguments({QStringLiteral("-NoProfile"),
+                          QStringLiteral("-NoExit"),
+                          QStringLiteral("-File"),
+                          script,
+                          QStringLiteral("-Sweeps"),
+                          QString::number(sweeps->value()),
+                          QStringLiteral("-StartMHz"),
+                          QString::number(start->value(), 'f', 6),
+                          QStringLiteral("-StopMHz"),
+                          QString::number(stop->value(), 'f', 6),
+                          QStringLiteral("-SettleSeconds"),
+                          QString::number(settle->value()),
+                          QStringLiteral("-Port"),
+                          QString::number(m_scriptServer->port())});
+    if (!autoVerify->isChecked()) {
+        auto arguments = process.arguments();
+        arguments.append(QStringLiteral("-SkipPeakVerification"));
+        process.setArguments(arguments);
+    }
+    process.setCreateProcessArgumentsModifier([](QProcess::CreateProcessArguments* args) {
+        args->flags |= CREATE_NEW_CONSOLE;
+        args->startupInfo->dwFlags &= ~STARTF_USESTDHANDLES;
+    });
+    if (!process.startDetached())
+        QMessageBox::warning(this, tr("Cannot launch template"), process.errorString());
+#endif
+}
+
+Status MainWindow::loadDutComparison(const QString& directory)
+{
+    const auto read = [&directory](const QString& name) -> Result<QJsonObject> {
+        QFile file{QDir{directory}.filePath(name)};
+        if (!file.open(QIODevice::ReadOnly))
+            return fail(ErrorCode::ParseFailure, file.errorString().toStdString());
+        const auto document = QJsonDocument::fromJson(file.readAll());
+        auto object = document.object();
+        if (!document.isObject() ||
+            object.value(QStringLiteral("state")).toString() != QLatin1String("complete") ||
+            object.value(QStringLiteral("completed_sweeps")).toInt() < 1 ||
+            object.value(QStringLiteral("completed_sweeps")) !=
+                object.value(QStringLiteral("target_sweeps")))
+        {
+            return fail(ErrorCode::InvalidConfiguration,
+                        "comparison file is not a completed capture");
+        }
+        // Older scripts kept acquisition provenance in the companion CSV.
+        QFile csv{QDir{directory}.filePath(
+            QString{name}.replace(QStringLiteral(".json"), QStringLiteral(".csv")))};
+        if (csv.open(QIODevice::ReadOnly)) {
+            while (!csv.atEnd()) {
+                const auto line = QString::fromUtf8(csv.readLine()).trimmed();
+                if (!line.startsWith(QLatin1Char('#')))
+                    break;
+                for (const auto* key : {"acquired_at", "detector"}) {
+                    const auto nameKey = QString::fromLatin1(key);
+                    const auto prefix = QStringLiteral("# %1:").arg(nameKey);
+                    if (!object.contains(nameKey) && line.startsWith(prefix))
+                        object.insert(nameKey, line.mid(prefix.size()).trimmed());
+                }
+            }
+        }
+        return object;
+    };
+    auto offJson = read(QStringLiteral("dut-off.json"));
+    if (!offJson)
+        return std::unexpected(offJson.error());
+    auto onJson = read(QStringLiteral("dut-on.json"));
+    if (!onJson)
+        return std::unexpected(onJson.error());
+    if (offJson->value(QStringLiteral("config")) != onJson->value(QStringLiteral("config")) ||
+        offJson->value(QStringLiteral("unit")) != onJson->value(QStringLiteral("unit")) ||
+        offJson->value(QStringLiteral("instrument")) !=
+            onJson->value(QStringLiteral("instrument")) ||
+        offJson->value(QStringLiteral("frequency_hz")) !=
+            onJson->value(QStringLiteral("frequency_hz")) ||
+        offJson->value(QStringLiteral("completed_sweeps")) !=
+            onJson->value(QStringLiteral("completed_sweeps")))
+    {
+        return fail(ErrorCode::InvalidConfiguration,
+                    "comparison settings, units, instrument, sweeps or frequency grids differ");
+    }
+    auto sessionObject = QJsonDocument::fromJson(
+                             QByteArray::fromStdString(SessionSerializer::toJson(Session{}, false)))
+                             .object();
+    sessionObject.insert(QStringLiteral("config"), offJson->value(QStringLiteral("config")));
+    const auto captured = SessionSerializer::fromJson(
+        QJsonDocument{sessionObject}.toJson(QJsonDocument::Compact).toStdString());
+    if (!captured)
+        return std::unexpected(captured.error());
+    const auto decode = [&captured](const QJsonObject& object) -> Result<Trace> {
+        const auto unit =
+            amplitudeUnitFromKey(object.value(QStringLiteral("unit")).toString().toStdString());
+        if (!unit)
+            return fail(ErrorCode::ParseFailure, "unknown comparison unit");
+        Trace trace;
+        trace.unit = *unit;
+        trace.params = captured->config.phase1SweepParams(captured->config.span);
+        trace.detector =
+            detectorFromKey(object.value(QStringLiteral("detector")).toString().toStdString())
+                .value_or(trace.params.detector);
+        trace.corrected = object.value(QStringLiteral("corrected")).toBool(true);
+        if (const auto time =
+                fromIso8601(object.value(QStringLiteral("acquired_at")).toString().toStdString()))
+            trace.acquiredAt = *time;
+        trace.source =
+            scpi::parseIdn(object.value(QStringLiteral("instrument")).toString().toStdString());
+        const auto frequencies = object.value(QStringLiteral("frequency_hz")).toArray();
+        const auto levels = object.value(QStringLiteral("levels")).toArray();
+        if (frequencies.size() < 2 || frequencies.size() != levels.size())
+            return fail(ErrorCode::ParseFailure, "invalid comparison arrays");
+        for (qsizetype i = 0; i < frequencies.size(); ++i) {
+            const double frequency = frequencies[i].toDouble(-1.0);
+            const double level = levels[i].toDouble(std::numeric_limits<double>::quiet_NaN());
+            if (!frequencies[i].isDouble() || !levels[i].isDouble() || !std::isfinite(frequency) ||
+                !std::isfinite(level) || frequency <= 0.0 || frequency > 1e12 ||
+                frequency != std::round(frequency) ||
+                (!trace.axis.explicitPoints.empty() &&
+                 frequency <= static_cast<double>(trace.axis.explicitPoints.back().value())))
+            {
+                return fail(ErrorCode::ParseFailure, "invalid or unordered comparison data");
+            }
+            trace.axis.explicitPoints.push_back(Hertz{std::llround(frequency)});
+            trace.amplitudes.push_back(level);
+        }
+        trace.axis.start = trace.axis.explicitPoints.front();
+        trace.axis.stop = trace.axis.explicitPoints.back();
+        trace.axis.points = trace.size();
+        return trace;
+    };
+    auto off = decode(*offJson);
+    if (!off)
+        return std::unexpected(off.error());
+    auto on = decode(*onJson);
+    if (!on)
+        return std::unexpected(on.error());
+    showDutComparison(*off, *on, true);
+    log(tr("DUT comparison loaded from %1; select peaks in Results to verify them.")
+            .arg(directory));
+    return {};
+}
+
+void MainWindow::showDutComparison(Trace off, Trace on, bool store)
+{
+    off.label = "DUT off max hold";
+    on.label = "DUT on max hold";
+    const auto delta = combineTraces(on, off, TraceOperation::Difference);
+    if (!delta || on.axis != off.axis)
+        return;
+    const auto config = m_configDock->configuration();
+    std::vector<ResultsDock::ComparisonPoint> rows;
+    const auto add = [&](int index, const QString& reason) {
+        const auto frequency = on.axis.frequencyAt(index);
+        if (std::any_of(rows.begin(), rows.end(), [&](const auto& row) {
+                return std::abs((row.frequency - frequency).value()) <
+                       std::max<std::int64_t>(1, config.peaks.minimumSpacing.value());
+            }))
+            return;
+        const auto bin = static_cast<std::size_t>(index);
+        rows.push_back({frequency,
+                        off.amplitudes[bin],
+                        on.amplitudes[bin],
+                        delta->amplitudes[bin],
+                        on.unit,
+                        reason});
+    };
+    std::vector<LimitLine> limits;
+    for (const auto& limit : config.limits)
+        if (limit.unit == on.unit)
+            limits.push_back(limit);
+    auto peakSettings = config.peaks;
+    peakSettings.requireLimit = true;
+    for (const auto& peak : detectPeaks(on, LimitEvaluator{limits}, peakSettings))
+        add(peak.index, tr("Near limit"));
+    std::vector<int> order;
+    for (int i = 0; i < delta->size(); ++i)
+        if (delta->amplitudes[static_cast<std::size_t>(i)] > 0.0)
+            order.push_back(i);
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        return delta->amplitudes[static_cast<std::size_t>(a)] >
+               delta->amplitudes[static_cast<std::size_t>(b)];
+    });
+    const int maximum = config.peaks.maximumCount > 0 ? config.peaks.maximumCount : on.size();
+    for (const int index : order) {
+        if (static_cast<int>(rows.size()) >= maximum)
+            break;
+        add(index, tr("Increase"));
+    }
+    m_resultsDock->setComparison(rows);
+    m_resultsDock->show();
+    m_resultsDock->raise();
+    m_comparisonUnit = on.unit;
+    m_comparisonVerificationState = QStringLiteral("idle");
+    m_comparisonVerificationError.clear();
+    m_comparisonVerificationCompleted = 0;
+    m_comparisonVerificationTarget = 0;
+    const auto baseline = m_tracesDock->upsertReference(off, tr("DUT comparison baseline"));
+    m_tracesDock->upsertReference(on, tr("DUT comparison DUT-on max hold"));
+    if (store) {
+        for (const auto& trace : {off, on}) {
+            const auto existing =
+                std::find_if(m_session.traces.begin(),
+                             m_session.traces.end(),
+                             [&](const Trace& stored) { return stored.label == trace.label; });
+            if (existing == m_session.traces.end())
+                m_session.traces.push_back(trace);
+            else
+                *existing = trace;
+        }
+        m_dirty = true;
+        updateWindowTitle();
+    }
+    m_liveTrace = makeTracePtr(on);
+    m_maxHold = on;
+    m_tracesDock->setCurrentTrace(on);
+    m_tracesDock->setMaxHoldTrace(on);
+    m_tracesDock->showDifferenceTo(baseline);
+}
+
+Status MainWindow::validateComparisonVerification(const std::vector<Hertz>& frequencies,
+                                                  std::optional<AmplitudeUnit> expectedUnit) const
+{
+    if (!m_connected || runInProgress())
+        return fail(ErrorCode::InvalidConfiguration,
+                    "verification needs a connected, idle analyzer");
+    if (m_campaignDock->activeTest() != nullptr && m_campaignDock->isLocked())
+        return fail(ErrorCode::InvalidConfiguration, "the campaign is locked");
+    auto config = m_configDock->configuration();
+    config.verifyOnly = frequencies;
+    if (auto valid = config.validate(); !valid)
+        return valid;
+    const auto unit = resultingUnit(m_controller->capabilities().nativeUnit, config.corrections);
+    if ((expectedUnit && unit != *expectedUnit) ||
+        std::any_of(config.limits.begin(), config.limits.end(), [unit](const LimitLine& limit) {
+            return limit.unit != unit;
+        }))
+    {
+        return fail(ErrorCode::InvalidConfiguration,
+                    "comparison, corrected measurement and limit units must match; configure "
+                    "compatible limits/corrections first");
+    }
+    for (const auto frequency : frequencies) {
+        for (const auto detector : config.verificationDetectors()) {
+            if (auto valid = m_controller->capabilities().validate(
+                    config.phase2SweepParams(frequency, detector));
+                !valid)
+                return valid;
+        }
+    }
+    return {};
+}
+
+Status MainWindow::startComparisonVerification(std::vector<Hertz> frequencies, bool replaceResults)
+{
+    if (!m_comparisonUnit)
+        return fail(ErrorCode::InvalidConfiguration, "load a DUT comparison first");
+    if (auto valid = validateComparisonVerification(frequencies, m_comparisonUnit); !valid)
+        return valid;
+    if (replaceResults) {
+        m_resultsDock->setPoints({});
+        m_session.results.clear();
+        m_plot->removeSeries(QStringLiteral("phase2"));
+        m_plot->setVerdict(PlotVerdict{});
+        m_dirty = true;
+        updateWindowTitle();
+    }
+    m_comparisonVerificationError.clear();
+    m_comparisonVerificationCompleted = 0;
+    m_comparisonVerificationDetectors.clear();
+    for (const auto detector : m_configDock->configuration().verificationDetectors())
+        m_comparisonVerificationDetectors.append(qs(detectorKey(detector)));
+    m_comparisonVerificationTarget = static_cast<int>(frequencies.size()) *
+                                     static_cast<int>(m_comparisonVerificationDetectors.size());
+    if (frequencies.empty()) {
+        m_comparisonVerificationState = QStringLiteral("skipped");
+        log(tr("No comparison peaks selected for verification."));
+        return {};
+    }
+    m_comparisonVerificationState = QStringLiteral("running");
+    m_tracesDock->showDifferenceTo(-1);
+    verifyFrequencies(std::move(frequencies));
+    return {};
+}
+
+void MainWindow::measureComparisonPeaks(std::vector<Hertz> frequencies)
+{
+    if (auto started = startComparisonVerification(std::move(frequencies)); !started) {
+        QMessageBox::warning(
+            this, tr("Cannot verify peaks"), QString::fromStdString(started.error().message()));
+    }
+}
+
 void MainWindow::verifyFrequencies(std::vector<Hertz> frequencies)
 {
     if (frequencies.empty()) {
@@ -3360,6 +3870,7 @@ void MainWindow::verifyFrequencies(std::vector<Hertz> frequencies)
     // verification span of; in zero span, within 10 kHz.
     m_verifyTolerance = std::max(config.verificationSpan / 2, kilohertz(10));
     m_verifyOnly = true;
+    m_session.config = m_configDock->configuration();
     const auto count = static_cast<int>(config.verifyOnly.size());
     const auto detector = detectorKey(config.verificationDetector);
     m_controller->setConfiguration(config);
@@ -3422,6 +3933,7 @@ void MainWindow::newSession()
     m_sessionPath.clear();
     refreshCatchStatus();
     m_resultsDock->clear();
+    m_liveTrace.reset();
     m_plot->clearSeries();
     m_plot->setLabels({});
     m_plot->setReferenceLines({});
@@ -3478,6 +3990,7 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
     for (const auto& limit : m_session.config.limits) {
         m_judgedLimits.push_back(limit.name);
     }
+    m_liveTrace.reset();
     m_plot->clearSeries();
     m_plot->setLabels(plotLabels(m_session.labels));
     m_plot->setReferenceLines(plotReferenceLines(m_session.referenceLines));
@@ -3511,6 +4024,17 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
         m_tracesDock->setCurrentTrace(std::nullopt);
     }
     updatePlotSettings();
+    m_resultsDock->setComparison({});
+    const Trace* off = nullptr;
+    const Trace* on = nullptr;
+    for (const auto& trace : m_session.traces) {
+        if (trace.label == "DUT off max hold")
+            off = &trace;
+        if (trace.label == "DUT on max hold")
+            on = &trace;
+    }
+    if (off && on)
+        showDutComparison(*off, *on, false);
     updateActionStates();
     updateWindowTitle();
 }
@@ -3733,6 +4257,118 @@ QString MainWindow::handleScriptCommand(const QString& command)
         return m_phase == MeasurementEngine::Phase::Paused ? QStringLiteral("PAUSED")
                : running                                   ? QStringLiteral("RUNNING")
                                                            : QStringLiteral("IDLE");
+    }
+    if (head == QLatin1String("COMPARISON")) {
+        if (argument == QLatin1String("VERIFY?")) {
+            const auto state = m_comparisonVerificationState == QLatin1String("complete") && running
+                                   ? QStringLiteral("running")
+                                   : m_comparisonVerificationState;
+            const QJsonObject reply{
+                {QStringLiteral("state"), state},
+                {QStringLiteral("completed_points"), m_comparisonVerificationCompleted},
+                {QStringLiteral("target_points"), m_comparisonVerificationTarget},
+                {QStringLiteral("detectors"),
+                 QJsonArray::fromStringList(m_comparisonVerificationDetectors)},
+                {QStringLiteral("error"), m_comparisonVerificationError}};
+            return QString::fromUtf8(QJsonDocument{reply}.toJson(QJsonDocument::Compact));
+        }
+        if (argument == QLatin1String("CHECK")) {
+            std::vector<Hertz> frequencies;
+            for (const auto& sweep : m_configDock->configuration().phase1Plan())
+                frequencies.push_back(sweep.params.span.centre());
+            return status(validateComparisonVerification(frequencies, std::nullopt));
+        }
+        if (argument == QLatin1String("VERIFY"))
+            return status(
+                startComparisonVerification(m_resultsDock->comparisonFrequencies(), true));
+        if (running)
+            return error(tr("Stop the current run before loading a comparison."));
+        if (!argument.startsWith(QLatin1String("LOAD ")))
+            return error(tr("COMPARISON LOAD <directory>, CHECK, VERIFY or VERIFY?"));
+        return status(loadDutComparison(argument.mid(5).trimmed()));
+    }
+    if (head == QLatin1String("CAPTURE?")) {
+        const bool complete = m_scriptCaptureTarget > 0 && !m_scriptCaptureActive && !running &&
+                              m_scriptCaptureError.isEmpty() &&
+                              m_scriptCaptureCount == m_scriptCaptureTarget;
+        const QString state = !m_scriptCaptureError.isEmpty() ? QStringLiteral("error")
+                              : complete                      ? QStringLiteral("complete")
+                              : m_scriptCaptureActive         ? QStringLiteral("capturing")
+                                                              : QStringLiteral("idle");
+        QJsonObject reply{{QStringLiteral("state"), state},
+                          {QStringLiteral("completed_sweeps"), m_scriptCaptureCount},
+                          {QStringLiteral("target_sweeps"), m_scriptCaptureTarget},
+                          {QStringLiteral("error"), m_scriptCaptureError}};
+        if (complete && m_scriptCaptureTrace) {
+            const auto& trace = *m_scriptCaptureTrace;
+            QJsonArray frequencies;
+            QJsonArray levels;
+            for (int i = 0; i < trace.size(); ++i) {
+                frequencies.append(static_cast<double>(trace.axis.frequencyAt(i).value()));
+                levels.append(trace.amplitudes[static_cast<std::size_t>(i)]);
+            }
+            Session captured;
+            captured.config = m_scriptCaptureConfig;
+            const auto config =
+                QJsonDocument::fromJson(
+                    QByteArray::fromStdString(SessionSerializer::toJson(captured, false)))
+                    .object()
+                    .value(QStringLiteral("config"));
+            reply.insert(QStringLiteral("config"), config);
+            reply.insert(QStringLiteral("frequency_hz"), frequencies);
+            reply.insert(QStringLiteral("levels"), levels);
+            reply.insert(QStringLiteral("unit"), qs(amplitudeUnitKey(trace.unit)));
+            reply.insert(QStringLiteral("instrument"), QString::fromStdString(trace.source.raw));
+            reply.insert(QStringLiteral("detector"), qs(detectorKey(trace.detector)));
+            reply.insert(QStringLiteral("corrected"), trace.corrected);
+            reply.insert(QStringLiteral("acquired_at"),
+                         QString::fromStdString(toIso8601(trace.acquiredAt)));
+        }
+        return QString::fromUtf8(QJsonDocument{reply}.toJson(QJsonDocument::Compact));
+    }
+    if (head == QLatin1String("CAPTURE")) {
+        const bool complete = m_scriptCaptureTarget > 0 && !m_scriptCaptureActive && !running &&
+                              m_scriptCaptureError.isEmpty() &&
+                              m_scriptCaptureCount == m_scriptCaptureTarget && m_scriptCaptureTrace;
+        if (argument.startsWith(QLatin1String("KEEP ")) ||
+            argument.startsWith(QLatin1String("CSV ")))
+        {
+            if (!complete || argument.mid(argument.startsWith(QLatin1String("KEEP ")) ? 5 : 4)
+                                 .trimmed()
+                                 .isEmpty())
+            {
+                return error(tr("finish CAPTURE before KEEP <label> or CSV <path>"));
+            }
+            auto trace = *m_scriptCaptureTrace;
+            if (argument.startsWith(QLatin1String("KEEP "))) {
+                trace.label = argument.mid(5).trimmed().toStdString();
+                m_tracesDock->addReference(std::move(trace), tr("Scripted max-hold capture"));
+                return QStringLiteral("OK");
+            }
+            Session captured = m_session;
+            captured.config = m_scriptCaptureConfig;
+            return status(reporting::csv::writeTrace(captured, trace, argument.mid(4).trimmed()));
+        }
+        bool countOk = false;
+        const int sweeps = argument.toInt(&countOk);
+        if (!countOk || sweeps < 1 || sweeps > 10000 || running || !m_connected) {
+            return error(tr("CAPTURE <1..10000 complete sweeps>, connected and idle"));
+        }
+        const auto config = m_configDock->configuration();
+        if (auto valid = config.validate(); !valid) {
+            return status(valid);
+        }
+        m_scriptCaptureTarget = sweeps;
+        m_scriptCaptureCount = 0;
+        m_scriptCaptureTrace.reset();
+        m_scriptCaptureError.clear();
+        m_scriptCaptureConfig = config;
+        m_scriptCaptureFollowZoom = m_followZoomAction->isChecked();
+        m_followZoomAction->setChecked(false);
+        m_maxHoldAction->setChecked(true);
+        m_scriptCaptureActive = true;
+        m_liveAction->setChecked(true);
+        return QStringLiteral("OK");
     }
     if (head == QLatin1String("RUN")) {
         if (!m_connected) {

@@ -8,6 +8,8 @@ class QLabel;
 class QPushButton;
 class QSortFilterProxyModel;
 class QTableView;
+class QTableWidget;
+class QTabWidget;
 
 namespace peakemi::ui {
 
@@ -26,6 +28,19 @@ public:
     void setPoints(std::vector<MeasurementPoint> points);
     void clear();
 
+    struct ComparisonPoint
+    {
+        Hertz frequency;
+        double off{};
+        double on{};
+        double delta{};
+        AmplitudeUnit unit{AmplitudeUnit::dBuV};
+        QString reason;
+    };
+
+    void setComparison(const std::vector<ComparisonPoint>& points);
+    [[nodiscard]] std::vector<Hertz> comparisonFrequencies() const;
+
     [[nodiscard]] const std::vector<MeasurementPoint>& points() const;
 
     /// Select the row whose frequency matches, e.g. after a plot marker click.
@@ -40,6 +55,7 @@ public:
     void mergePoints(const std::vector<MeasurementPoint>& measured, Hertz tolerance);
 
 signals:
+    void comparisonRemeasureRequested(std::vector<peakemi::Hertz> frequencies);
     /// The user selected a row; the plot highlights the matching marker.
     void pointSelected(peakemi::Hertz frequency);
     /// The user asked for the selected points to be measured again.
@@ -58,6 +74,10 @@ private:
     QPushButton* m_remeasure{nullptr};
     QPushButton* m_name{nullptr};
     bool m_remeasureEnabled{false};
+    QTabWidget* m_tabs{nullptr};
+    QTableWidget* m_comparison{nullptr};
+    QPushButton* m_measureComparison{nullptr};
+    void updateComparisonButton();
 };
 
 } // namespace peakemi::ui

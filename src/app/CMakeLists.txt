@@ -144,3 +144,10 @@ if(UNIX AND NOT APPLE)
     install(FILES "${PROJECT_SOURCE_DIR}/resources/peakemi.png"
         DESTINATION share/icons/hicolor/256x256/apps)
 endif()
+
+# The guided UI template runs the same editable script as the command line.
+if(WIN32)
+    configure_file("${PROJECT_SOURCE_DIR}/scripts/windows/compare-dut.ps1"
+                   "${CMAKE_RUNTIME_OUTPUT_DIRECTORY}/scripts/compare-dut.ps1" COPYONLY)
+    install(FILES "${PROJECT_SOURCE_DIR}/scripts/windows/compare-dut.ps1" DESTINATION bin/scripts)
+endif()

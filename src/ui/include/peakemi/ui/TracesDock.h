@@ -38,6 +38,8 @@ public:
 
     /// Add @p trace as a reference, e.g. from a file loaded elsewhere.
     void addReference(Trace trace, const QString& source);
+    int upsertReference(Trace trace, const QString& source);
+    void showDifferenceTo(int row);
 
     /// The visible references, as plot series in their own colours.
     [[nodiscard]] QVector<PlotSeries> overlaySeries() const;
@@ -54,6 +56,7 @@ signals:
     /// Live minus a reference was switched on or off, or its reference changed.
     void liveDifferenceChanged();
     void resetMaxHoldRequested();
+    void liveTraceVisibilityChanged(bool visible);
 
 private:
     struct Entry

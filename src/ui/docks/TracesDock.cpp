@@ -141,6 +141,13 @@ TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
                                   "kept references stay unchanged"));
     holdButtons->addWidget(m_keepMaxHold);
     holdButtons->addWidget(m_resetMaxHold);
+    auto* showLive = new QCheckBox{tr("Show live trace"), content};
+    showLive->setObjectName(QStringLiteral("showLiveTrace"));
+    showLive->setChecked(true);
+    showLive->setToolTip(tr("Show or hide the Live and previous-sweep curves. "
+                            "Scanning and max hold continue while hidden."));
+    holdButtons->addWidget(showLive);
+    connect(showLive, &QCheckBox::toggled, this, &TracesDock::liveTraceVisibilityChanged);
     holdButtons->addStretch(1);
     layout->addLayout(holdButtons);
     connect(m_keepMaxHold, &QPushButton::clicked, this, &TracesDock::keepMaxHold);
@@ -193,6 +200,32 @@ void TracesDock::addReference(Trace trace, const QString& source)
     m_entries.push_back(Entry{.trace = std::move(trace), .source = source, .colour = nextColour()});
     refreshList();
     emit overlaysChanged();
+}
+
+int TracesDock::upsertReference(Trace trace, const QString& source)
+{
+    for (int row = referenceCount() - 1; row >= 0; --row) {
+        auto& entry = m_entries[static_cast<std::size_t>(row)];
+        if (entry.trace.label == trace.label) {
+            entry.trace = std::move(trace);
+            entry.source = source;
+            refreshList();
+            emit overlaysChanged();
+            return row;
+        }
+    }
+    addReference(std::move(trace), source);
+    return referenceCount() - 1;
+}
+
+void TracesDock::showDifferenceTo(int row)
+{
+    if (row >= 0 && row < referenceCount())
+        m_differenceRow = static_cast<std::size_t>(row);
+    else
+        m_differenceRow.reset();
+    refreshList();
+    emit liveDifferenceChanged();
 }
 
 QVector<PlotSeries> TracesDock::overlaySeries() const
