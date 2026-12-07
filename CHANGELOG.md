@@ -9,7 +9,10 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.14.0] – 2026-12-07
+
+Every command is found by typing (Ctrl+K), the menus and the top bar are shorter, a command that
+cannot run says why, and the analyzer can be reset -- or found by the LAN scan when it is stuck.
 
 ### Added
 
