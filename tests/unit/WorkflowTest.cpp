@@ -1305,12 +1305,60 @@ void WorkflowTest::theLiveViewServesTheSpectrumReadOnly()
     // before each jump.
     QCOMPARE(limits.at(0).toObject().value(QStringLiteral("points")).toArray().size(), 5);
 
+    // Without a graph to show, the page draws the trace itself.
+    QVERIFY(!data.value(QStringLiteral("plot")).toBool());
+    QCOMPARE(fetch(QStringLiteral("/plot.png")).first, 404);
+
+    // With one, it shows the graph, drawn for the screen that asks.
+    QSize asked;
+    server.setRenderer([&asked](QSize size, qreal scale) {
+        asked = size;
+        QImage image{(QSizeF{size} * scale).toSize(), QImage::Format_RGB32};
+        image.fill(Qt::darkBlue);
+        return image;
+    });
+    QVERIFY(QJsonDocument::fromJson(fetch(QStringLiteral("/data.json")).second)
+                .object()
+                .value(QStringLiteral("plot"))
+                .toBool());
+    const auto [pngStatus, png] = fetch(QStringLiteral("/plot.png?w=900&h=500&s=2&t=1"));
+    QCOMPARE(pngStatus, 200);
+    QImage image;
+    QVERIFY(image.loadFromData(png, "PNG"));
+    QCOMPARE(image.size(), QSize(1800, 1000));
+    // A size or sharpness out of reason is kept within bounds.
+    QVERIFY(image.loadFromData(fetch(QStringLiteral("/plot.png?w=99999&h=-4&s=40")).second, "PNG"));
+    QCOMPARE(asked, QSize(2560, 160));
+    QCOMPARE(image.size(), QSize(7680, 480));
+
     // Watching only.
     QCOMPARE(fetch(QStringLiteral("/data.json"), "POST").first, 405);
+    QCOMPARE(fetch(QStringLiteral("/plot.png"), "POST").first, 405);
     QCOMPARE(fetch(QStringLiteral("/settings")).first, 404);
 
     server.stop();
     QVERIFY(!server.isListening());
+
+    // The window's own server shows the window's graph, references and all:
+    // the same picture as on screen.
+    ui::MainWindow window;
+    window.resize(1200, 800);
+    auto* traces = window.findChild<ui::TracesDock*>();
+    auto* own = window.findChild<ui::LiveViewServer*>();
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    QVERIFY(traces != nullptr && own != nullptr && plot != nullptr);
+    const auto blank = own->plotPng(800, 500, 1.0);
+    QTest::qWait(500); // past the drawing shared between requests
+    Trace reference;
+    reference.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), gigahertz(1.0)}, 201);
+    reference.amplitudes.assign(201, 45.0);
+    reference.label = "Before ferrite";
+    traces->addReference(reference, QStringLiteral("a test"));
+    const auto drawn = own->plotPng(800, 500, 1.0);
+    QVERIFY(image.loadFromData(drawn, "PNG"));
+    QCOMPARE(image.size(), QSize(800, 500));
+    QVERIFY(drawn != blank);
+    QCOMPARE(image, plot->renderToImage(QSize{800, 500}, 1.0).convertToFormat(image.format()));
 }
 
 void WorkflowTest::theFixJournalFollowsTheRuns()

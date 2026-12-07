@@ -1,5 +1,6 @@
 #include <peakemi/ui/LiveViewServer.h>
 
+#include <QBuffer>
 #include <QDateTime>
 #include <QHostAddress>
 #include <QJsonArray>
@@ -8,6 +9,7 @@
 #include <QNetworkInterface>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QUrlQuery>
 
 #include <algorithm>
 #include <cmath>
@@ -138,6 +140,8 @@ QByteArray LiveViewServer::snapshot() const
     data.insert(QStringLiteral("status"), m_status);
     data.insert(QStringLiteral("logarithmic"), m_logarithmic);
     data.insert(QStringLiteral("updated"), static_cast<double>(m_updatedMs));
+    // The page shows the window's graph when there is one to show.
+    data.insert(QStringLiteral("plot"), static_cast<bool>(m_renderer));
     // The page works out the age on this clock, not the tablet's.
     data.insert(QStringLiteral("now"), static_cast<double>(QDateTime::currentMSecsSinceEpoch()));
     if (m_trace) {
@@ -168,6 +172,34 @@ QByteArray LiveViewServer::snapshot() const
     return QJsonDocument{data}.toJson(QJsonDocument::Compact);
 }
 
+QByteArray LiveViewServer::plotPng(int width, int height, qreal scale)
+{
+    if (!m_renderer) {
+        return {};
+    }
+    constexpr int SmallestWidth = 240;
+    constexpr int SmallestHeight = 160;
+    constexpr int LargestSide = 2560;
+    constexpr qreal SharpestScale = 3.0;
+    constexpr qint64 ReuseMs = 400;
+    const QSize size{std::clamp(width, SmallestWidth, LargestSide),
+                     std::clamp(height, SmallestHeight, LargestSide)};
+    const qreal sharpness = std::isfinite(scale) ? std::clamp(scale, 1.0, SharpestScale) : 1.0;
+    const auto key = QStringLiteral("%1x%2@%3").arg(size.width()).arg(size.height()).arg(sharpness);
+    const auto now = QDateTime::currentMSecsSinceEpoch();
+    if (key == m_pngKey && now - m_pngMs < ReuseMs) {
+        return m_png;
+    }
+    QByteArray png;
+    QBuffer buffer{&png};
+    buffer.open(QIODevice::WriteOnly);
+    m_renderer(size, sharpness).save(&buffer, "PNG");
+    m_png = png;
+    m_pngKey = key;
+    m_pngMs = now;
+    return png;
+}
+
 void LiveViewServer::handle(QTcpSocket* socket)
 {
     auto& request = m_requests[socket];
@@ -184,8 +216,10 @@ void LiveViewServer::handle(QTcpSocket* socket)
     const auto line = request.left(request.indexOf("\r\n")).split(' ');
     const auto method = line.value(0);
     auto path = line.value(1);
-    if (const auto query = path.indexOf('?'); query >= 0) {
-        path.truncate(query);
+    QUrlQuery query;
+    if (const auto start = path.indexOf('?'); start >= 0) {
+        query.setQuery(QString::fromLatin1(path.mid(start + 1)));
+        path.truncate(start);
     }
     request.clear();
 
@@ -196,6 +230,14 @@ void LiveViewServer::handle(QTcpSocket* socket)
         socket->write(response("200 OK", "text/html; charset=utf-8", page()));
     } else if (path == "/data.json") {
         socket->write(response("200 OK", "application/json", snapshot()));
+    } else if (const auto png = path == "/plot.png"
+                                    ? plotPng(query.queryItemValue(QStringLiteral("w")).toInt(),
+                                              query.queryItemValue(QStringLiteral("h")).toInt(),
+                                              query.queryItemValue(QStringLiteral("s")).toDouble())
+                                    : QByteArray{};
+               !png.isEmpty())
+    {
+        socket->write(response("200 OK", "image/png", png));
     } else {
         socket->write(response("404 Not Found", "text/plain", "Not found\n"));
     }
@@ -227,19 +269,37 @@ QByteArray LiveViewServer::page()
   #status, #age { color: var(--muted); }
   #age.stale { color: var(--limit); font-weight: 600; }
   main { flex: 1; position: relative; min-height: 240px; }
-  canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  canvas, #graph { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #graph { object-fit: contain; display: none; }
   footer { padding: 6px 16px; color: var(--muted); font-size: 13px; }
 </style>
 </head>
 <body>
 <header><span id="title">PeakEmi</span><span id="status"></span><span id="age"></span></header>
-<main><canvas id="plot"></canvas></main>
+<main><canvas id="plot"></canvas><img id="graph" alt="The PeakEmi graph"></main>
 <footer>Read-only view of the PeakEmi window. Pre-compliance data only.</footer>
 <script>
 "use strict";
 const canvas = document.getElementById("plot");
+const graph = document.getElementById("graph");
 let data = null;
 let lastFetch = 0;
+let loading = false;
+// The window's graph as an image, drawn for this screen: one at a time, so a
+// slow network never piles them up.
+function loadGraph() {
+  if (loading) return;
+  const main = graph.parentElement;
+  const w = Math.round(main.clientWidth), h = Math.round(main.clientHeight);
+  if (w < 1 || h < 1) return;
+  const scale = Math.min(window.devicePixelRatio || 1, 3);
+  const next = new Image();
+  loading = true;
+  next.onload = () => { graph.src = next.src; graph.style.display = "block";
+                        canvas.style.display = "none"; loading = false; };
+  next.onerror = () => { loading = false; };
+  next.src = "plot.png?w=" + w + "&h=" + h + "&s=" + scale + "&t=" + Date.now();
+}
 
 function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 
@@ -325,14 +385,14 @@ async function refresh() {
     lastFetch = Date.now();
     document.getElementById("title").textContent = data.title || "PeakEmi";
     document.getElementById("status").textContent = data.status || "";
-    draw();
+    if (data.plot) loadGraph(); else draw();
   } catch (e) {
     document.getElementById("status").textContent = "PeakEmi does not answer";
   }
   age();
 }
 
-window.addEventListener("resize", draw);
+window.addEventListener("resize", () => { if (data && data.plot) loadGraph(); else draw(); });
 setInterval(refresh, 1000);
 setInterval(age, 1000);
 refresh();

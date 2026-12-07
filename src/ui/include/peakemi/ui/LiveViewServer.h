@@ -5,10 +5,12 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QImage>
 #include <QObject>
 #include <QString>
 #include <QStringList>
 
+#include <functional>
 #include <optional>
 #include <vector>
 
@@ -18,8 +20,10 @@ class QTcpSocket;
 namespace peakemi::ui {
 
 /// The spectrum on screen, shown on a tablet or phone on the lab network: a
-/// web page that draws the latest trace and the limit lines and asks for them
-/// again every second.
+/// web page that shows the graph of the PeakEmi window -- every trace on it,
+/// the references, markers and legend, as zoomed -- and asks for it again
+/// every second. Without a graph to show, it draws the latest trace and the
+/// limit lines itself.
 ///
 /// Read-only by design: it answers GET for the page and for the data, and
 /// nothing else, so whoever opens it can watch but not change the run or the
@@ -58,6 +62,16 @@ public:
 
     void setLogarithmic(bool logarithmic) { m_logarithmic = logarithmic; }
 
+    /// Draws the window's graph for a screen of a size, at a sharpness.
+    using Renderer = std::function<QImage(QSize size, qreal scale)>;
+
+    /// The graph /plot.png shows; without one the page draws the trace itself.
+    void setRenderer(Renderer renderer) { m_renderer = std::move(renderer); }
+
+    /// /plot.png for a screen @p width by @p height at @p scale, kept within
+    /// sensible bounds; empty without a renderer.
+    [[nodiscard]] QByteArray plotPng(int width, int height, qreal scale);
+
     /// What /data.json answers with now.
     [[nodiscard]] QByteArray snapshot() const;
     /// The page, self-contained: no script or font from anywhere else.
@@ -78,6 +92,11 @@ private:
     std::vector<LimitLine> m_limits;
     bool m_logarithmic{true};
     qint64 m_updatedMs{0};
+    Renderer m_renderer;
+    /// Several tablets, or a slow one asking again, share one drawing.
+    QByteArray m_png;
+    QString m_pngKey;
+    qint64 m_pngMs{0};
 };
 
 } // namespace peakemi::ui

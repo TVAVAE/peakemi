@@ -1609,7 +1609,13 @@ void PainterPlotBackend::resizeEvent(QResizeEvent* event)
 
 QImage PainterPlotBackend::renderToImage(QSize size) const
 {
-    QImage image{size, QImage::Format_ARGB32_Premultiplied};
+    return renderToImage(size, 1.0);
+}
+
+QImage PainterPlotBackend::renderToImage(QSize size, qreal scale) const
+{
+    QImage image{(QSizeF{size} * scale).toSize(), QImage::Format_ARGB32_Premultiplied};
+    image.setDevicePixelRatio(scale);
     image.fill(colours().surround);
     QPainter painter{&image};
     render(painter, size);

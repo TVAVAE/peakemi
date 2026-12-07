@@ -955,6 +955,9 @@ void MainWindow::createMenus()
         dialog->activateWindow();
     });
     m_liveView = new LiveViewServer{this};
+    // The tablet shows this window's graph: every trace on it, as zoomed.
+    m_liveView->setRenderer(
+        [this](QSize size, qreal scale) { return m_plot->renderToImage(size, scale); });
     m_liveViewAction = toolsMenu->addAction(tr("Live &view on a tablet"));
     m_liveViewAction->setObjectName(QStringLiteral("actionLiveView"));
     m_liveViewAction->setCheckable(true);

@@ -18,6 +18,14 @@ kept ready to offer upstream; they stay for the history.
   dropped on the window, or a session or CSV dropped on the Traces panel, is added as a
   reference.
 
+### Changed
+
+- **The tablet view shows the same graph as the PeakEmi window**: every trace on it -- Live,
+  max hold, references with their names and colours, maths results -- with the limit lines,
+  markers, labels, legend and the window's zoom. It is drawn for the tablet's screen size and
+  resolution and refreshed every second. Before, the tablet drew only the latest trace and the
+  limit lines.
+
 ### Fixed
 
 - An analyzer whose remote interface was stuck could stay stuck through *Connect*. The

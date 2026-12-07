@@ -139,6 +139,9 @@ public:
     void setDisplayScheme(std::optional<Scheme> scheme);
 
     [[nodiscard]] QImage renderToImage(QSize size) const override;
+    /// The graph laid out for @p size, drawn @p scale times as sharp: what a
+    /// high-resolution screen of that size needs, text the same size.
+    [[nodiscard]] QImage renderToImage(QSize size, qreal scale) const;
     [[nodiscard]] bool exportSvg(const QString& path, QSize size) const override;
 
     [[nodiscard]] QWidget* widget() override { return this; }
