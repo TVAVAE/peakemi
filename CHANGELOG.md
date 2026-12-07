@@ -9,7 +9,10 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.13.1] – 2026-12-07
+
+The tablet shows the same graph as the window, session and trace files can be dropped onto it,
+and a stuck analyzer is freed on *Connect*.
 
 ### Added
 
