@@ -9,7 +9,10 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.13.0] – 2026-12-07
+
+Reference traces named for what they are, and kept in the session file with everything else
+on screen.
 
 ### Added
 
