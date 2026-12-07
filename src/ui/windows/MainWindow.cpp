@@ -67,6 +67,7 @@
 #include <QDoubleSpinBox>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -162,7 +163,7 @@ constexpr const char* NoLimitChoice = ":none";
         case MeasurementEngine::Phase::Failed:
             return QObject::tr("Failed");
         case MeasurementEngine::Phase::Aborted:
-            return QObject::tr("Aborted");
+            return QObject::tr("Stopped");
     }
     return {};
 }
@@ -533,12 +534,12 @@ void MainWindow::createActions()
         connect(action, &QAction::toggled, this, [this] { resetHeldTrace(); });
     }
 
-    m_pauseAction = new QAction{tr("&Pause run"), this};
+    m_pauseAction = new QAction{tr("&Pause"), this};
     m_pauseAction->setObjectName(QStringLiteral("actionPauseRun"));
     m_pauseAction->setShortcut(QKeySequence{Qt::Key_F6});
     connect(m_pauseAction, &QAction::triggered, this, &MainWindow::togglePause);
 
-    m_abortAction = new QAction{tr("&Abort run"), this};
+    m_abortAction = new QAction{tr("&Stop"), this};
     m_abortAction->setObjectName(QStringLiteral("actionAbortRun"));
     m_abortAction->setShortcut(QKeySequence{Qt::Key_Escape});
     connect(m_abortAction, &QAction::triggered, this, &MainWindow::abortRun);
@@ -751,20 +752,12 @@ void MainWindow::createMenus()
     auto* comparisonTemplate = runMenu->addAction(
         tr("DUT off/on comparison…"), this, &MainWindow::runDutComparisonTemplate);
     comparisonTemplate->setObjectName(QStringLiteral("actionDutComparisonTemplate"));
-    comparisonTemplate->setEnabled(m_startAction->isEnabled());
-    connect(m_startAction, &QAction::changed, comparisonTemplate, [this, comparisonTemplate] {
-        comparisonTemplate->setEnabled(m_startAction->isEnabled());
-    });
 #endif
     auto* wholePlan =
         runMenu->addAction(tr("Run the whole test &plan…"), this, &MainWindow::runWholePlan);
     wholePlan->setObjectName(QStringLiteral("actionRunWholePlan"));
     wholePlan->setStatusTip(tr("Every test of the campaign in turn, each prepared with a prompt "
                                "-- switch the LISN line, turn the antenna -- and filed under it"));
-    wholePlan->setEnabled(m_startAction->isEnabled());
-    connect(m_startAction, &QAction::changed, wholePlan, [this, wholePlan] {
-        wholePlan->setEnabled(m_startAction->isEnabled());
-    });
     auto* journal = runMenu->addAction(tr("Fix &journal…"), this, &MainWindow::showFixJournal);
     journal->setObjectName(QStringLiteral("actionFixJournal"));
     journal->setStatusTip(tr("Log each fix tried before the run that measures it; the report "
@@ -777,10 +770,6 @@ void MainWindow::createMenus()
     ambient->setObjectName(QStringLiteral("actionAmbientScan"));
     ambient->setStatusTip(tr("Scan with the equipment under test switched off; verified points "
                              "the ambient comes within 6 dB of are marked \"ambient\""));
-    ambient->setEnabled(m_startAction->isEnabled());
-    connect(m_startAction, &QAction::changed, ambient, [this, ambient] {
-        ambient->setEnabled(m_startAction->isEnabled());
-    });
     auto* clearAmbient = benchMenu->addAction(tr("Clear ambient"), this, [this] {
         m_session.ambient.reset();
         m_plot->removeSeries(QStringLiteral("ambient"));
@@ -790,6 +779,9 @@ void MainWindow::createMenus()
     });
     clearAmbient->setObjectName(QStringLiteral("actionClearAmbient"));
     auto* transmission = benchMenu->addAction(tr("Measure a &cable or attenuator…"), this, [this] {
+        if (!analyzerFreeFor(tr("Measuring a cable or attenuator"))) {
+            return;
+        }
         const auto unit = m_controller->configuration().limits.empty()
                               ? AmplitudeUnit::dBuV
                               : m_controller->configuration().limits.front().unit;
@@ -824,37 +816,21 @@ void MainWindow::createMenus()
     transmission->setObjectName(QStringLiteral("actionMeasureTransmission"));
     transmission->setStatusTip(tr("A cable, attenuator or limiter measured with the analyzer's "
                                   "tracking generator, as a correction table"));
-    transmission->setEnabled(m_startAction->isEnabled());
-    connect(m_startAction, &QAction::changed, transmission, [this, transmission] {
-        transmission->setEnabled(m_startAction->isEnabled());
-    });
     auto* benchCheck = benchMenu->addAction(tr("&Bench check…"), this, &MainWindow::runBenchCheck);
     benchCheck->setObjectName(QStringLiteral("actionBenchCheck"));
     benchCheck->setStatusTip(tr("Measure the reference source -- a comb generator -- and check the "
                                 "bench still reads what it did"));
-    benchCheck->setEnabled(m_startAction->isEnabled());
-    connect(m_startAction, &QAction::changed, benchCheck, [this, benchCheck] {
-        benchCheck->setEnabled(m_startAction->isEnabled());
-    });
     auto* noiseFloor =
         benchMenu->addAction(tr("&Noise floor check…"), this, &MainWindow::runNoiseFloorCheck);
     noiseFloor->setObjectName(QStringLiteral("actionNoiseFloor"));
     noiseFloor->setStatusTip(tr("Scan the bench's own noise and check it stays 6 dB under the "
                                 "limit, so a pass means something"));
-    noiseFloor->setEnabled(m_startAction->isEnabled());
-    connect(m_startAction, &QAction::changed, noiseFloor, [this, noiseFloor] {
-        noiseFloor->setEnabled(m_startAction->isEnabled());
-    });
     benchMenu->addSeparator();
     auto* screen =
         benchMenu->addAction(tr("Analyzer &screenshot"), this, &MainWindow::captureAnalyzerScreen);
     screen->setObjectName(QStringLiteral("actionAnalyzerScreen"));
     screen->setStatusTip(tr("The analyzer's own screen, kept with the session and printed in "
                             "its report"));
-    screen->setEnabled(m_startAction->isEnabled());
-    connect(m_startAction, &QAction::changed, screen, [this, screen] {
-        screen->setEnabled(m_startAction->isEnabled());
-    });
     // Where the next run is made from, carried by its points.
     auto* positionMenu = runMenu->addMenu(tr("&Position"));
     positionMenu->setObjectName(QStringLiteral("menuPosition"));
@@ -1131,7 +1107,9 @@ void MainWindow::createToolBar()
 
 void MainWindow::findCommand()
 {
-    CommandPalette palette{CommandPalette::commandsOf(this), this};
+    CommandPalette palette{CommandPalette::commandsOf(this),
+                           [this](const QAction* action) { return unavailableReason(action); },
+                           this};
     if (palette.exec() != QDialog::Accepted) {
         return;
     }
@@ -1143,6 +1121,38 @@ void MainWindow::findCommand()
             chosen->trigger();
         }
     });
+}
+
+QString MainWindow::unavailableReason(const QAction* action) const
+{
+    const bool running = runInProgress();
+    const auto name = action != nullptr ? action->objectName() : QString{};
+    if (action == m_startAction || action == m_liveAction || action == m_disconnectAction ||
+        name == QLatin1String("actionAnalyzerSettings"))
+    {
+        if (!m_connected) {
+            return tr("connect the analyzer first, with the instrument button in the top bar.");
+        }
+        if (m_live) {
+            return tr("Live is running: stop it first (Live button or F7).");
+        }
+        if (running) {
+            return tr("a run is in progress: wait for it or stop it (Esc).");
+        }
+    }
+    if (action == m_exportResultsAction || action == m_exportResultsJsonAction) {
+        return tr("there are no results yet: run a measurement first.");
+    }
+    if (name == QLatin1String("actionShowComparison")) {
+        return tr("there is no comparison yet: compare with an earlier session first.");
+    }
+    if (m_live) {
+        return tr("Live is running: stop it first (Live button or F7).");
+    }
+    if (running) {
+        return tr("a run is in progress: wait for it or stop it (Esc).");
+    }
+    return {};
 }
 
 void MainWindow::showTraceMode()
@@ -1532,8 +1542,8 @@ void MainWindow::updateActionStates()
     // Out of the way until there is something to pause or stop.
     m_pauseAction->setVisible(running);
     m_abortAction->setVisible(running);
-    m_pauseAction->setText(m_phase == MeasurementEngine::Phase::Paused ? tr("Resu&me run")
-                                                                       : tr("&Pause run"));
+    m_pauseAction->setText(m_phase == MeasurementEngine::Phase::Paused ? tr("Resu&me")
+                                                                       : tr("&Pause"));
     m_abortAction->setEnabled(running);
     m_disconnectAction->setEnabled(m_connected && !running);
     m_configDock->setEditingEnabled(!running);
@@ -2221,6 +2231,9 @@ void MainWindow::onLiveSweepProgress(const TracePtr& partial)
 
 void MainWindow::runWholePlan()
 {
+    if (!analyzerFreeFor(tr("Running the whole test plan"))) {
+        return;
+    }
     const auto* campaign = m_campaignDock->campaign();
     if (campaign == nullptr || campaign->tests.empty()) {
         QMessageBox::information(this,
@@ -2347,7 +2360,7 @@ void MainWindow::stopPlan(const QString& why)
 
 void MainWindow::captureAnalyzerScreen()
 {
-    if (!m_connected || runInProgress()) {
+    if (!analyzerFreeFor(tr("The analyzer screenshot"))) {
         return;
     }
     log(tr("Asking the analyzer for its screen…"));
@@ -2380,6 +2393,9 @@ void MainWindow::showAnalyzerScreen(const AnalyzerScreen& screen)
 
 void MainWindow::runBenchCheck()
 {
+    if (!analyzerFreeFor(tr("The bench check"))) {
+        return;
+    }
     if (!m_session.setup) {
         QMessageBox::information(this,
                                  tr("Bench check"),
@@ -2494,6 +2510,9 @@ void MainWindow::finishBenchCheck(const Trace& measured, bool asReference)
 
 void MainWindow::runNoiseFloorCheck()
 {
+    if (!analyzerFreeFor(tr("The noise floor check"))) {
+        return;
+    }
     if (QMessageBox::question(
             this,
             tr("Noise floor check"),
@@ -3200,6 +3219,9 @@ void MainWindow::runCampaignTest()
 
 void MainWindow::runAmbientScan()
 {
+    if (!analyzerFreeFor(tr("The ambient scan"))) {
+        return;
+    }
     const auto* test = m_campaignDock->activeTest();
     const auto question = test != nullptr
                               ? tr("Switch the equipment under test off, then start the ambient "
@@ -3583,8 +3605,9 @@ void MainWindow::saveRunSettingsToSetup()
 void MainWindow::runDutComparisonTemplate()
 {
 #ifdef Q_OS_WIN
-    if (!m_connected || runInProgress())
+    if (!analyzerFreeFor(tr("The DUT off/on comparison"))) {
         return;
+    }
     QDialog dialog{this};
     dialog.setObjectName(QStringLiteral("dutComparisonTemplate"));
     dialog.setWindowTitle(tr("DUT off/on comparison"));
@@ -3989,8 +4012,8 @@ void MainWindow::abortRun()
         return;
     }
     if (QMessageBox::question(this,
-                              tr("Abort run"),
-                              tr("Abort the running measurement? Results collected so far are "
+                              tr("Stop"),
+                              tr("Stop the running measurement? Results collected so far are "
                                  "kept.")) != QMessageBox::Yes)
     {
         return;
@@ -3998,7 +4021,7 @@ void MainWindow::abortRun()
     // An aborted test ends a whole-plan run too, rather than going on.
     stopPlan(tr("stopped by aborting the run"));
     m_controller->abort();
-    log(tr("Abort requested."));
+    log(tr("Stop requested."));
 }
 
 void MainWindow::newSession()
@@ -4705,6 +4728,73 @@ void MainWindow::applyAnalyzerPanel()
         showLiveSpan(false);
     }
     log(tr("Live: the analyzer takes the new settings from the next sweep."));
+}
+
+bool MainWindow::analyzerFreeFor(const QString& what)
+{
+    if (!m_connected) {
+        QMessageBox box{QMessageBox::Information,
+                        what,
+                        tr("%1 needs the analyzer, and none is connected.\n\nConnect it with the "
+                           "instrument button in the top bar.")
+                            .arg(what),
+                        QMessageBox::Cancel,
+                        this};
+        box.setObjectName(QStringLiteral("analyzerNotFree"));
+        auto* connectButton = box.addButton(tr("Connect"), QMessageBox::AcceptRole);
+        box.setDefaultButton(connectButton);
+        box.exec();
+        if (box.clickedButton() == connectButton) {
+            connectToBench();
+        }
+        return false;
+    }
+    if (m_live) {
+        QMessageBox box{QMessageBox::Question,
+                        what,
+                        tr("Live is running, and %1 needs the analyzer to itself.")
+                            .arg(what.at(0).toLower() + what.mid(1)),
+                        QMessageBox::Cancel,
+                        this};
+        box.setObjectName(QStringLiteral("analyzerNotFree"));
+        auto* stopButton = box.addButton(tr("Stop Live and go on"), QMessageBox::AcceptRole);
+        box.setDefaultButton(stopButton);
+        box.exec();
+        if (box.clickedButton() != stopButton) {
+            return false;
+        }
+        m_liveAction->setChecked(false);
+        // Live stops at the end of the sweep it is in.
+        constexpr qint64 LongestWaitMs = 60000;
+        constexpr int StepMs = 50;
+        QElapsedTimer waited;
+        waited.start();
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        statusBar()->showMessage(tr("Stopping Live…"));
+        while (runInProgress() && waited.elapsed() < LongestWaitMs) {
+            QCoreApplication::processEvents(QEventLoop::AllEvents, StepMs);
+        }
+        QApplication::restoreOverrideCursor();
+        statusBar()->clearMessage();
+        if (runInProgress()) {
+            QMessageBox::warning(this, what, tr("Live did not stop in time. Try again."));
+            return false;
+        }
+        return true;
+    }
+    if (runInProgress()) {
+        QMessageBox box{QMessageBox::Information,
+                        what,
+                        tr("A run is in progress. %1 can start when it is done, or after Stop "
+                           "(Esc).")
+                            .arg(what),
+                        QMessageBox::Ok,
+                        this};
+        box.setObjectName(QStringLiteral("analyzerNotFree"));
+        box.exec();
+        return false;
+    }
+    return true;
 }
 
 bool MainWindow::runInProgress() const

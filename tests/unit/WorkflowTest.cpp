@@ -1818,7 +1818,8 @@ void WorkflowTest::theAnalyzerScreenIsKeptWithTheSession()
                                         .terminator = "\n",
                                         .defaultTimeout = std::chrono::milliseconds{1000}};
     emit instruments->connectRequested(simulated, QString{});
-    QVERIFY(waitUntil([&] { return screen->isEnabled(); }, 10000));
+    // Connected when a run could start; the screenshot itself is never greyed.
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
 
     screen->trigger();
     QVERIFY(waitUntil([&] { return !window.session().screens.empty(); }, 10000));

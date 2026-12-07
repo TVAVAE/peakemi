@@ -137,6 +137,8 @@ private:
     void refreshThemeIcons();
     /// Ctrl+K: choose any command by typing, and run it.
     void findCommand();
+    /// Why @p action cannot run now, for the command search.
+    [[nodiscard]] QString unavailableReason(const QAction* action) const;
     /// The trace mode button says which of the holds is on.
     void showTraceMode();
     void setInstrumentStatus(const QString& text, bool connected);
@@ -257,6 +259,10 @@ private:
     /// Until it has, a new run must not start: the old run's finished signal,
     /// still on its way, would be taken for the new one's.
     [[nodiscard]] bool runInProgress() const;
+    /// Whether the analyzer is free for @p what ("The ambient scan"). When it
+    /// is not, says why and offers the way out: connect it, or stop Live and
+    /// go on, which this waits for.
+    bool analyzerFreeFor(const QString& what);
     /// Start the run set up in the controller, and count it as going from now.
     void startController();
     /// A Live sweep to the intermittent catcher, if it is on.

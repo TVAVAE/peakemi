@@ -84,9 +84,10 @@ private:
 
 } // namespace
 
-CommandPalette::CommandPalette(QList<Command> commands, QWidget* parent)
+CommandPalette::CommandPalette(QList<Command> commands, Reason reason, QWidget* parent)
     : QDialog{parent}
     , m_commands{std::move(commands)}
+    , m_reason{std::move(reason)}
 {
     setObjectName(QStringLiteral("commandPalette"));
     setWindowTitle(tr("Find a command"));
@@ -116,12 +117,14 @@ CommandPalette::CommandPalette(QList<Command> commands, QWidget* parent)
     m_list->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     layout->addWidget(m_list, 1);
 
-    auto* help = new QLabel{tr("↑ ↓ to choose, Enter to run, Esc to close"), this};
-    help->setEnabled(false);
-    layout->addWidget(help);
+    m_message = new QLabel{this};
+    m_message->setObjectName(QStringLiteral("commandMessage"));
+    m_message->setWordWrap(true);
+    layout->addWidget(m_message);
 
     connect(m_search, &QLineEdit::textChanged, this, &CommandPalette::refresh);
     connect(m_list, &QTreeWidget::itemActivated, this, [this] { chooseCurrent(); });
+    connect(m_list, &QTreeWidget::currentItemChanged, this, &CommandPalette::showCurrent);
     refresh();
     m_search->setFocus();
 }
@@ -208,10 +211,15 @@ void CommandPalette::refresh()
         item->setText(2, command.action->shortcut().toString(QKeySequence::NativeText));
         item->setData(0, IndexRole, static_cast<int>(i));
         item->setToolTip(0, command.hint);
+        // What cannot run now stays in the list, greyed, to say why.
         const bool available = command.action->isEnabled();
-        item->setFlags(available ? Qt::ItemIsEnabled | Qt::ItemIsSelectable : Qt::NoItemFlags);
+        item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable);
         if (!available) {
-            item->setToolTip(0, tr("Not available now. %1").arg(command.hint).trimmed());
+            const auto grey = palette().color(QPalette::Disabled, QPalette::Text);
+            for (int column = 0; column < m_list->columnCount(); ++column) {
+                item->setForeground(column, grey);
+            }
+            item->setToolTip(0, reasonFor(command.action));
         }
         if (command.action->isCheckable()) {
             // Shown, not ticked here: Enter switches it.
@@ -221,23 +229,59 @@ void CommandPalette::refresh()
             first = item;
         }
     }
-    m_list->setCurrentItem(first);
+    m_list->setCurrentItem(first != nullptr ? first : m_list->topLevelItem(0));
+    showCurrent();
+}
+
+QString CommandPalette::reasonFor(const QAction* action) const
+{
+    auto reason = m_reason ? m_reason(action) : QString{};
+    return reason.isEmpty() ? tr("Not available now.") : reason;
+}
+
+QString CommandPalette::message() const
+{
+    return m_message->text();
+}
+
+void CommandPalette::showCurrent()
+{
+    m_message->setStyleSheet(QString{});
+    const auto* item = m_list->currentItem();
+    const auto index = item != nullptr ? item->data(0, IndexRole).toInt() : -1;
+    if (index < 0 || index >= m_shown.size() || m_shown.at(index).action.isNull()) {
+        m_message->setText(m_shown.isEmpty() && !m_search->text().isEmpty()
+                               ? tr("No command matches. Try another word.")
+                               : tr("↑ ↓ to choose, Enter to run, Esc to close"));
+        return;
+    }
+    const auto& command = m_shown.at(index);
+    m_message->setText(
+        command.action->isEnabled()
+            ? (command.hint.isEmpty() ? tr("Enter to run, Esc to close") : command.hint)
+            : tr("Not now: %1").arg(reasonFor(command.action)));
 }
 
 void CommandPalette::chooseCurrent()
 {
     const auto* item = m_list->currentItem();
-    if (item == nullptr || !(item->flags() & Qt::ItemIsEnabled)) {
+    if (item == nullptr) {
         return;
     }
     const auto index = item->data(0, IndexRole).toInt();
-    if (index < 0 || index >= m_shown.size()) {
+    if (index < 0 || index >= m_shown.size() || m_shown.at(index).action.isNull()) {
         return;
     }
-    m_chosen = m_shown.at(index).action;
-    if (!m_chosen.isNull() && m_chosen->isEnabled()) {
-        accept();
+    const auto& action = m_shown.at(index).action;
+    if (!action->isEnabled()) {
+        // Says why, where the eye already is, instead of doing nothing.
+        m_message->setText(
+            tr("%1 cannot run now: %2").arg(m_shown.at(index).name, reasonFor(action)));
+        m_message->setStyleSheet(QStringLiteral("color: palette(highlight); font-weight: 600;"));
+        return;
     }
+    m_chosen = action;
+    accept();
 }
 
 bool CommandPalette::eventFilter(QObject* watched, QEvent* event)

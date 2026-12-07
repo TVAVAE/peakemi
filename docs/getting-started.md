@@ -114,7 +114,8 @@ everyday commands in view and group the rest:
   Live; *Run ▸ Live options* -- follow the zoom, the probe tone, catching intermittent
   emissions; *Run ▸ Bench* -- ambient, noise floor, bench check, cable or attenuator, the
   analyzer's screenshot.
-- Pause and Abort appear while a run is going.
+- Pause and Stop appear while a run is going. A command that needs the analyzer while it is not
+  free says why and offers the way out: connect it, or stop Live and go on.
 
 ## Headless
 

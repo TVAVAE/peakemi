@@ -18,8 +18,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMenuBar>
+#include <QMessageBox>
 #include <QPalette>
 #include <QPlainTextEdit>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QSet>
 #include <QSignalSpy>
@@ -101,7 +103,7 @@ void MainWindowTest::menusExposeTheMainWorkflows()
     }
     QVERIFY(runActions.filter(QStringLiteral("Start")).size() == 1);
     QVERIFY(runActions.filter(QStringLiteral("Pause")).size() == 1);
-    QVERIFY(runActions.filter(QStringLiteral("Abort")).size() == 1);
+    QVERIFY(runActions.filter(QStringLiteral("Stop")).size() == 1);
 
     // Nothing that needs an instrument or results is enabled on a fresh window.
     for (auto* action : menus.at(1)->menu()->actions()) {
@@ -134,7 +136,7 @@ void MainWindowTest::commandsAreFoundByTyping()
         seen.insert(command.action);
     }
     // Pause and Abort are hidden with nothing running, so not offered.
-    QVERIFY(find(QStringLiteral("Pause run")) == commands.end());
+    QVERIFY(find(QStringLiteral("Pause")) == commands.end());
 
     // A few letters of the name, or of what it does, are enough.
     auto found = ui::CommandPalette::matching(commands, QStringLiteral("noise"));
@@ -159,22 +161,49 @@ void MainWindowTest::commandsAreFoundByTyping()
         QTest::keyClick(palette->searchField(), Qt::Key_Return);
     });
     window.findChild<QAction*>(QStringLiteral("actionFindCommand"))->trigger();
-    QTRY_COMPARE(radioBands->isChecked(), !before);
+    // Not QTRY_COMPARE: GCC rejects its timeout conversion under -Wconversion.
+    for (int waited = 0; waited < 5000 && radioBands->isChecked() == before; waited += 10) {
+        QTest::qWait(10);
+    }
+    QCOMPARE(radioBands->isChecked(), !before);
     radioBands->setChecked(before);
 
-    // What cannot run now is listed, greyed, and Enter does nothing with it.
+    // What cannot run now is listed, greyed, and Enter says why instead.
     QTimer::singleShot(0, &window, [] {
         auto* palette = qobject_cast<ui::CommandPalette*>(QApplication::activeModalWidget());
         QVERIFY(palette != nullptr);
-        QTest::keyClicks(palette->searchField(), QStringLiteral("noise floor check"));
+        QTest::keyClicks(palette->searchField(), QStringLiteral("start run"));
         auto* list = palette->findChild<QTreeWidget*>(QStringLiteral("commandList"));
-        QCOMPARE(list->topLevelItemCount(), 1);
-        QVERIFY(!(list->topLevelItem(0)->flags() & Qt::ItemIsEnabled));
+        const auto closeOnFailure = qScopeGuard([palette] { palette->reject(); });
+        const auto start = list->findItems(QStringLiteral("Start run"), Qt::MatchExactly);
+        QCOMPARE(start.size(), 1);
+        list->setCurrentItem(start.front());
+        QVERIFY(palette->message().contains(QStringLiteral("connect the analyzer first")));
         QTest::keyClick(palette->searchField(), Qt::Key_Return);
         QVERIFY(palette->isVisible());
-        palette->reject();
+        QVERIFY(palette->message().startsWith(QStringLiteral("Start run cannot run now")));
     });
     window.findChild<QAction*>(QStringLiteral("actionFindCommand"))->trigger();
+
+    // A check that needs the analyzer is not greyed: it says what is missing
+    // and offers to connect.
+    auto* noiseFloor = window.findChild<QAction*>(QStringLiteral("actionNoiseFloor"));
+    QVERIFY(noiseFloor->isEnabled());
+    QString said;
+    QTimer::singleShot(0, &window, [&said] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(box != nullptr);
+        QCOMPARE(box->objectName(), QStringLiteral("analyzerNotFree"));
+        said = box->text();
+        bool offersConnect = false;
+        for (auto* button : box->buttons()) {
+            offersConnect = offersConnect || button->text() == QStringLiteral("Connect");
+        }
+        QVERIFY(offersConnect);
+        box->button(QMessageBox::Cancel)->click();
+    });
+    noiseFloor->trigger();
+    QVERIFY2(said.contains(QStringLiteral("none is connected")), qPrintable(said));
 }
 
 void MainWindowTest::oneButtonChoosesTheTraceMode()

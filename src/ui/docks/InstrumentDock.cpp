@@ -290,7 +290,7 @@ void InstrumentDock::startLanScan()
 {
     if (m_discovery->isScanning()) {
         m_discovery->requestAbort();
-        emit statusMessage(tr("Aborting LAN scan…"));
+        emit statusMessage(tr("Stopping LAN scan…"));
         return;
     }
 
@@ -319,7 +319,7 @@ void InstrumentDock::startLanScan()
     settings.subnetPrefix = prefix;
     m_scanProgress->setVisible(true);
     m_scanProgress->setRange(0, 0);
-    m_scanButton->setText(tr("Abort scan"));
+    m_scanButton->setText(tr("Stop scan"));
     emit statusMessage(tr("Scanning %1.0/24…").arg(prefix));
     QMetaObject::invokeMethod(m_discovery,
                               "scan",

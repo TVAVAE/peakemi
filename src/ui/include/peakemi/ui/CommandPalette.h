@@ -5,7 +5,10 @@
 #include <QPointer>
 #include <QString>
 
+#include <functional>
+
 class QAction;
+class QLabel;
 class QLineEdit;
 class QMainWindow;
 class QMenu;
@@ -29,7 +32,11 @@ public:
         QString hint; ///< what it does: the status tip or tooltip
     };
 
-    explicit CommandPalette(QList<Command> commands, QWidget* parent = nullptr);
+    /// Why a command cannot run now, in a sentence: "Connect the analyzer
+    /// first". Asked only of commands that are not enabled.
+    using Reason = std::function<QString(const QAction* action)>;
+
+    explicit CommandPalette(QList<Command> commands, Reason reason = {}, QWidget* parent = nullptr);
 
     /// Every command in @p window's menus, its tool bar and its buttons'
     /// menus, and its panels to show or hide, each once, with where it is.
@@ -46,17 +53,25 @@ public:
 
     [[nodiscard]] QLineEdit* searchField() const { return m_search; }
 
+    /// The line under the list: how to use it, or why the command chosen
+    /// cannot run now.
+    [[nodiscard]] QString message() const;
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void refresh();
     void chooseCurrent();
+    void showCurrent();
+    [[nodiscard]] QString reasonFor(const QAction* action) const;
 
     QList<Command> m_commands;
     QList<Command> m_shown;
     QLineEdit* m_search{nullptr};
     QTreeWidget* m_list{nullptr};
+    QLabel* m_message{nullptr};
+    Reason m_reason;
     QPointer<QAction> m_chosen;
 };
 

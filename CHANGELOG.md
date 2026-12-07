@@ -27,7 +27,12 @@ kept ready to offer upstream; they stay for the history.
   *Export* and the comparisons under *Compare*. *Disconnect* is in the instrument button only,
   *Manage driver plugins…* moved to *Tools*.
 - **A simpler top bar**: one *Trace mode* button instead of three hold buttons, saying which
-  is on, and Pause and Abort only while a run is going.
+  is on, and Pause and Stop only while a run is going. *Abort run* is now *Stop*.
+- **A command that cannot run says why**, instead of being greyed out. The DUT off/on
+  comparison, the whole test plan, the ambient scan, the noise floor and bench checks, the
+  cable or attenuator measurement and the analyzer screenshot say what is missing and offer
+  the way out: **Connect** when no analyzer is connected, **Stop Live and go on** while Live
+  runs. In the command search, a greyed command shows why, and Enter on it says so.
 
 ## [0.13.1] – 2026-12-07
 
