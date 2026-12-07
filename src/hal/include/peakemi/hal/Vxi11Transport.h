@@ -38,9 +38,12 @@ public:
 
     /// Send a device clear to the instrument at @p host and disconnect: what
     /// frees a remote interface that takes connections but answers nothing.
-    /// True when the instrument accepted the clear.
+    /// @p timeout is how long the instrument may take over it; @p corePort,
+    /// when not 0, skips the portmapper. True when the instrument reported
+    /// the clear done.
     [[nodiscard]] static bool clearDevice(const std::string& host,
-                                          std::chrono::milliseconds timeout);
+                                          std::chrono::milliseconds timeout,
+                                          std::uint16_t corePort = 0);
 
     [[nodiscard]] Status open() override;
     [[nodiscard]] bool isOpen() const override;
@@ -59,7 +62,8 @@ public:
     [[nodiscard]] std::string deviceName() const { return m_device; }
 
 private:
-    /// device_clear on the open link; true when the instrument accepted it.
+    /// device_clear on the open link; true when the instrument reported it
+    /// done, not merely answered.
     [[nodiscard]] bool sendDeviceClear();
     /// One complete RPC round trip on an already connected socket.
     [[nodiscard]] static Result<QByteArray> call(QTcpSocket& socket,

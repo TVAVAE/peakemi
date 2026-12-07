@@ -86,22 +86,39 @@ Status ScpiAnalyzerDriver::checkItAnswers()
     if (answers()) {
         return {};
     }
+    // Clearing a busy analyzer means aborting what it is stuck on, which
+    // can take longer than an answer.
+    constexpr std::chrono::milliseconds ClearTimeout{10000};
     const auto descriptor = m_transport->descriptor();
+    const auto name = QString::fromStdString(descriptor.displayName());
+    bool cleared = false;
     if (descriptor.kind == TransportKind::Tcp) {
         // A raw socket has no device clear, but the same instrument's VXI-11
         // channel has, and it frees the remote interface for both.
-        qCInfo(lcScpi) << "no answer from" << QString::fromStdString(descriptor.displayName())
-                       << "- trying a VXI-11 device clear";
-        if (hal::Vxi11Transport::clearDevice(descriptor.address, AnswerTimeout)) {
+        qCInfo(lcScpi) << "no answer from" << name << "- trying a VXI-11 device clear";
+        cleared = hal::Vxi11Transport::clearDevice(descriptor.address, ClearTimeout);
+        if (cleared) {
             m_transport->close();
             if (auto status = m_transport->open(); !status) {
                 return status;
             }
+        }
+    } else if (descriptor.kind == TransportKind::Vxi11) {
+        // The link has a device clear of its own.
+        qCInfo(lcScpi) << "no answer from" << name << "- sending a device clear";
+        m_transport->clear();
+        cleared = true;
+    }
+    if (cleared) {
+        // The first answer after a clear can still be lost to what was
+        // cleared; a second try is cheap next to a power cycle.
+        for (int attempt = 0; attempt < 2; ++attempt) {
             if (answers()) {
-                qCInfo(lcScpi) << "the device clear freed it";
+                qCInfo(lcScpi) << "the device clear freed" << name;
                 return {};
             }
         }
+        qCInfo(lcScpi) << name << "still does not answer after a device clear";
     }
     return fail(ErrorCode::Timeout,
                 descriptor.displayName() +

@@ -15,7 +15,17 @@ driver as unconfirmed.
 
 * **LAN: use VXI-11.** The FSL speaks VXI-11 and RSIB on its LAN port. The 2010 manual
   documents no raw socket, so a raw TCP connection on port 5025 is not expected to work.
+  Firmware 1.70 SP2 does answer on port 5025 as well.
 * **GPIB** needs the R&S FSL-B10 option and a build with `PEAKEMI_WITH_VISA=ON`.
+
+### When it takes the connection but answers nothing
+
+After a crash or a dropped connection in the middle of a command, the FSL's remote interface
+can stay stuck: it accepts the connection, but `*IDN?` gets no answer, on VXI-11 or on port
+5025. *Connect* then sends it a device clear over VXI-11, which empties its input and output
+buffers and stops what it is stuck on without changing a setting, and asks again. The log
+says whether the clear was done and whether it helped. If it still does not answer, press
+**LOCAL** on the analyzer, or switch it off and on.
 
 ## What the driver does differently from the generic SCPI driver
 

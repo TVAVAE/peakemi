@@ -391,17 +391,20 @@ Result<std::vector<std::byte>> Vxi11Transport::readBinaryBlock(std::chrono::mill
     return payload;
 }
 
-bool Vxi11Transport::clearDevice(const std::string& host, std::chrono::milliseconds timeout)
+bool Vxi11Transport::clearDevice(const std::string& host,
+                                 std::chrono::milliseconds timeout,
+                                 std::uint16_t corePort)
 {
     Vxi11Transport transport{TransportDescriptor{.kind = TransportKind::Vxi11,
                                                  .address = host,
-                                                 .port = 0,
+                                                 .port = corePort,
                                                  .baudRate = 0,
                                                  .terminator = "\n",
                                                  .defaultTimeout = timeout}};
     if (auto status = transport.open(); !status) {
-        qCDebug(lcTransport) << "no VXI-11 link to" << QString::fromStdString(host) << ":"
-                             << QString::fromStdString(status.error().message());
+        qCInfo(lcTransport) << "no VXI-11 link to" << QString::fromStdString(host)
+                            << "for a device clear:"
+                            << QString::fromStdString(status.error().message());
         return false;
     }
     const bool cleared = transport.sendDeviceClear();
@@ -419,16 +422,32 @@ bool Vxi11Transport::sendDeviceClear()
     if (!isOpen()) {
         return false;
     }
+    // The instrument may take up to its I/O timeout to finish what it is
+    // stuck on; its reply comes after that, so wait a little longer for it.
+    constexpr std::chrono::milliseconds ReplyMargin{2000};
     const CancelToken cancel;
     auto reply = coreCall(
         vxi11::CoreProcedure::DeviceClear,
         vxi11::encodeDeviceGeneric(
             m_linkId, static_cast<std::uint32_t>(m_descriptor.defaultTimeout.count()), 0, 0),
-        m_descriptor.defaultTimeout,
+        m_descriptor.defaultTimeout + ReplyMargin,
         cancel);
     if (!reply) {
-        qCDebug(lcTransport) << "device_clear failed:"
-                             << QString::fromStdString(reply.error().message());
+        qCInfo(lcTransport) << "device_clear got no reply:"
+                            << QString::fromStdString(reply.error().message());
+        return false;
+    }
+    // An answer is not a clear: the instrument says in it whether it did.
+    const auto error = vxi11::decodeErrorOnly(*reply);
+    if (!error) {
+        qCInfo(lcTransport) << "device_clear reply unreadable:"
+                            << QString::fromStdString(error.error().message());
+        return false;
+    }
+    if (*error != 0) {
+        qCInfo(lcTransport) << "device_clear refused:"
+                            << QString::fromStdString(
+                                   vxi11::toError(*error, "device clear").message());
         return false;
     }
     return true;

@@ -9,6 +9,24 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Added
+
+- **Drag and drop**: a session file (`.json`) dropped on the window opens, as *File ▸ Open*
+  would -- asking first about unsaved changes, and not while a run is going. A trace CSV
+  dropped on the window, or a session or CSV dropped on the Traces panel, is added as a
+  reference.
+
+### Fixed
+
+- An analyzer whose remote interface was stuck could stay stuck through *Connect*. The
+  device clear PeakEmi sends it over VXI-11 counted as done whenever the analyzer answered,
+  even when the answer was that it could not, and it had three seconds to finish. It now
+  counts only when the analyzer reports the clear done, has ten seconds for it, and is asked
+  `*IDN?` twice afterwards. A connection made over VXI-11 is cleared too, not only a raw
+  socket, and every step is in the log.
+
 ## [0.13.0] – 2026-12-07
 
 Reference traces named for what they are, and kept in the session file with everything else

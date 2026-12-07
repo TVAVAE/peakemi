@@ -49,6 +49,11 @@ public:
         return m_received;
     }
 
+    /// The error device_clear answers with: 0 is done, 15 an I/O timeout.
+    void setClearError(std::uint32_t error) { m_clearError = error; }
+
+    [[nodiscard]] int clears() const { return m_clears; }
+
 private slots:
 
     void serveCore()
@@ -108,6 +113,10 @@ private:
                 body.putUnsigned(static_cast<std::uint32_t>(received().size()));
                 break;
             }
+            case vxi11::CoreProcedure::DeviceClear:
+                ++m_clears;
+                body.putUnsigned(m_clearError);
+                break;
             case vxi11::CoreProcedure::DeviceRead:
                 body.putUnsigned(0);
                 body.putUnsigned(vxi11::ReasonEnd);
@@ -137,6 +146,8 @@ private:
     QTcpServer m_core;
     QByteArray m_buffer;
     QByteArray m_received;
+    std::atomic<std::uint32_t> m_clearError{0};
+    std::atomic<int> m_clears{0};
     QByteArray m_response{"PeakEmi,Fake VXI-11,SN9,1.0\n"};
 };
 
@@ -165,6 +176,10 @@ public:
         auto* instrument = m_instrument.load();
         return instrument != nullptr ? instrument->received() : QByteArray{};
     }
+
+    void setClearError(std::uint32_t error) { m_instrument.load()->setClearError(error); }
+
+    [[nodiscard]] int clears() const { return m_instrument.load()->clears(); }
 
 protected:
     void run() override
@@ -203,6 +218,7 @@ private slots:
     void deviceReadRequestsTheTerminator();
     void errorCodesMapOntoTheTaxonomy();
     void transportTalksToAFakeInstrument();
+    void aDeviceClearCountsOnlyWhenTheInstrumentDidIt();
 };
 
 void Vxi11Test::xdrWritesBigEndianAndPads()
@@ -428,6 +444,30 @@ void Vxi11Test::transportTalksToAFakeInstrument()
 
     transport.close();
     QVERIFY(!transport.isOpen());
+}
+
+void Vxi11Test::aDeviceClearCountsOnlyWhenTheInstrumentDidIt()
+{
+    InstrumentThread instrument;
+    const quint16 port = instrument.start();
+    QVERIFY(port != 0);
+    constexpr std::chrono::milliseconds Timeout{3000};
+
+    QVERIFY(Vxi11Transport::clearDevice("127.0.0.1", Timeout, port));
+    QCOMPARE(instrument.clears(), 1);
+
+    // Still stuck: the instrument answers the clear with an I/O timeout. An
+    // answer is not a clear.
+    instrument.setClearError(15);
+    QVERIFY(!Vxi11Transport::clearDevice("127.0.0.1", Timeout, port));
+    QCOMPARE(instrument.clears(), 2);
+
+    // Nothing listening: no link, no clear.
+    QTcpServer closed;
+    QVERIFY(closed.listen(QHostAddress::LocalHost, 0));
+    const auto unused = closed.serverPort();
+    closed.close();
+    QVERIFY(!Vxi11Transport::clearDevice("127.0.0.1", std::chrono::milliseconds{500}, unused));
 }
 
 QTEST_MAIN(Vxi11Test)
