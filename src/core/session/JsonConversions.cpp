@@ -281,7 +281,20 @@ Result<Trace> traceFromJson(const Json& json)
     }
     Trace trace;
     trace.label = get<std::string>(json, "label", {});
-    trace.amplitudes = get<std::vector<double>>(json, "amplitudes", {});
+    // A point with no value -- where trace math had only one operand -- is
+    // written as null, JSON having no NaN; it is read back as NaN, point by
+    // point, rather than losing the whole trace to one null.
+    if (const auto& amplitudes = json.at("amplitudes"); amplitudes.is_array()) {
+        trace.amplitudes.reserve(amplitudes.size());
+        for (const auto& amplitude : amplitudes) {
+            if (!amplitude.is_number() && !amplitude.is_null()) {
+                return fail(ErrorCode::ParseFailure, "a trace amplitude is not a number");
+            }
+            trace.amplitudes.push_back(amplitude.is_number()
+                                           ? amplitude.get<double>()
+                                           : std::numeric_limits<double>::quiet_NaN());
+        }
+    }
     trace.unit = enumFrom(json, "unit", &amplitudeUnitFromKey, AmplitudeUnit::dBuV);
     trace.detector = enumFrom(json, "detector", &detectorFromKey, Detector::Peak);
     trace.corrected = get<bool>(json, "corrected", false);

@@ -9,6 +9,26 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Added
+
+- **Reference traces can be renamed** to say what they are ("DUT off, ferrite"): double-click
+  one in the Traces panel, press F2, or right-click it and pick *Rename…*. The new name is used
+  in the list, the legend and the CSV export. The right-click menu also has *Export CSV…*,
+  *Live − this reference* and *Remove*.
+- **Saving a session keeps every trace.** The session file now holds the reference traces
+  too, with their names, where they came from, their colours and whether they are shown;
+  opening the file brings them all back. A Live max hold or Live trace still on the graph
+  when you save is kept as a reference first, so nothing on screen is lost. Adding,
+  renaming, hiding or removing a reference marks the session as changed. Older session files
+  still open, without references.
+
+### Fixed
+
+- A session whose trace had a frequency point without a level (saved as `null`) opened with
+  that whole trace empty. The trace now comes back with only that point empty.
+
 ## [0.12.1] – 2026-12-03
 
 ### Fixed

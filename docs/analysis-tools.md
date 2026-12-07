@@ -36,6 +36,9 @@ and its tick box shows or hides it.
   Where B has no data the result has none either. Traces in different units are not
   combined.
 * **Export CSV…** writes the selected reference in the same format as a measured trace.
+* **Rename…**: double-click a reference, press F2, or right-click it, to give it a name that
+  says what it is -- "DUT off", "With ferrite", "Shield closed". The name is used in the
+  list, the legend and the CSV export. An empty name is refused.
 * **Remove**, or the Delete key in the list, takes the selected references away.
 * **Live − this reference** shows Live as its difference to the selected reference, sweep by
   sweep: above the dashed 0 dB line the spectrum is louder than the reference, below it
@@ -46,6 +49,18 @@ and its tick box shows or hides it.
   reference, for Live as measured.
 
 A reference added to the display rescales it so the new trace and its legend entry fit.
+
+Right-click a reference for **Rename…**, **Export CSV…**, **Live − this reference** and
+**Remove**.
+
+### Saved with the session
+
+**File → Save** writes every reference into the session file with its name, source, colour
+and tick, next to the measured traces and results, and **File → Open** brings them back as
+they were. A Live max hold or Live trace that is still on the graph when you save is kept
+as a reference first -- named after it, with the time -- so the file holds everything that
+was on screen. Adding, renaming, hiding or removing a reference marks the session unsaved
+(\* in the title), so closing asks before anything is lost.
 
 ### Trace CSV
 

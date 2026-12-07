@@ -127,6 +127,7 @@ private slots:
     void capabilityValidationIsActionable();
     void capabilityCoercionSnapsToSupportedValues();
     void isoTimestampsRoundTrip();
+    void referencesAreSavedWithTheSession();
 };
 
 void SessionTest::jsonRoundTripPreservesEverything()
@@ -808,6 +809,54 @@ void SessionTest::isoTimestampsRoundTrip()
     QVERIFY(parsed.has_value());
     QCOMPARE(std::chrono::time_point_cast<std::chrono::milliseconds>(*parsed), now);
     QVERIFY(!fromIso8601("yesterday").has_value());
+}
+
+void SessionTest::referencesAreSavedWithTheSession()
+{
+    auto session = makeSession();
+    Trace kept;
+    kept.label = "Before the ferrite";
+    kept.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(130)}, 5);
+    kept.amplitudes = {30.0, 41.5, 38.0, 35.25, 33.0};
+    Trace difference = kept;
+    difference.label = "After − before";
+    // Trace math leaves a point without a value where only one operand reaches.
+    difference.amplitudes = {-1.0, std::numeric_limits<double>::quiet_NaN(), -6.5, -2.0, 0.0};
+    session.references = {ReferenceTrace{.trace = kept,
+                                         .source = "Kept from the measurement on screen",
+                                         .colour = "#1f77b4"},
+                          ReferenceTrace{.trace = difference,
+                                         .source = "Difference A − B",
+                                         .colour = "#d62728",
+                                         .visible = false}};
+
+    const auto text = SessionSerializer::toJson(session);
+    const auto restored = SessionSerializer::fromJson(text);
+    QVERIFY2(restored.has_value(), test::errorText(restored).constData());
+    QCOMPARE(restored->references.size(), std::size_t{2});
+    QVERIFY(restored->references[0] == session.references[0]);
+    const auto& back = restored->references[1];
+    QCOMPARE(back.trace.label, std::string{"After − before"});
+    QCOMPARE(back.source, std::string{"Difference A − B"});
+    QCOMPARE(back.colour, std::string{"#d62728"});
+    QVERIFY(!back.visible);
+    // Every point is there, the one without a value too: one null must not
+    // cost the whole trace.
+    QCOMPARE(back.trace.amplitudes.size(), std::size_t{5});
+    QVERIFY(std::isnan(back.trace.amplitudes[1]));
+    QCOMPARE(back.trace.amplitudes[2], -6.5);
+    // The run's own traces are untouched (their time is kept to the millisecond).
+    QCOMPARE(restored->traces.size(), session.traces.size());
+    QCOMPARE(restored->traces.front().amplitudes, session.traces.front().amplitudes);
+
+    // A file from before references were saved opens with none.
+    auto older = text;
+    const auto key = older.find("\"references\"");
+    QVERIFY(key != std::string::npos);
+    older.replace(key, 12, "\"unused_key\"");
+    const auto opened = SessionSerializer::fromJson(older);
+    QVERIFY2(opened.has_value(), test::errorText(opened).constData());
+    QVERIFY(opened->references.empty());
 }
 
 QTEST_APPLESS_MAIN(SessionTest)

@@ -111,6 +111,13 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
                                {"taken_at", toIso8601(screen.takenAt)},
                                {"image_base64", bytes.toBase64().toStdString()}});
     }
+    Json references = Json::array();
+    for (const auto& reference : session.references) {
+        references.push_back(Json{{"trace", json_io::toJson(reference.trace)},
+                                  {"source", reference.source},
+                                  {"colour", reference.colour},
+                                  {"visible", reference.visible}});
+    }
     Json labels = Json::array();
     for (const auto& label : session.labels) {
         labels.push_back(Json{{"frequency_hz", label.frequency.value()},
@@ -124,6 +131,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"meta", json_io::toJson(session.meta)},
         {"config", json_io::toJson(session.config)},
         {"traces", std::move(traces)},
+        {"references", std::move(references)},
         {"results", std::move(results)},
         {"labels", std::move(labels)},
         {"reference_lines", std::move(referenceLines)},
@@ -179,6 +187,22 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
                 return std::unexpected(parsed.error());
             }
             session.traces.push_back(std::move(*parsed));
+        }
+    }
+    if (document.contains("references") && document.at("references").is_array()) {
+        for (const auto& entry : document.at("references")) {
+            if (!entry.is_object() || !entry.contains("trace")) {
+                return fail(ErrorCode::ParseFailure, "a reference trace has no trace");
+            }
+            auto parsed = json_io::traceFromJson(entry.at("trace"));
+            if (!parsed) {
+                return std::unexpected(parsed.error());
+            }
+            session.references.push_back(
+                ReferenceTrace{.trace = std::move(*parsed),
+                               .source = entry.value("source", std::string{}),
+                               .colour = entry.value("colour", std::string{}),
+                               .visible = entry.value("visible", true)});
         }
     }
     if (document.contains("results") && document.at("results").is_array()) {
@@ -371,7 +395,8 @@ Status SessionSerializer::save(const Session& session, const QString& path)
     const auto status = writeFileAtomically(path, toJson(session));
     if (status) {
         qCInfo(lcSession) << "session saved to" << path << "-" << session.traces.size() << "traces,"
-                          << session.results.size() << "results";
+                          << session.results.size() << "results," << session.references.size()
+                          << "references";
     }
     return status;
 }

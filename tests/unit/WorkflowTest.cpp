@@ -44,12 +44,14 @@
 #include <QFrame>
 #include <QHostAddress>
 #include <QImage>
+#include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
@@ -156,6 +158,7 @@ private slots:
     void labelsAreDraggedOnTheGraph();
     void anAmbientScanMarksThePointsItExplains();
     void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
+    void referencesAreRenamedAndSavedWithTheSession();
     void liveFollowsTheZoom();
     void theCulpritClockIsNamed();
     void theFixJournalFollowsTheRuns();
@@ -701,6 +704,148 @@ void WorkflowTest::anAmbientScanMarksThePointsItExplains()
     for (const auto& point : results->points()) {
         QVERIFY(!point.ambient);
     }
+}
+
+void WorkflowTest::referencesAreRenamedAndSavedWithTheSession()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("references.json"));
+    QVERIFY(SessionSerializer::save(Session::createNew("test"), path).has_value());
+
+    ui::MainWindow window;
+    window.openSessionFile(path);
+    auto* traces = window.findChild<ui::TracesDock*>();
+    auto* list = window.findChild<QListWidget*>(QStringLiteral("referenceTraces"));
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    QVERIFY(traces != nullptr && list != nullptr && plot != nullptr);
+    QVERIFY(!window.windowTitle().contains(QLatin1Char('*')));
+
+    Trace trace;
+    trace.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(130)}, 5);
+    trace.amplitudes = {30.0, 41.5, 38.0, 35.0, 33.0};
+    trace.label = "Measurement 14:02";
+    traces->addReference(trace, QStringLiteral("Kept from the measurement on screen"));
+    trace.label = "Measurement 14:10";
+    trace.amplitudes = {29.0, 36.0, 37.0, 34.0, 31.0};
+    traces->addReference(trace, QStringLiteral("Kept from the measurement on screen"));
+    // Every change is the session's at once, and unsaved until saved.
+    QCOMPARE(window.session().references.size(), std::size_t{2});
+    QVERIFY(window.windowTitle().contains(QLatin1Char('*')));
+
+    // Double-click to rename: the name asked for is the reference's own.
+    QTimer::singleShot(0, &window, [] {
+        auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog != nullptr);
+        QCOMPARE(dialog->textValue(), QStringLiteral("Measurement 14:02"));
+        dialog->setTextValue(QStringLiteral("DUT off, ferrite"));
+        dialog->accept();
+    });
+    emit list->itemDoubleClicked(list->item(0));
+    QCOMPARE(list->item(0)->text(), QStringLiteral("DUT off, ferrite"));
+    // From the right-click menu too, through its Rename entry.
+    list->setCurrentRow(1);
+    QTimer::singleShot(0, &window, [] {
+        auto* menu = qobject_cast<QMenu*>(QApplication::activePopupWidget());
+        QVERIFY(menu != nullptr);
+        QAction* rename = nullptr;
+        for (auto* action : menu->actions()) {
+            if (action->text().startsWith(QStringLiteral("Rename"))) {
+                rename = action;
+            }
+        }
+        QVERIFY(rename != nullptr && rename->isEnabled());
+        QTimer::singleShot(0, [] {
+            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog != nullptr);
+            dialog->setTextValue(QStringLiteral("DUT on, ferrite"));
+            dialog->accept();
+        });
+        menu->setActiveAction(rename);
+        rename->trigger();
+        menu->close();
+    });
+    emit list->customContextMenuRequested(list->visualItemRect(list->item(1)).center());
+    QVERIFY(waitUntil([&] { return list->item(1)->text() == QStringLiteral("DUT on, ferrite"); },
+                      5000));
+    // A name cannot be empty.
+    QVERIFY(!traces->renameReference(0, QStringLiteral("   ")));
+    // The legend uses the new names.
+    const auto overlays = traces->overlaySeries();
+    QCOMPARE(overlays.size(), 2);
+    QCOMPARE(overlays[0].label, QStringLiteral("DUT off, ferrite"));
+    // Hidden ones are saved too, as hidden.
+    list->item(1)->setCheckState(Qt::Unchecked);
+
+    QVERIFY(QMetaObject::invokeMethod(&window, "saveSession", Qt::DirectConnection));
+    QVERIFY(!window.windowTitle().contains(QLatin1Char('*')));
+
+    // Opened again, in another window: every reference is back as it was.
+    const auto saved = SessionSerializer::load(path);
+    QVERIFY(saved.has_value());
+    QCOMPARE(saved->references.size(), std::size_t{2});
+    ui::MainWindow reopened;
+    reopened.openSessionFile(path);
+    auto* restored = reopened.findChild<QListWidget*>(QStringLiteral("referenceTraces"));
+    QVERIFY(restored != nullptr);
+    QCOMPARE(restored->count(), 2);
+    QCOMPARE(restored->item(0)->text(), QStringLiteral("DUT off, ferrite"));
+    QCOMPARE(restored->item(1)->text(), QStringLiteral("DUT on, ferrite"));
+    QCOMPARE(restored->item(0)->checkState(), Qt::Checked);
+    QCOMPARE(restored->item(1)->checkState(), Qt::Unchecked);
+    QCOMPARE(reopened.findChild<ui::TracesDock*>()->references()[1].trace.amplitudes,
+             trace.amplitudes);
+    // Opening a session is not a change.
+    QVERIFY(!reopened.windowTitle().contains(QLatin1Char('*')));
+    // A new session starts without them.
+    QTimer::singleShot(0, &reopened, [] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            box->button(QMessageBox::Discard) != nullptr
+                ? box->button(QMessageBox::Discard)->click()
+                : box->accept();
+        }
+    });
+    QVERIFY(QMetaObject::invokeMethod(&reopened, "newSession", Qt::DirectConnection));
+    QCOMPARE(restored->count(), 0);
+
+    // Live's max hold on the graph, never kept by hand, is in the file too.
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* live = window.findChild<QAction*>(QStringLiteral("actionLive"));
+    auto* maxHold = window.findChild<QAction*>(QStringLiteral("actionMaxHold"));
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    QVERIFY(instruments != nullptr && config != nullptr && live != nullptr && maxHold != nullptr);
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return live->isEnabled(); }, 10000));
+    auto run = config->configuration();
+    run.span = FrequencyRange{megahertz(100), megahertz(120)};
+    config->setConfiguration(run);
+    maxHold->setChecked(true);
+    live->setChecked(true);
+    QVERIFY(waitUntil([&] { return plot->seriesIds().contains(QStringLiteral("trace:maxhold")); },
+                      30000));
+    live->setChecked(false);
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 30000));
+    QVERIFY(QMetaObject::invokeMethod(&window, "saveSession", Qt::DirectConnection));
+    const auto withLive = SessionSerializer::load(path);
+    QVERIFY(withLive.has_value());
+    QVERIFY(withLive->references.size() >= 3);
+    const bool heldSaved =
+        std::any_of(withLive->references.begin(), withLive->references.end(), [](const auto& r) {
+            return r.trace.label.starts_with("Max hold, ");
+        });
+    QVERIFY(heldSaved);
+    // Saving again does not keep it a second time.
+    const auto count = withLive->references.size();
+    QVERIFY(QMetaObject::invokeMethod(&window, "saveSession", Qt::DirectConnection));
+    QCOMPARE(SessionSerializer::load(path)->references.size(), count);
 }
 
 void WorkflowTest::liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked()

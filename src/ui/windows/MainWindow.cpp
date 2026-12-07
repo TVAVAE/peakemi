@@ -1286,6 +1286,13 @@ void MainWindow::createDocks()
     });
     connect(
         m_tracesDock, &TracesDock::liveDifferenceChanged, this, &MainWindow::applyLiveDifference);
+    // Every reference is part of the session, so a save keeps what is on the
+    // graph: added, removed, renamed, shown or hidden, the session follows.
+    connect(m_tracesDock, &TracesDock::referencesChanged, this, [this] {
+        m_session.references = m_tracesDock->references();
+        m_dirty = true;
+        updateWindowTitle();
+    });
     connect(m_tracesDock, &TracesDock::overlaysChanged, this, [this] {
         if (m_differenceReference) {
             return; // the references stay hidden while Live is shown as a difference
@@ -3931,6 +3938,8 @@ void MainWindow::newSession()
     m_session = Session::createNew(std::string{ProjectVersion});
     m_session.config = m_configDock->configuration();
     m_sessionPath.clear();
+    // The references belong to the session they were saved with.
+    m_tracesDock->setReferences({});
     refreshCatchStatus();
     m_resultsDock->clear();
     m_liveTrace.reset();
@@ -3980,6 +3989,7 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
     m_session = std::move(session);
     m_sessionPath = path;
     m_dirty = path.isEmpty();
+    m_tracesDock->setReferences(m_session.references);
     refreshCatchStatus();
 
     m_configDock->setConfiguration(m_session.config);
@@ -4039,11 +4049,41 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
     updateWindowTitle();
 }
 
+void MainWindow::keepLiveTracesForSave()
+{
+    const auto shown = m_plot->seriesIds();
+    std::vector<std::pair<Trace, QString>> live;
+    if (m_maxHold && !m_maxHold->isEmpty() && shown.contains(QStringLiteral("trace:maxhold"))) {
+        live.emplace_back(*m_maxHold, tr("Kept from Live when the session was saved"));
+    }
+    if (m_liveTrace && !m_liveTrace->isEmpty() && shown.contains(QStringLiteral("trace:live"))) {
+        live.emplace_back(*m_liveTrace, tr("Live's last sweep, kept when the session was saved"));
+    }
+    const auto kept = m_tracesDock->references();
+    const auto time = QDateTime::currentDateTime().toString(QStringLiteral("HH:mm:ss"));
+    for (auto& [trace, source] : live) {
+        const bool already =
+            std::any_of(kept.begin(), kept.end(), [&trace](const ReferenceTrace& reference) {
+                return reference.trace.axis == trace.axis &&
+                       reference.trace.amplitudes == trace.amplitudes;
+            });
+        if (already) {
+            continue;
+        }
+        const auto name = trace.label.empty() ? tr("Live") : QString::fromStdString(trace.label);
+        trace.label = tr("%1, %2").arg(name, time).toStdString();
+        m_tracesDock->addReference(std::move(trace), source);
+        log(tr("%1 kept as a reference, so the saved session has it.").arg(name));
+    }
+}
+
 bool MainWindow::saveSession()
 {
     if (m_sessionPath.isEmpty()) {
         return saveSessionAs();
     }
+    keepLiveTracesForSave();
+    m_session.references = m_tracesDock->references();
     m_session.meta.modifiedAt = std::chrono::system_clock::now();
     if (auto status = SessionSerializer::save(m_session, m_sessionPath); !status) {
         QMessageBox::warning(

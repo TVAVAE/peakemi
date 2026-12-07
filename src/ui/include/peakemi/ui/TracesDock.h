@@ -1,5 +1,6 @@
 #pragma once
 
+#include <peakemi/core/Session.h>
 #include <peakemi/core/Trace.h>
 #include <peakemi/ui/IPlotBackend.h>
 
@@ -46,12 +47,24 @@ public:
 
     [[nodiscard]] int referenceCount() const { return static_cast<int>(m_entries.size()); }
 
+    /// Every reference, in order, with its name, source, colour and tick:
+    /// what the session saves.
+    [[nodiscard]] std::vector<ReferenceTrace> references() const;
+    /// Replace the references with @p references -- a session opened, or a
+    /// new one -- without reporting it as a change.
+    void setReferences(const std::vector<ReferenceTrace>& references);
+    /// Rename the reference in @p row; an empty name is refused.
+    bool renameReference(int row, const QString& name);
+
     /// The reference Live is shown against -- live minus it -- if one is chosen.
     [[nodiscard]] std::optional<Trace> differenceReference() const;
     [[nodiscard]] QString differenceName() const;
 
 signals:
     void overlaysChanged();
+    /// A reference was added, removed, renamed, shown or hidden: the session
+    /// has changed.
+    void referencesChanged();
     void statusMessage(const QString& message);
     /// Live minus a reference was switched on or off, or its reference changed.
     void liveDifferenceChanged();
@@ -74,6 +87,10 @@ private:
     void currentToField();
     void exportSelected();
     void removeSelected();
+    void renameSelected();
+    void showContextMenu(const QPoint& position);
+    /// The references changed: redraw them, and tell the session.
+    void changed();
     void toggleDifference(bool on);
     void refreshList();
     void updateEnabledState();

@@ -148,6 +148,9 @@ private:
     /// Clear the held acquisition without changing any kept reference.
     void resetHeldTrace();
     void captureScriptSweep(const Trace& trace);
+    /// Live's last sweep and its max hold, while on the graph and not yet
+    /// kept, added to the references so a save has everything shown.
+    void keepLiveTracesForSave();
     void runDutComparisonTemplate();
     [[nodiscard]] Status loadDutComparison(const QString& directory);
     void showDutComparison(Trace off, Trace on, bool store);

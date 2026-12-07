@@ -15,8 +15,10 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPainter>
 #include <QPixmap>
@@ -93,6 +95,15 @@ TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
     m_list = new QListWidget{content};
     m_list->setObjectName(QStringLiteral("referenceTraces"));
     m_list->setSelectionMode(QAbstractItemView::ExtendedSelection);
+    m_list->setContextMenuPolicy(Qt::CustomContextMenu);
+    m_list->setToolTip(tr("Double-click or F2 to rename; right-click for more"));
+    connect(m_list, &QListWidget::customContextMenuRequested, this, &TracesDock::showContextMenu);
+    connect(m_list, &QListWidget::itemDoubleClicked, this, [this](QListWidgetItem* item) {
+        if (item != nullptr) {
+            m_list->setCurrentItem(item);
+            renameSelected();
+        }
+    });
     layout->addWidget(m_list, 1);
     connect(m_list, &QListWidget::itemChanged, this, [this](QListWidgetItem* item) {
         if (m_updating || item == nullptr) {
@@ -101,7 +112,7 @@ TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
         const auto row = static_cast<std::size_t>(m_list->row(item));
         if (row < m_entries.size()) {
             m_entries[row].visible = item->checkState() == Qt::Checked;
-            emit overlaysChanged();
+            changed();
         }
     });
     connect(m_list, &QListWidget::itemSelectionChanged, this, &TracesDock::updateEnabledState);
@@ -172,6 +183,9 @@ TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
     auto* removeKey = new QShortcut{QKeySequence::Delete, m_list};
     removeKey->setContext(Qt::WidgetShortcut);
     connect(removeKey, &QShortcut::activated, this, &TracesDock::removeSelected);
+    auto* renameKey = new QShortcut{QKeySequence{Qt::Key_F2}, m_list};
+    renameKey->setContext(Qt::WidgetShortcut);
+    connect(renameKey, &QShortcut::activated, this, &TracesDock::renameSelected);
     // Ticking a reference picks it too, so Remove and Export act on it.
     connect(m_list, &QListWidget::itemClicked, this, [this](QListWidgetItem* item) {
         if (item != nullptr && !item->isSelected()) {
@@ -199,7 +213,7 @@ void TracesDock::addReference(Trace trace, const QString& source)
 {
     m_entries.push_back(Entry{.trace = std::move(trace), .source = source, .colour = nextColour()});
     refreshList();
-    emit overlaysChanged();
+    changed();
 }
 
 int TracesDock::upsertReference(Trace trace, const QString& source)
@@ -210,12 +224,121 @@ int TracesDock::upsertReference(Trace trace, const QString& source)
             entry.trace = std::move(trace);
             entry.source = source;
             refreshList();
-            emit overlaysChanged();
+            changed();
             return row;
         }
     }
     addReference(std::move(trace), source);
     return referenceCount() - 1;
+}
+
+void TracesDock::changed()
+{
+    emit overlaysChanged();
+    emit referencesChanged();
+}
+
+std::vector<ReferenceTrace> TracesDock::references() const
+{
+    std::vector<ReferenceTrace> references;
+    references.reserve(m_entries.size());
+    for (const auto& entry : m_entries) {
+        references.push_back(ReferenceTrace{.trace = entry.trace,
+                                            .source = entry.source.toStdString(),
+                                            .colour = entry.colour.name().toStdString(),
+                                            .visible = entry.visible});
+    }
+    return references;
+}
+
+void TracesDock::setReferences(const std::vector<ReferenceTrace>& references)
+{
+    m_entries.clear();
+    const bool differenceShown = m_differenceRow.has_value();
+    m_differenceRow.reset();
+    for (const auto& reference : references) {
+        QColor colour{QString::fromStdString(reference.colour)};
+        m_entries.push_back(Entry{.trace = reference.trace,
+                                  .source = qs(reference.source),
+                                  .colour = colour.isValid() ? colour : nextColour(),
+                                  .visible = reference.visible});
+    }
+    refreshList();
+    emit overlaysChanged();
+    if (differenceShown) {
+        emit liveDifferenceChanged();
+    }
+}
+
+bool TracesDock::renameReference(int row, const QString& name)
+{
+    const auto trimmed = name.trimmed();
+    if (row < 0 || row >= referenceCount() || trimmed.isEmpty()) {
+        return false;
+    }
+    auto& entry = m_entries[static_cast<std::size_t>(row)];
+    if (qs(entry.trace.label) == trimmed) {
+        return true;
+    }
+    entry.trace.label = trimmed.toStdString();
+    refreshList();
+    m_list->setCurrentRow(row);
+    changed();
+    if (m_differenceRow && *m_differenceRow == static_cast<std::size_t>(row)) {
+        emit liveDifferenceChanged(); // its name is in the Live curve's label
+    }
+    return true;
+}
+
+void TracesDock::renameSelected()
+{
+    const auto selected = m_list->selectedItems();
+    if (selected.size() != 1) {
+        return;
+    }
+    const int row = m_list->row(selected.front());
+    if (row < 0 || row >= referenceCount()) {
+        return;
+    }
+    bool ok = false;
+    const auto name =
+        QInputDialog::getText(this,
+                              tr("Rename reference"),
+                              tr("Name, as shown in the list, the legend and the report:"),
+                              QLineEdit::Normal,
+                              qs(m_entries[static_cast<std::size_t>(row)].trace.label),
+                              &ok);
+    if (ok && !renameReference(row, name)) {
+        QMessageBox::warning(this, tr("Rename reference"), tr("A reference needs a name."));
+    }
+}
+
+void TracesDock::showContextMenu(const QPoint& position)
+{
+    auto* item = m_list->itemAt(position);
+    if (item == nullptr) {
+        return;
+    }
+    if (!item->isSelected()) {
+        m_list->setCurrentItem(item);
+    }
+    const bool single = m_list->selectedItems().size() == 1;
+    QMenu menu{this};
+    auto* rename = menu.addAction(tr("Rename…"), this, &TracesDock::renameSelected);
+    rename->setShortcut(QKeySequence{Qt::Key_F2});
+    rename->setEnabled(single);
+    menu.addAction(tr("Export CSV…"), this, &TracesDock::exportSelected)->setEnabled(single);
+    if (single) {
+        auto* difference = menu.addAction(tr("Live − this reference"));
+        difference->setCheckable(true);
+        difference->setChecked(m_differenceRow &&
+                               *m_differenceRow == static_cast<std::size_t>(m_list->row(item)));
+        connect(difference, &QAction::toggled, this, &TracesDock::toggleDifference);
+    }
+    menu.addSeparator();
+    auto* remove = menu.addAction(tr("Remove"), this, &TracesDock::removeSelected);
+    remove->setShortcut(QKeySequence::Delete);
+    menu.exec(m_list->viewport()->mapToGlobal(position));
 }
 
 void TracesDock::showDifferenceTo(int row)
@@ -344,7 +467,7 @@ void TracesDock::loadReferences()
     }
     if (!paths.isEmpty()) {
         refreshList();
-        emit overlaysChanged();
+        changed();
     }
 }
 
@@ -549,7 +672,7 @@ void TracesDock::removeSelected()
         }
     }
     refreshList();
-    emit overlaysChanged();
+    changed();
     if (differenceGone) {
         emit liveDifferenceChanged();
     }

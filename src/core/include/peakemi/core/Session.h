@@ -85,11 +85,27 @@ struct AnalyzerScreen
     friend bool operator==(const AnalyzerScreen&, const AnalyzerScreen&) = default;
 };
 
+/// A trace kept beside the measurement to compare with: an earlier session, a
+/// trace loaded from CSV, the max hold before a fix, the result of trace math.
+/// Its name is the trace's label.
+struct ReferenceTrace
+{
+    Trace trace;
+    std::string source; ///< where it came from, as the Traces panel says
+    std::string colour; ///< "#rrggbb", as drawn; empty picks one
+    bool visible{true}; ///< ticked in the Traces panel
+
+    friend bool operator==(const ReferenceTrace&, const ReferenceTrace&) = default;
+};
+
 struct Session
 {
     SessionMeta meta;
     RunConfiguration config;
     std::vector<Trace> traces;
+    /// The Traces panel's references, in its order: saved with the session so
+    /// that everything on the graph is in the file.
+    std::vector<ReferenceTrace> references;
     std::vector<MeasurementPoint> results;
     std::vector<GraphLabel> labels;
     /// Display and frequency lines drawn on the graph and in the report.
