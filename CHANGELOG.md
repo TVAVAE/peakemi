@@ -9,7 +9,11 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.15.0] – 2026-12-07
+
+PeakEmi picks up where you left off -- the analyzer reconnects, unsaved work survives a crash --
+and Live is fast: 30 MHz to 1 GHz in one sweep instead of nine. An overload comes with its fix,
+Ctrl+Z undoes a settings change, and Save asks nothing for a new session.
 
 ### Added
 
