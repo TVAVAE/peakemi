@@ -330,6 +330,10 @@ QToolButton#primaryToolButton:pressed { background: @accentPressed; }
 QToolButton#primaryToolButton:disabled { background: @header; color: @muted; border-color: @border; }
 
 QFrame#liveZoomBanner { background: @accent; border: none; }
+QFrame#overloadBanner { background: @failTint; border: none; border-bottom: 1px solid @fail; }
+QFrame#overloadBanner QLabel { color: @fail; font-weight: 600; padding: 3px 0; }
+QFrame#overloadBanner QToolButton { color: @fail; background: transparent; border: 1px solid @fail; border-radius: 4px; padding: 2px 10px; }
+QFrame#overloadBanner QToolButton:hover { background: @hover; }
 QToolButton#updateAvailableButton { background: @accent; color: @accentText; border: none; border-radius: 4px; padding: 1px 10px; font-weight: 600; }
 QToolButton#updateAvailableButton:hover { background: @accentHover; }
 QFrame#liveZoomBanner QLabel { color: @accentText; font-weight: 600; padding: 3px 0; }
@@ -361,12 +365,14 @@ QTabBar::tab:hover:!selected { background: @hover; color: @text; }
 
 QStatusBar { background: @header; color: @muted; border-top: 1px solid @border; }
 QStatusBar::item { border: none; }
-QLabel#instrumentStatus { color: @muted; padding: 0 6px; }
+QToolButton#instrumentStatus { color: @muted; background: transparent; border: none; border-radius: 4px; padding: 1px 8px; }
+QToolButton#instrumentStatus:hover { background: @hover; }
 QToolButton#instrumentButton { padding: 4px 22px 4px 10px; }
 QToolButton#instrumentButton[state="connected"] { background: @passTint; color: @pass; border-color: @passTint; font-weight: 600; }
 QToolButton#instrumentButton[state="ready"] { color: @accent; border-color: @accent; }
 QDockWidget#tracesDock, QDockWidget#resultsDock, QDockWidget#logDock { border: none; }
-QLabel#instrumentStatus[state="connected"] { color: @pass; font-weight: 600; }
+QToolButton#instrumentStatus[state="connected"] { color: @pass; font-weight: 600; }
+QToolButton#instrumentStatus[state="busy"] { color: @accent; font-weight: 600; }
 QLabel#phaseStatus { background: @hover; color: @text; border-radius: 9px; padding: 1px 10px; margin: 2px 4px; }
 QLabel#phaseStatus[phase="running"] { background: @accent; color: @accentText; }
 QLabel#phaseStatus[phase="finished"] { background: @passTint; color: @pass; font-weight: 600; }

@@ -22,6 +22,7 @@
 #include <peakemi/ui/PainterPlotBackend.h>
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/RunConfigDock.h>
+#include <peakemi/ui/RunController.h>
 #include <peakemi/ui/RunHistoryDialog.h>
 #include <peakemi/ui/ScriptServer.h>
 #include <peakemi/ui/SessionPlot.h>
@@ -179,6 +180,11 @@ private slots:
     void theWholeTestPlanRunsTestByTest();
     void theAnalyzerScreenIsKeptWithTheSession();
     void theAnalyzerIsResetFromTheBenchMenu();
+    void theLastAnalyzerIsConnectedAgainAtStart();
+    void aStartUpConnectThatFailsIsOnlyLogged();
+    void theOverloadBannerFixesTheSettingsInOneClick();
+    void unsavedWorkIsOfferedBackAfterACrash();
+    void recentSessionsAndDroppedLimitsAndSetUps();
     void theRunHistoryShowsTheMarginOverTime();
     void aNearFieldMapIsBuiltSpotBySpot();
     void aZoomedTraceStaysOneLine();
@@ -1868,6 +1874,228 @@ void WorkflowTest::theAnalyzerIsResetFromTheBenchMenu()
     QCOMPARE(asked, QStringLiteral("resetAnalyzerQuestion"));
     QVERIFY(waitUntil(
         [&] { return logDock->logText().contains(QStringLiteral("back at its default")); }, 10000));
+}
+
+namespace {
+/// Click the button saying @p text on the next modal box, once it is up;
+/// the box's object name goes into @p seen.
+void answerNextBox(QWidget* context, const QString& text, QString* seen)
+{
+    QTimer::singleShot(0, context, [text, seen] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (box == nullptr) {
+            return;
+        }
+        if (seen != nullptr) {
+            *seen = box->objectName();
+        }
+        for (auto* button : box->buttons()) {
+            if (button->text() == text) {
+                button->click();
+                return;
+            }
+        }
+        box->reject();
+    });
+}
+
+const TransportDescriptor SimulatedAnalyzer{.kind = TransportKind::Simulated,
+                                            .address = "simulated",
+                                            .port = 0,
+                                            .baudRate = 0,
+                                            .terminator = "\n",
+                                            .defaultTimeout = std::chrono::milliseconds{1000}};
+} // namespace
+
+void WorkflowTest::theLastAnalyzerIsConnectedAgainAtStart()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    QSettings{}.remove(QStringLiteral("connection"));
+    {
+        ui::MainWindow first;
+        auto* instruments = first.findChild<ui::InstrumentDock*>();
+        auto* start = first.findChild<QAction*>(QStringLiteral("actionStartRun"));
+        QVERIFY(instruments != nullptr && start != nullptr);
+        emit instruments->connectRequested(SimulatedAnalyzer, QString{});
+        QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+    }
+    QCOMPARE(QSettings{}.value(QStringLiteral("connection/last/kind")).toString(),
+             QStringLiteral("simulated"));
+
+    ui::MainWindow window;
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    auto* badge = window.findChild<QToolButton*>(QStringLiteral("instrumentStatus"));
+    QVERIFY(start != nullptr && badge != nullptr);
+    QVERIFY2(badge->text().contains(QStringLiteral("connect")), qPrintable(badge->text()));
+    window.reconnectLastAnalyzer();
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+    // The badge says what is connected, that it is idle, and the span.
+    QVERIFY2(badge->text().contains(QStringLiteral("Ready")), qPrintable(badge->text()));
+    QVERIFY2(badge->text().contains(QStringLiteral("MHz")), qPrintable(badge->text()));
+
+    // Switched off: a new window stays unconnected.
+    auto* reconnect = window.findChild<QAction*>(QStringLiteral("actionReconnectAtStart"));
+    QVERIFY(reconnect != nullptr && reconnect->isChecked());
+    reconnect->setChecked(false);
+    ui::MainWindow off;
+    auto* offStart = off.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    off.reconnectLastAnalyzer();
+    QTest::qWait(300);
+    QVERIFY(!offStart->isEnabled());
+    reconnect->setChecked(true);
+}
+
+void WorkflowTest::aStartUpConnectThatFailsIsOnlyLogged()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    QTcpServer closed;
+    QVERIFY(closed.listen(QHostAddress::LocalHost, 0));
+    const auto port = closed.serverPort();
+    closed.close();
+    {
+        QSettings settings;
+        settings.beginGroup(QStringLiteral("connection/last"));
+        settings.setValue(QStringLiteral("kind"), QStringLiteral("tcp"));
+        settings.setValue(QStringLiteral("address"), QStringLiteral("127.0.0.1"));
+        settings.setValue(QStringLiteral("port"), port);
+        settings.setValue(QStringLiteral("timeoutMs"), 500);
+        settings.setValue(QStringLiteral("driver"), QString{});
+    }
+    ui::MainWindow window;
+    auto* logDock = window.findChild<ui::LogDock*>();
+    QVERIFY(logDock != nullptr);
+    // Whatever box might come up is recorded and closed.
+    QString boxSeen;
+    QTimer watcher;
+    connect(&watcher, &QTimer::timeout, &window, [&boxSeen] {
+        if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+            boxSeen = box->text();
+            box->reject();
+        }
+    });
+    watcher.start(50);
+    window.reconnectLastAnalyzer();
+    QVERIFY(waitUntil(
+        [&] { return logDock->logText().contains(QStringLiteral("did not connect")); }, 15000));
+    QVERIFY2(boxSeen.isEmpty(), qPrintable(boxSeen));
+    QSettings{}.remove(QStringLiteral("connection"));
+}
+
+void WorkflowTest::theOverloadBannerFixesTheSettingsInOneClick()
+{
+    ui::MainWindow window;
+    window.show();
+    auto* controller = window.findChild<ui::RunController*>();
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* banner = window.findChild<QFrame*>(QStringLiteral("overloadBanner"));
+    auto* raiseReference = window.findChild<QToolButton*>(QStringLiteral("overloadRaiseReference"));
+    auto* raiseAttenuation =
+        window.findChild<QToolButton*>(QStringLiteral("overloadRaiseAttenuation"));
+    QVERIFY(controller != nullptr && config != nullptr && banner != nullptr &&
+            raiseReference != nullptr && raiseAttenuation != nullptr);
+    QVERIFY(!banner->isVisible());
+
+    const double reference = config->configuration().refLevel.value();
+    emit controller->overloadDetected(QStringLiteral("The signal reached the reference level"));
+    QVERIFY(banner->isVisible());
+    raiseReference->click();
+    QCOMPARE(config->configuration().refLevel.value(), reference + 10.0);
+    QVERIFY(!banner->isVisible());
+
+    const double attenuation = config->configuration().attenuation.value();
+    emit controller->overloadDetected(QStringLiteral("The signal reached the reference level"));
+    raiseAttenuation->click();
+    QVERIFY(!config->configuration().automaticAttenuation);
+    QVERIFY(config->configuration().attenuation.value() >= attenuation + 10.0 - 1e-9 ||
+            config->configuration().attenuation.value() >= 20.0);
+}
+
+void WorkflowTest::unsavedWorkIsOfferedBackAfterACrash()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto original = directory.filePath(QStringLiteral("bench.json"));
+    const auto recovery = ui::MainWindow::recoveryPath();
+    QVERIFY(QDir{}.mkpath(QFileInfo{recovery}.absolutePath()));
+    auto left = Session::createNew("test");
+    left.meta.eutName = "Recovered EUT";
+    QVERIFY(SessionSerializer::save(left, recovery).has_value());
+    QSettings{}.setValue(QStringLiteral("recovery/path"), original);
+
+    ui::MainWindow window;
+    QString asked;
+    answerNextBox(&window, QStringLiteral("Restore"), &asked);
+    window.offerRecoveryAtStartup();
+    QCOMPARE(asked, QStringLiteral("recoveryQuestion"));
+    QCOMPARE(window.session().meta.eutName, std::string{"Recovered EUT"});
+    // Unsaved, and saved where it came from once it is saved.
+    QVERIFY(window.windowTitle().contains(QLatin1Char('*')));
+    QVERIFY(window.windowTitle().contains(QStringLiteral("bench.json")));
+
+    // Still unsaved, so it is kept aside again.
+    QFile::remove(recovery);
+    auto* timer = window.findChild<QTimer*>(QStringLiteral("recoveryTimer"));
+    QVERIFY(timer != nullptr);
+    timer->start(10);
+    QVERIFY(waitUntil([&] { return QFileInfo::exists(recovery); }, 5000));
+    timer->stop();
+
+    // Discarded: gone, and not offered again.
+    ui::MainWindow next;
+    answerNextBox(&next, QStringLiteral("Discard"), nullptr);
+    next.offerRecoveryAtStartup();
+    QVERIFY(!QFileInfo::exists(recovery));
+    QCOMPARE(next.session().meta.eutName, Session::createNew("test").meta.eutName);
+}
+
+void WorkflowTest::recentSessionsAndDroppedLimitsAndSetUps()
+{
+    QSettings{}.remove(QStringLiteral("recent"));
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto sessionPath = directory.filePath(QStringLiteral("morning.json"));
+    QVERIFY(SessionSerializer::save(Session::createNew("test"), sessionPath).has_value());
+
+    ui::MainWindow window;
+    window.openSessionFile(sessionPath);
+    QCOMPARE(QSettings{}.value(QStringLiteral("recent/sessions")).toStringList().value(0),
+             QFileInfo{sessionPath}.absoluteFilePath());
+    auto* recent = window.findChild<QMenu*>(QStringLiteral("menuRecent"));
+    QVERIFY(recent != nullptr);
+    emit recent->aboutToShow();
+    QVERIFY(!recent->actions().isEmpty());
+    QVERIFY2(recent->actions().first()->text().contains(QStringLiteral("morning.json")),
+             qPrintable(recent->actions().first()->text()));
+
+    // A limit line CSV dropped on the window is listed and ticked.
+    const auto limitPath = directory.filePath(QStringLiteral("bench-limit.csv"));
+    {
+        QFile limit{limitPath};
+        QVERIFY(limit.open(QIODevice::WriteOnly | QIODevice::Text));
+        limit.write("# name: Bench limit\n# unit: dBuV\nfrequency_hz,amplitude\n"
+                    "30000000,40\n1000000000,47\n");
+    }
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    QVERIFY(config != nullptr);
+    QVERIFY(dropFiles(&window, {limitPath}));
+    const auto hasLimit = [&] {
+        const auto limits = config->configuration().limits;
+        return std::any_of(limits.begin(), limits.end(), [](const LimitLine& line) {
+            return line.name == "Bench limit";
+        });
+    };
+    QVERIFY(waitUntil(hasLimit, 5000));
+
+    // A set-up dropped on the window goes into the library and is chosen.
+    TestSetup setup;
+    setup.id = "dropped-bench";
+    setup.name = "Dropped bench";
+    const auto setupPath = directory.filePath(QStringLiteral("dropped-bench.json"));
+    QVERIFY(TestSetupSerializer::save(setup, setupPath).has_value());
+    QVERIFY(dropFiles(&window, {setupPath}));
+    QVERIFY(waitUntil(
+        [&] { return window.session().setup && window.session().setup->name == "Dropped bench"; },
+        5000));
 }
 
 void WorkflowTest::theRunHistoryShowsTheMarginOverTime()

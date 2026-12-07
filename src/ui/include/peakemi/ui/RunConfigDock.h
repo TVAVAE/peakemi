@@ -35,12 +35,14 @@ public:
 
     void setEditingEnabled(bool enabled);
 
+    /// @p limit listed and ticked; one of the same name is replaced.
+    void addLimitLine(LimitLine limit);
+
 signals:
     void configurationChanged();
 
 private slots:
     void importLimitLine();
-    void addLimitLine(LimitLine limit);
     void importCorrectionTable();
     void removeSelectedCorrection();
     void newLimitLine();

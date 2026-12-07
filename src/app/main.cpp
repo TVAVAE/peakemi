@@ -80,7 +80,11 @@ int main(int argc, char* argv[])
     const auto positional = parser.positionalArguments();
     if (!positional.isEmpty()) {
         window.openSessionFile(positional.first());
+    } else {
+        // Unsaved work a crash left behind comes before a fresh start.
+        window.offerRecoveryAtStartup();
     }
+    window.reconnectLastAnalyzer();
 
     return QApplication::exec();
 }

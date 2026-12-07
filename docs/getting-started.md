@@ -117,6 +117,25 @@ everyday commands in view and group the rest:
 - Pause and Stop appear while a run is going. A command that needs the analyzer while it is not
   free says why and offers the way out: connect it, or stop Live and go on.
 
+## Picking up where you left off
+
+- **The analyzer connects itself.** At start-up PeakEmi connects the analyzer it was connected
+  to last time -- or the chosen set-up's -- and says so in the log. If it is not there, the
+  log says why, without a dialog; connect it with the instrument button when it is ready.
+  *Tools ▸ Connect the last analyzer at start-up* switches this off.
+- **The status bar says what the bench is doing**: the analyzer, whether it is ready, in Live
+  or measuring, and the span. A click on it does the next thing: connect, stop Live or the
+  run, or open the analyzer's settings.
+- **An overload comes with its fix.** When the signal reaches the reference level, a bar over
+  the graph says where, with *Reference level +10 dB* and *Attenuation +10 dB*; Live uses the
+  new setting from the next sweep.
+- **Unsaved work survives a crash.** While there is unsaved work, PeakEmi keeps a copy aside
+  every minute. After a crash it offers to restore it at the next start; a normal close or a
+  save removes the copy.
+- **Recent sessions** are under *File ▸ Open recent*. Files can be dropped on the window: a
+  session opens, a trace CSV becomes a reference, a limit line (JSON, or a CSV naming it with
+  `# name:`) is added and ticked, and a test set-up is added to the library and chosen.
+
 ## Headless
 
 `peakemi-cli` makes the same measurement from a script or a build server and returns the

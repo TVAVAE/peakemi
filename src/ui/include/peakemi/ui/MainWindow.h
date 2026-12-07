@@ -18,6 +18,7 @@
 #include <optional>
 
 class QAction;
+class QMenu;
 class QComboBox;
 class QTabWidget;
 class QDialog;
@@ -71,6 +72,15 @@ public:
     /// switched off in the Help menu. A newer one shows a button in the
     /// status bar; nothing is downloaded until it is asked for.
     void checkForUpdatesAtStartup();
+    /// At start-up: connect the analyzer PeakEmi was last connected to,
+    /// unless switched off in the Tools menu. A failure is said in the log
+    /// and the status bar, not in a dialog.
+    void reconnectLastAnalyzer();
+    /// At start-up: when PeakEmi did not close normally and left unsaved
+    /// work behind, offer to restore it.
+    void offerRecoveryAtStartup();
+    /// Where unsaved work is kept while PeakEmi runs, for after a crash.
+    [[nodiscard]] static QString recoveryPath();
     /// Help > Check for updates: says what it found, and offers a newer one.
     void checkForUpdates(bool quietly = false);
 
@@ -238,6 +248,27 @@ private:
     void refreshLimitChoice();
     void refreshInstrumentButton();
     void connectToBench();
+    /// The connection just made, kept for reconnecting at the next start.
+    void rememberConnection();
+    /// A connect that failed: a dialog, or a line in the log for the one
+    /// made at start-up.
+    void tellConnectFailed(QWidget* parent, const QString& title, const QString& text);
+    /// The overload banner's buttons: 10 dB more reference level, or 10 dB
+    /// more input attenuation, from the next sweep.
+    void relieveOverload(bool byAttenuation);
+    /// Unsaved work written aside every minute; removed once saved or closed.
+    void writeRecovery();
+    void discardRecovery();
+    /// The status bar's analyzer badge: what is connected, what it does, and
+    /// what a click on it does.
+    void refreshBenchBadge();
+    void clickBenchBadge();
+    /// File > Open recent.
+    void rememberRecent(const QString& path);
+    void fillRecentMenu();
+    /// A limit line or a set-up dropped on the window.
+    void openDroppedLimit(const QString& path);
+    void openDroppedSetup(const QString& path);
     /// The connected analyzer, or the run settings, kept in the selected set-up.
     void saveInstrumentToSetup();
     void saveRunSettingsToSetup();
@@ -351,7 +382,14 @@ private:
     QAction* m_aboutQtAction{nullptr};
     QAction* m_setupsAction{nullptr};
 
-    QLabel* m_instrumentStatus{nullptr};
+    QToolButton* m_instrumentStatus{nullptr};
+    /// The connect in progress is the one made at start-up: it fails quietly.
+    bool m_autoConnecting{false};
+    QFrame* m_overloadBanner{nullptr};
+    QLabel* m_overloadText{nullptr};
+    QTimer* m_recoveryTimer{nullptr};
+    QMenu* m_recentMenu{nullptr};
+    QAction* m_reconnectAtStartAction{nullptr};
     QLabel* m_cursorStatus{nullptr};
     QLabel* m_phaseStatus{nullptr};
     QProgressBar* m_progress{nullptr};

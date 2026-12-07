@@ -532,6 +532,9 @@ void MeasurementEngine::start()
                 settings = std::exchange(m_pendingLiveSettings, std::nullopt);
             }
             if (settings) {
+                // New settings, a new look: an overload still there with them
+                // is said again.
+                m_overloadReported = false;
                 m_config.span = settings->span;
                 m_config.phase1Points = settings->phase1Points;
                 m_config.phase1Detector = settings->phase1Detector;

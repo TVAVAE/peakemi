@@ -9,6 +9,26 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Added
+
+- **The last analyzer connects at start-up** -- or the chosen set-up's. A failure is said in
+  the log, not in a dialog. *Tools ▸ Connect the last analyzer at start-up* switches it off.
+- **Unsaved work survives a crash**: kept aside every minute while there is any, offered back
+  at the next start, removed on a normal close or a save.
+- **File ▸ Open recent**: the last eight sessions opened or saved.
+- **Limit lines and test set-ups can be dropped on the window**: a limit line is added and
+  ticked, a set-up is added to the library and chosen.
+
+### Changed
+
+- **An overload comes with its fix**: a bar over the graph says where the signal reached the
+  reference level, with *Reference level +10 dB* and *Attenuation +10 dB*. In Live the new
+  setting is used from the next sweep, and an overload still there is said again.
+- **The status bar's analyzer badge** says what is connected, whether it is ready, in Live or
+  measuring, and the span; a click connects, stops, or opens the analyzer's settings.
+
 ## [0.14.0] – 2026-12-07
 
 Every command is found by typing (Ctrl+K), the menus and the top bar are shorter, a command that

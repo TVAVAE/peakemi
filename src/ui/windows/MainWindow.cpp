@@ -3,6 +3,7 @@
 #include <peakemi/core/Comparison.h>
 #include <peakemi/core/LimitCatalogue.h>
 #include <peakemi/core/LimitEvaluator.h>
+#include <peakemi/core/LimitLineIo.h>
 #include <peakemi/core/Logging.h>
 #include <peakemi/core/MeasurementUncertainty.h>
 #include <peakemi/core/NoiseFloor.h>
@@ -205,6 +206,33 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     bannerLayout->addWidget(wholeSpan);
     m_liveZoomBanner->setVisible(false);
     centreLayout->addWidget(m_liveZoomBanner);
+    // Only there after an overload: what happened, and the fix in one click.
+    m_overloadBanner = new QFrame{centre};
+    m_overloadBanner->setObjectName(QStringLiteral("overloadBanner"));
+    auto* overloadLayout = new QHBoxLayout{m_overloadBanner};
+    overloadLayout->setContentsMargins(8, 2, 8, 2);
+    m_overloadText = new QLabel{m_overloadBanner};
+    m_overloadText->setObjectName(QStringLiteral("overloadText"));
+    m_overloadText->setWordWrap(true);
+    overloadLayout->addWidget(m_overloadText, 1);
+    auto* raiseReference = new QToolButton{m_overloadBanner};
+    raiseReference->setObjectName(QStringLiteral("overloadRaiseReference"));
+    raiseReference->setText(tr("Reference level +10 dB"));
+    connect(raiseReference, &QToolButton::clicked, this, [this] { relieveOverload(false); });
+    overloadLayout->addWidget(raiseReference);
+    auto* raiseAttenuation = new QToolButton{m_overloadBanner};
+    raiseAttenuation->setObjectName(QStringLiteral("overloadRaiseAttenuation"));
+    raiseAttenuation->setText(tr("Attenuation +10 dB"));
+    connect(raiseAttenuation, &QToolButton::clicked, this, [this] { relieveOverload(true); });
+    overloadLayout->addWidget(raiseAttenuation);
+    auto* dismissOverload = new QToolButton{m_overloadBanner};
+    dismissOverload->setObjectName(QStringLiteral("overloadDismiss"));
+    dismissOverload->setText(QStringLiteral("✕"));
+    dismissOverload->setToolTip(tr("Hide this; the settings stay as they are"));
+    connect(dismissOverload, &QToolButton::clicked, m_overloadBanner, &QWidget::hide);
+    overloadLayout->addWidget(dismissOverload);
+    m_overloadBanner->setVisible(false);
+    centreLayout->addWidget(m_overloadBanner);
     centreLayout->addWidget(m_plot, 1);
     setCentralWidget(centre);
     setAcceptDrops(true);
@@ -234,6 +262,12 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     });
 
     createActions();
+    // Unsaved work kept aside every minute, so a crash does not take it.
+    m_recoveryTimer = new QTimer{this};
+    m_recoveryTimer->setObjectName(QStringLiteral("recoveryTimer"));
+    m_recoveryTimer->setInterval(60000);
+    connect(m_recoveryTimer, &QTimer::timeout, this, &MainWindow::writeRecovery);
+    m_recoveryTimer->start();
     createMenus();
     // The panels first: the bar offers the test plan's switch.
     createDocks();
@@ -272,6 +306,8 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
         m_session.warnings.push_back(message.toStdString());
         statusBar()->showMessage(tr("Overload: %1").arg(message), 20000);
         m_plot->setOverloadWarning(true);
+        m_overloadText->setText(message);
+        m_overloadBanner->setVisible(true);
     });
     connect(m_controller, &RunController::screenCaptured, this, [this](const QByteArray& image) {
         AnalyzerScreen screen;
@@ -294,6 +330,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     });
     connect(m_controller, &RunController::analyzerPreset, this, [this] {
         m_plot->setOverloadWarning(false);
+        m_overloadBanner->setVisible(false);
         log(tr("The analyzer is back at its default settings. The next scan sets what it "
                "needs."));
         statusBar()->showMessage(tr("Analyzer reset"), 5000);
@@ -615,6 +652,16 @@ void MainWindow::createActions()
     connect(m_autoUpdateAction, &QAction::toggled, this, [](bool on) {
         QSettings{}.setValue(QStringLiteral("updates/checkAtStartup"), on);
     });
+    m_reconnectAtStartAction = new QAction{tr("Connect the last analyzer at start-up"), this};
+    m_reconnectAtStartAction->setObjectName(QStringLiteral("actionReconnectAtStart"));
+    m_reconnectAtStartAction->setCheckable(true);
+    m_reconnectAtStartAction->setChecked(
+        QSettings{}.value(QStringLiteral("connection/reconnectAtStart"), true).toBool());
+    m_reconnectAtStartAction->setStatusTip(
+        tr("At every start, connect the analyzer PeakEmi was connected to last time"));
+    connect(m_reconnectAtStartAction, &QAction::toggled, this, [](bool on) {
+        QSettings{}.setValue(QStringLiteral("connection/reconnectAtStart"), on);
+    });
     connect(m_updates, &UpdateChecker::updateAvailable, this, [this](const ReleaseInfo& release) {
         m_availableUpdate = release;
         m_updateButton->setText(tr("PeakEmi %1 is available").arg(release.version));
@@ -646,6 +693,9 @@ void MainWindow::createMenus()
     auto* fileMenu = menuBar()->addMenu(tr("&File"));
     fileMenu->addAction(m_newAction);
     fileMenu->addAction(m_openAction);
+    m_recentMenu = fileMenu->addMenu(tr("Open &recent"));
+    m_recentMenu->setObjectName(QStringLiteral("menuRecent"));
+    connect(m_recentMenu, &QMenu::aboutToShow, this, &MainWindow::fillRecentMenu);
     fileMenu->addAction(m_saveAction);
     fileMenu->addAction(m_saveAsAction);
     fileMenu->addSeparator();
@@ -928,6 +978,8 @@ void MainWindow::createMenus()
     viewMenu->addSeparator();
 
     auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));
+    toolsMenu->addAction(m_reconnectAtStartAction);
+    toolsMenu->addSeparator();
     auto* scripting = toolsMenu->addAction(tr("&Scripting interface"));
     scripting->setObjectName(QStringLiteral("actionScripting"));
     scripting->setCheckable(true);
@@ -1210,12 +1262,66 @@ void MainWindow::changeEvent(QEvent* event)
     QMainWindow::changeEvent(event);
 }
 
-void MainWindow::setInstrumentStatus(const QString& text, bool connected)
+void MainWindow::setInstrumentStatus(const QString& /*text*/, bool /*connected*/)
 {
-    m_instrumentStatus->setText(connected ? QStringLiteral("● %1").arg(text) : text);
-    m_instrumentStatus->setProperty(
-        "state", connected ? QStringLiteral("connected") : QStringLiteral("disconnected"));
+    refreshBenchBadge();
+}
+
+void MainWindow::refreshBenchBadge()
+{
+    if (m_instrumentStatus == nullptr || m_configDock == nullptr) {
+        return;
+    }
+    QString text;
+    QString tip;
+    QString state = QStringLiteral("connected");
+    if (!m_connected) {
+        text = tr("No analyzer · connect");
+        tip = tr("Click to connect the analyzer");
+        state = QStringLiteral("disconnected");
+    } else {
+        QString name = m_instrumentName;
+        if (name.isEmpty() && m_connectedTo) {
+            name = QString::fromStdString(m_connectedTo->displayName());
+        }
+        const auto span = m_live ? m_liveSpan : m_configDock->configuration().span;
+        const auto spanText = tr("%1–%2 MHz")
+                                  .arg(toMegahertz(span.start), 0, 'g', 6)
+                                  .arg(toMegahertz(span.stop), 0, 'g', 6);
+        if (m_live) {
+            text = tr("● %1 · Live · %2").arg(name, spanText);
+            tip = tr("Click to stop Live");
+            state = QStringLiteral("busy");
+        } else if (runInProgress()) {
+            text = tr("● %1 · Measuring · %2").arg(name, spanText);
+            tip = tr("Click to stop the run");
+            state = QStringLiteral("busy");
+        } else {
+            text = tr("● %1 · Ready · %2").arg(name, spanText);
+            tip = tr("Click for the analyzer settings");
+        }
+    }
+    m_instrumentStatus->setText(text);
+    m_instrumentStatus->setToolTip(tip);
+    m_instrumentStatus->setProperty("state", state);
     repolish(m_instrumentStatus);
+}
+
+void MainWindow::clickBenchBadge()
+{
+    if (!m_connected) {
+        connectToBench();
+        return;
+    }
+    if (m_live) {
+        m_liveAction->trigger();
+        return;
+    }
+    if (runInProgress()) {
+        m_abortAction->trigger();
+        return;
+    }
+    showAnalyzerSettings();
 }
 
 void MainWindow::updatePlotSettings()
@@ -1316,6 +1422,7 @@ void MainWindow::createDocks()
     connect(m_configDock, &RunConfigDock::configurationChanged, this, [this] {
         m_session.config = m_configDock->configuration();
         m_controller->setConfiguration(m_session.config);
+        refreshBenchBadge();
         // While a campaign test is selected, the run configuration is that test's.
         if (!m_loadingTest && m_campaignDock != nullptr) {
             m_campaignDock->setActiveTestConfiguration(m_session.config);
@@ -1473,9 +1580,14 @@ void MainWindow::createDocks()
 
 void MainWindow::createStatusBar()
 {
-    m_instrumentStatus = new QLabel{tr("No instrument connected"), this};
+    // What is connected, what it is doing, and one click to the next step:
+    // connect, stop, or its settings.
+    m_instrumentStatus = new QToolButton{this};
     m_instrumentStatus->setObjectName(QStringLiteral("instrumentStatus"));
+    m_instrumentStatus->setAutoRaise(true);
     m_instrumentStatus->setProperty("state", QStringLiteral("disconnected"));
+    m_instrumentStatus->setText(tr("No analyzer · connect"));
+    connect(m_instrumentStatus, &QToolButton::clicked, this, &MainWindow::clickBenchBadge);
     m_phaseStatus = new QLabel{phaseName(MeasurementEngine::Phase::Idle), this};
     m_phaseStatus->setObjectName(QStringLiteral("phaseStatus"));
     m_phaseStatus->setProperty("phase", QStringLiteral("idle"));
@@ -1552,6 +1664,7 @@ void MainWindow::updateActionStates()
                          m_phase == MeasurementEngine::Phase::Phase2Dwell ||
                          m_phase == MeasurementEngine::Phase::Paused;
 
+    refreshBenchBadge();
     m_startAction->setEnabled(m_connected && !running);
     m_liveAction->setEnabled(m_connected && (!running || m_live));
     m_pauseAction->setEnabled(running);
@@ -1614,6 +1727,19 @@ QString MainWindow::autosavePathFor(const QString& runId) const
     return directory + QStringLiteral("/run-") + runId + QStringLiteral(".peakemi.json");
 }
 
+void MainWindow::tellConnectFailed(QWidget* parent, const QString& title, const QString& text)
+{
+    if (std::exchange(m_autoConnecting, false)) {
+        // The start-up connect: said, not asked about.
+        log(tr("The analyzer used last time did not connect: %1 Connect it with the instrument "
+               "button when it is ready.")
+                .arg(QString{text}.replace(QLatin1Char('\n'), QLatin1Char(' '))));
+        statusBar()->showMessage(tr("The analyzer used last time did not connect."), 10000);
+        return;
+    }
+    QMessageBox::warning(parent, title, text);
+}
+
 void MainWindow::onConnectRequested(const TransportDescriptor& descriptor, const QString& driverId)
 {
     TransportPtr transport;
@@ -1630,15 +1756,14 @@ void MainWindow::onConnectRequested(const TransportDescriptor& descriptor, const
         // installed" are different problems with different fixes, and the
         // factory's diagnostic detail is not the place to explain either.
         if (descriptor.kind == TransportKind::UsbTmc && !hal::UsbTmcTransport::isSupported()) {
-            QMessageBox::information(
-                this,
-                tr("USB support not built in"),
-                tr("This build has no USBTMC transport. Configure PeakEmi with "
-                   "-DPEAKEMI_WITH_USBTMC=ON to talk to USB instruments."));
+            tellConnectFailed(this,
+                              tr("USB support not built in"),
+                              tr("This build has no USBTMC transport. Configure PeakEmi with "
+                                 "-DPEAKEMI_WITH_USBTMC=ON to talk to USB instruments."));
             return;
         }
         if (descriptor.kind == TransportKind::Visa && !hal::VisaTransport::isAvailable()) {
-            QMessageBox::information(
+            tellConnectFailed(
                 this,
                 tr("No VISA runtime"),
                 tr("No VISA runtime was found on this machine. PeakEmi talks to "
@@ -1647,7 +1772,7 @@ void MainWindow::onConnectRequested(const TransportDescriptor& descriptor, const
         }
         auto made = hal::makeTransport(descriptor);
         if (!made) {
-            QMessageBox::warning(
+            tellConnectFailed(
                 this, tr("Connection failed"), QString::fromStdString(made.error().message()));
             return;
         }
@@ -1662,23 +1787,23 @@ void MainWindow::onConnectRequested(const TransportDescriptor& descriptor, const
             // No identity yet: probe the endpoint, then match on the response.
             auto identity = hal::identifyEndpoint(descriptor, descriptor.defaultTimeout);
             if (!identity) {
-                QMessageBox::warning(this,
-                                     tr("Connection failed"),
-                                     tr("%1 did not answer *IDN?:\n%2")
-                                         .arg(QString::fromStdString(descriptor.displayName()),
-                                              QString::fromStdString(identity.error().message())));
+                tellConnectFailed(this,
+                                  tr("Connection failed"),
+                                  tr("%1 did not answer *IDN?:\n%2")
+                                      .arg(QString::fromStdString(descriptor.displayName()),
+                                           QString::fromStdString(identity.error().message())));
                 return;
             }
             created = registry.createBestMatch(*identity);
             if (!created) {
-                QMessageBox::warning(this,
-                                     tr("Select a driver"),
-                                     tr("%1\n\nChoose a driver manually in the instrument dock.")
-                                         .arg(QString::fromStdString(created.error().message())));
+                tellConnectFailed(this,
+                                  tr("Select a driver"),
+                                  tr("%1\n\nChoose a driver manually in the instrument dock.")
+                                      .arg(QString::fromStdString(created.error().message())));
                 return;
             }
         } else if (!created) {
-            QMessageBox::warning(
+            tellConnectFailed(
                 this, tr("Driver unavailable"), QString::fromStdString(created.error().message()));
             return;
         }
@@ -1701,6 +1826,8 @@ void MainWindow::onConnectionChanged(bool connected)
     refreshAnalyzerPanel();
     m_estimateTimer->start();
     if (connected) {
+        m_autoConnecting = false;
+        rememberConnection();
         m_configDock->applyCapabilities(m_controller->capabilities());
         m_instrumentDialog->close();
     } else {
@@ -3016,6 +3143,10 @@ void MainWindow::onProgress(int completed, int total, qint64 estimatedRemainingM
 
 void MainWindow::onRunFailed(const Error& error)
 {
+    if (m_autoConnecting && !m_connected) {
+        tellConnectFailed(this, tr("Connection failed"), QString::fromStdString(error.message()));
+        return;
+    }
     if (m_comparisonVerificationState == QLatin1String("running"))
         m_comparisonVerificationError = QString::fromStdString(error.message());
     if (m_scriptCaptureActive) {
@@ -4126,6 +4257,7 @@ void MainWindow::openSessionFile(const QString& path)
     }
 
     showSessionInWindow(std::move(*session), path);
+    rememberRecent(path);
     log(tr("Opened %1").arg(path));
 }
 
@@ -4238,6 +4370,8 @@ bool MainWindow::saveSession()
     }
     m_dirty = false;
     updateWindowTitle();
+    rememberRecent(m_sessionPath);
+    discardRecovery();
     // The folder is one the run history reads from now on.
     RunHistoryDialog::rememberFolder(QFileInfo{m_sessionPath}.absolutePath());
     log(tr("Session saved to %1").arg(m_sessionPath));
@@ -5443,6 +5577,58 @@ void MainWindow::installUpdate(const QString& installerPath)
 
 namespace {
 /// The local files among what is being dragged with @p suffix, e.g. "json".
+enum class DroppedJson : std::uint8_t
+{
+    Session,
+    Setup,
+    Limit
+};
+
+/// What a dropped JSON file is, by what it says it is: set-ups and sessions
+/// name their schema, a limit line is a list of points.
+[[nodiscard]] DroppedJson droppedJsonKind(const QString& path)
+{
+    QFile file{path};
+    if (!file.open(QIODevice::ReadOnly)) {
+        return DroppedJson::Session;
+    }
+    const auto object = QJsonDocument::fromJson(file.readAll()).object();
+    const auto schema = object.value(QStringLiteral("schema")).toString();
+    if (schema == QLatin1String("peakemi.setup")) {
+        return DroppedJson::Setup;
+    }
+    if (schema.isEmpty() && object.value(QStringLiteral("points")).isArray()) {
+        return DroppedJson::Limit;
+    }
+    return DroppedJson::Session;
+}
+
+/// A limit line CSV says so in its header comments (its name or standard)
+/// or its interpolation column; a trace CSV names its trace instead.
+[[nodiscard]] bool isLimitCsv(const QString& path)
+{
+    QFile file{path};
+    if (!file.open(QIODevice::ReadOnly | QIODevice::Text)) {
+        return false;
+    }
+    // A trace export carries its unit too, but names its trace.
+    for (int line = 0; line < 40 && !file.atEnd(); ++line) {
+        const auto text = QString::fromUtf8(file.readLine()).trimmed().toLower();
+        if (text.startsWith(QLatin1String("# trace:")) ||
+            text.startsWith(QLatin1String("# peakemi measurement export")))
+        {
+            return false;
+        }
+        if (text.startsWith(QLatin1String("# name:")) ||
+            text.startsWith(QLatin1String("# standard:")) ||
+            text.contains(QLatin1String("interpolation")))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 QStringList droppedFiles(const QMimeData* mime, QLatin1String suffix)
 {
     QStringList paths;
@@ -5460,6 +5646,285 @@ QStringList droppedFiles(const QMimeData* mime, QLatin1String suffix)
 }
 } // namespace
 
+void MainWindow::openDroppedLimit(const QString& path)
+{
+    auto limit = limit_io::load(path);
+    if (!limit) {
+        QMessageBox::warning(
+            this,
+            tr("Limit line"),
+            tr("%1 could not be read as a limit line:\n%2")
+                .arg(QFileInfo{path}.fileName(), QString::fromStdString(limit.error().message())));
+        return;
+    }
+    if (limit->name.empty()) {
+        limit->name = QFileInfo{path}.completeBaseName().toStdString();
+    }
+    const auto name = QString::fromStdString(limit->name);
+    m_configDock->addLimitLine(std::move(*limit));
+    log(tr("Limit line '%1' added and ticked.").arg(name));
+}
+
+void MainWindow::openDroppedSetup(const QString& path)
+{
+    auto setup = TestSetupSerializer::load(path);
+    if (!setup) {
+        QMessageBox::warning(
+            this,
+            tr("Test set-up"),
+            tr("%1 could not be read as a test set-up:\n%2")
+                .arg(QFileInfo{path}.fileName(), QString::fromStdString(setup.error().message())));
+        return;
+    }
+    // Kept in the library, so the top bar offers it from now on.
+    if (auto stored = SetupLibrary{setupLibraryDirectory()}.save(*setup); !stored) {
+        QMessageBox::warning(
+            this, tr("Test set-up"), QString::fromStdString(stored.error().message()));
+        return;
+    }
+    applySetupToSession(*setup, false);
+    log(tr("Set-up '%1' added to the library and chosen.")
+            .arg(QString::fromStdString(setup->name)));
+}
+
+void MainWindow::rememberRecent(const QString& path)
+{
+    if (path.isEmpty()) {
+        return;
+    }
+    constexpr qsizetype MaximumRecent = 8;
+    const auto absolute = QFileInfo{path}.absoluteFilePath();
+    QSettings settings;
+    auto recent = settings.value(QStringLiteral("recent/sessions")).toStringList();
+    recent.removeAll(absolute);
+    recent.prepend(absolute);
+    while (recent.size() > MaximumRecent) {
+        recent.removeLast();
+    }
+    settings.setValue(QStringLiteral("recent/sessions"), recent);
+}
+
+void MainWindow::fillRecentMenu()
+{
+    m_recentMenu->clear();
+    const auto recent = QSettings{}.value(QStringLiteral("recent/sessions")).toStringList();
+    if (recent.isEmpty()) {
+        m_recentMenu->addAction(tr("No sessions yet"))->setEnabled(false);
+        return;
+    }
+    int number = 0;
+    for (const auto& path : recent) {
+        const QFileInfo info{path};
+        auto* action = m_recentMenu->addAction(
+            tr("&%1  %2").arg(++number).arg(info.fileName()), this, [this, path] {
+                if (!QFileInfo::exists(path)) {
+                    QMessageBox::information(
+                        this,
+                        tr("Open recent"),
+                        tr("%1 is no longer there: it was moved or deleted. It is taken off "
+                           "the list.")
+                            .arg(path));
+                    QSettings settings;
+                    auto list = settings.value(QStringLiteral("recent/sessions")).toStringList();
+                    list.removeAll(path);
+                    settings.setValue(QStringLiteral("recent/sessions"), list);
+                    return;
+                }
+                if (runInProgress()) {
+                    log(tr("Stop the run before opening another session."));
+                    return;
+                }
+                if (confirmDiscardChanges()) {
+                    openSessionFile(path);
+                }
+            });
+        action->setStatusTip(QDir::toNativeSeparators(path));
+        action->setToolTip(QDir::toNativeSeparators(path));
+    }
+    m_recentMenu->addSeparator();
+    m_recentMenu->addAction(
+        tr("Clear the list"), this, [] { QSettings{}.remove(QStringLiteral("recent/sessions")); });
+}
+
+QString MainWindow::recoveryPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+           QStringLiteral("/autosave/recovery.peakemi.json");
+}
+
+void MainWindow::writeRecovery()
+{
+    const bool liveWork = m_maxHold && !m_maxHold->isEmpty();
+    if (!m_dirty && !liveWork) {
+        discardRecovery();
+        return;
+    }
+    Session kept = m_session;
+    kept.references = m_tracesDock->references();
+    if (liveWork) {
+        ReferenceTrace hold;
+        hold.trace = *m_maxHold;
+        hold.trace.label = tr("Max hold, kept after a crash").toStdString();
+        hold.source = tr("Live, not saved").toStdString();
+        kept.references.push_back(std::move(hold));
+    }
+    kept.meta.modifiedAt = std::chrono::system_clock::now();
+    const auto path = recoveryPath();
+    QDir{}.mkpath(QFileInfo{path}.absolutePath());
+    if (auto status = SessionSerializer::save(kept, path); !status) {
+        qCWarning(lcCore) << "unsaved work could not be kept aside:"
+                          << QString::fromStdString(status.error().message());
+        return;
+    }
+    QSettings settings;
+    settings.setValue(QStringLiteral("recovery/path"), m_sessionPath);
+    settings.setValue(QStringLiteral("recovery/savedAt"), QDateTime::currentDateTime());
+}
+
+void MainWindow::discardRecovery()
+{
+    QFile::remove(recoveryPath());
+    QSettings{}.remove(QStringLiteral("recovery"));
+}
+
+void MainWindow::offerRecoveryAtStartup()
+{
+    const auto path = recoveryPath();
+    if (!QFileInfo::exists(path)) {
+        return;
+    }
+    const QSettings settings;
+    const auto original = settings.value(QStringLiteral("recovery/path")).toString();
+    const auto savedAt = settings.value(QStringLiteral("recovery/savedAt")).toDateTime();
+    const auto when = savedAt.isValid() ? QLocale{}.toString(savedAt, QLocale::ShortFormat)
+                                        : QFileInfo{path}.lastModified().toString();
+    QMessageBox ask{QMessageBox::Question,
+                    tr("Restore unsaved work"),
+                    tr("PeakEmi did not close normally last time. The work that was not saved "
+                       "was kept at %1%2.\n\nRestore it?")
+                        .arg(when,
+                             original.isEmpty()
+                                 ? QString{}
+                                 : tr(", from %1").arg(QFileInfo{original}.fileName())),
+                    QMessageBox::NoButton,
+                    this};
+    ask.setObjectName(QStringLiteral("recoveryQuestion"));
+    auto* restore = ask.addButton(tr("Restore"), QMessageBox::AcceptRole);
+    auto* discard = ask.addButton(tr("Discard"), QMessageBox::DestructiveRole);
+    ask.setDefaultButton(restore);
+    ask.exec();
+    if (ask.clickedButton() == discard) {
+        discardRecovery();
+        log(tr("The unsaved work from %1 was discarded.").arg(when));
+        return;
+    }
+    if (ask.clickedButton() != restore) {
+        return;
+    }
+    auto session = SessionSerializer::load(path);
+    if (!session) {
+        QMessageBox::warning(
+            this, tr("Restore unsaved work"), QString::fromStdString(session.error().message()));
+        return;
+    }
+    showSessionInWindow(std::move(*session), {});
+    // Saved where it came from, once it is saved.
+    m_sessionPath = original;
+    m_dirty = true;
+    updateWindowTitle();
+    log(tr("Restored the unsaved work from %1. Save it to keep it.").arg(when));
+}
+
+void MainWindow::rememberConnection()
+{
+    if (!m_connectedTo) {
+        return;
+    }
+    const auto& link = *m_connectedTo;
+    const auto kind = transportKindKey(link.kind);
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("connection/last"));
+    settings.setValue(QStringLiteral("kind"),
+                      QString::fromUtf8(kind.data(), static_cast<qsizetype>(kind.size())));
+    settings.setValue(QStringLiteral("address"), QString::fromStdString(link.address));
+    settings.setValue(QStringLiteral("port"), link.port);
+    settings.setValue(QStringLiteral("baudRate"), link.baudRate);
+    settings.setValue(QStringLiteral("terminator"), QString::fromStdString(link.terminator));
+    settings.setValue(QStringLiteral("timeoutMs"),
+                      static_cast<qint64>(link.defaultTimeout.count()));
+    settings.setValue(QStringLiteral("driver"), m_connectedDriver);
+}
+
+void MainWindow::reconnectLastAnalyzer()
+{
+    if (!m_reconnectAtStartAction->isChecked() || m_connected || runInProgress()) {
+        return;
+    }
+    // A chosen set-up with an analyzer of its own connects that one.
+    if (m_session.setup && m_session.setup->instrument) {
+        m_autoConnecting = true;
+        connectToBench();
+        return;
+    }
+    QSettings settings;
+    settings.beginGroup(QStringLiteral("connection/last"));
+    const auto kind =
+        transportKindFromKey(settings.value(QStringLiteral("kind")).toString().toStdString());
+    const auto address = settings.value(QStringLiteral("address")).toString();
+    if (!kind || address.isEmpty()) {
+        return;
+    }
+    const TransportDescriptor link{
+        .kind = *kind,
+        .address = address.toStdString(),
+        .port = settings.value(QStringLiteral("port"), 5025).toInt(),
+        .baudRate = settings.value(QStringLiteral("baudRate"), 115200).toInt(),
+        .terminator = settings.value(QStringLiteral("terminator"), QStringLiteral("\n"))
+                          .toString()
+                          .toStdString(),
+        .defaultTimeout = std::chrono::milliseconds{
+            settings.value(QStringLiteral("timeoutMs"), 5000).toLongLong()}};
+    const auto driver = settings.value(QStringLiteral("driver")).toString();
+    log(tr("Connecting to %1, the analyzer used last time…")
+            .arg(QString::fromStdString(link.displayName())));
+    m_autoConnecting = true;
+    onConnectRequested(link, driver);
+}
+
+void MainWindow::relieveOverload(bool byAttenuation)
+{
+    auto config = m_configDock->configuration();
+    QString said;
+    if (byAttenuation) {
+        constexpr double MaximumAttenuationDb = 70.0;
+        const double now = config.automaticAttenuation ? std::max(config.attenuation.value(), 10.0)
+                                                       : config.attenuation.value();
+        config.automaticAttenuation = false;
+        config.attenuation = Decibel{std::min(now + 10.0, MaximumAttenuationDb)};
+        said = tr("Input attenuation now %1 dB, set by hand.")
+                   .arg(config.attenuation.value(), 0, 'f', 0);
+    } else {
+        config.refLevel = Decibel{config.refLevel.value() + 10.0};
+        said = tr("Reference level now %1.").arg(config.refLevel.value(), 0, 'f', 1);
+    }
+    if (auto status = config.validate(); !status) {
+        log(tr("Not taken: %1").arg(QString::fromStdString(status.error().message())));
+        return;
+    }
+    m_configDock->setConfiguration(config);
+    emit m_configDock->configurationChanged();
+    refreshAnalyzerPanel();
+    m_overloadBanner->setVisible(false);
+    m_plot->setOverloadWarning(false);
+    if (m_live) {
+        m_controller->setLiveSettings(config);
+        said += QLatin1Char(' ') + tr("Live uses it from the next sweep.");
+    } else {
+        said += QLatin1Char(' ') + tr("The next run uses it.");
+    }
+    log(said);
+}
+
 void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 {
     if (!droppedFiles(event->mimeData(), QLatin1String("json")).isEmpty() ||
@@ -5471,19 +5936,44 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 
 void MainWindow::dropEvent(QDropEvent* event)
 {
-    const auto sessions = droppedFiles(event->mimeData(), QLatin1String("json"));
-    const auto traces = droppedFiles(event->mimeData(), QLatin1String("csv"));
-    if (sessions.isEmpty() && traces.isEmpty()) {
+    QStringList sessions;
+    QStringList setups;
+    QStringList limits;
+    for (const auto& path : droppedFiles(event->mimeData(), QLatin1String("json"))) {
+        switch (droppedJsonKind(path)) {
+            case DroppedJson::Setup:
+                setups << path;
+                break;
+            case DroppedJson::Limit:
+                limits << path;
+                break;
+            case DroppedJson::Session:
+                sessions << path;
+                break;
+        }
+    }
+    QStringList traces;
+    for (const auto& path : droppedFiles(event->mimeData(), QLatin1String("csv"))) {
+        (isLimitCsv(path) ? limits : traces) << path;
+    }
+    if (sessions.isEmpty() && traces.isEmpty() && setups.isEmpty() && limits.isEmpty()) {
         return;
     }
     event->acceptProposedAction();
-    if (!sessions.isEmpty() && runInProgress()) {
-        statusBar()->showMessage(tr("Stop the run before opening another session."), 5000);
+    if ((!sessions.isEmpty() || !setups.isEmpty()) && runInProgress()) {
+        statusBar()->showMessage(tr("Stop the run before opening another session or set-up."),
+                                 5000);
         return;
     }
     // Ask after the drop has finished, so the file manager is not left
     // waiting on a question about unsaved changes.
-    QTimer::singleShot(0, this, [this, sessions, traces] {
+    QTimer::singleShot(0, this, [this, sessions, traces, setups, limits] {
+        for (const auto& path : setups) {
+            openDroppedSetup(path);
+        }
+        for (const auto& path : limits) {
+            openDroppedLimit(path);
+        }
         if (!sessions.isEmpty()) {
             if (!confirmDiscardChanges()) {
                 return;
@@ -5509,6 +5999,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
     if (m_closingForUpdate) {
         // Saved or discarded already, before the installer was started.
         saveLayout();
+        discardRecovery();
         event->accept();
         return;
     }
@@ -5529,6 +6020,7 @@ void MainWindow::closeEvent(QCloseEvent* event)
         return;
     }
     saveLayout();
+    discardRecovery();
     event->accept();
 }
 
