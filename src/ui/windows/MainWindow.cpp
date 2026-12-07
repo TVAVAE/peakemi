@@ -64,6 +64,8 @@
 #include <QDir>
 #include <QDockWidget>
 #include <QDoubleSpinBox>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -83,6 +85,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPixmap>
 #include <QPlainTextEdit>
 #include <QProcess>
@@ -201,6 +204,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     centreLayout->addWidget(m_liveZoomBanner);
     centreLayout->addWidget(m_plot, 1);
     setCentralWidget(centre);
+    setAcceptDrops(true);
 
     // Zooming is a run of wheel steps or drags; the analyzer is retuned once
     // it has paused.
@@ -5226,6 +5230,69 @@ void MainWindow::installUpdate(const QString& installerPath)
     m_closingForUpdate = true;
     close();
     QCoreApplication::quit();
+}
+
+namespace {
+/// The local files among what is being dragged with @p suffix, e.g. "json".
+QStringList droppedFiles(const QMimeData* mime, QLatin1String suffix)
+{
+    QStringList paths;
+    if (mime == nullptr || !mime->hasUrls()) {
+        return paths;
+    }
+    for (const auto& url : mime->urls()) {
+        if (url.isLocalFile() &&
+            QFileInfo{url.toLocalFile()}.suffix().compare(suffix, Qt::CaseInsensitive) == 0)
+        {
+            paths << url.toLocalFile();
+        }
+    }
+    return paths;
+}
+} // namespace
+
+void MainWindow::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (!droppedFiles(event->mimeData(), QLatin1String("json")).isEmpty() ||
+        !droppedFiles(event->mimeData(), QLatin1String("csv")).isEmpty())
+    {
+        event->acceptProposedAction();
+    }
+}
+
+void MainWindow::dropEvent(QDropEvent* event)
+{
+    const auto sessions = droppedFiles(event->mimeData(), QLatin1String("json"));
+    const auto traces = droppedFiles(event->mimeData(), QLatin1String("csv"));
+    if (sessions.isEmpty() && traces.isEmpty()) {
+        return;
+    }
+    event->acceptProposedAction();
+    if (!sessions.isEmpty() && runInProgress()) {
+        statusBar()->showMessage(tr("Stop the run before opening another session."), 5000);
+        return;
+    }
+    // Ask after the drop has finished, so the file manager is not left
+    // waiting on a question about unsaved changes.
+    QTimer::singleShot(0, this, [this, sessions, traces] {
+        if (!sessions.isEmpty()) {
+            if (!confirmDiscardChanges()) {
+                return;
+            }
+            openSessionFile(sessions.first());
+            if (sessions.size() > 1) {
+                log(tr("Only one session is open at a time: opened %1, not the other %n file(s).",
+                       nullptr,
+                       static_cast<int>(sessions.size() - 1))
+                        .arg(QFileInfo{sessions.first()}.fileName()));
+            }
+        }
+        // A trace CSV is not a session: it is drawn as a reference, over
+        // the session just opened if there was one.
+        if (!traces.isEmpty()) {
+            m_tracesDock->loadReferenceFiles(traces);
+        }
+    });
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)

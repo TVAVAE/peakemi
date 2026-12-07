@@ -50,6 +50,11 @@ and its tick box shows or hides it.
 
 A reference added to the display rescales it so the new trace and its legend entry fit.
 
+Sessions and trace CSVs can also be dragged from the file manager onto the panel: each
+becomes a reference, as with **Load…**. Dropped anywhere else in the window, a session file
+opens as the session -- asking first if the one on screen has unsaved changes -- and a trace
+CSV becomes a reference.
+
 Right-click a reference for **Rename…**, **Export CSV…**, **Live − this reference** and
 **Remove**.
 

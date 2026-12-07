@@ -37,6 +37,9 @@ public:
     /// The accumulated maximum, separate from the latest live sweep.
     void setMaxHoldTrace(const std::optional<Trace>& trace);
 
+    /// Load each of @p paths -- a session's last trace or a trace CSV -- as
+    /// a reference; what cannot be read is listed in one warning.
+    void loadReferenceFiles(const QStringList& paths);
     /// Add @p trace as a reference, e.g. from a file loaded elsewhere.
     void addReference(Trace trace, const QString& source);
     int upsertReference(Trace trace, const QString& source);
@@ -70,6 +73,11 @@ signals:
     void liveDifferenceChanged();
     void resetMaxHoldRequested();
     void liveTraceVisibilityChanged(bool visible);
+
+protected:
+    /// Sessions and trace CSVs dropped on the panel become references.
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
 private:
     struct Entry

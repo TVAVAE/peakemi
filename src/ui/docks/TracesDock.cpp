@@ -11,6 +11,8 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
@@ -20,6 +22,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QPainter>
 #include <QPixmap>
 #include <QPushButton>
@@ -81,6 +84,7 @@ const std::array<QColor, 5> Palette{QColor{0xE0, 0x40, 0xFB},
 TracesDock::TracesDock(QWidget* parent) : QDockWidget{tr("Traces"), parent}
 {
     setObjectName(QStringLiteral("tracesDock"));
+    setAcceptDrops(true);
     auto* content = new QWidget{this};
     auto* layout = new QVBoxLayout{content};
 
@@ -440,13 +444,54 @@ void TracesDock::toggleDifference(bool on)
     emit liveDifferenceChanged();
 }
 
+namespace {
+/// The local session and trace CSV files among what is being dragged.
+QStringList droppableTraceFiles(const QMimeData* mime)
+{
+    QStringList paths;
+    if (mime == nullptr || !mime->hasUrls()) {
+        return paths;
+    }
+    for (const auto& url : mime->urls()) {
+        const auto suffix = QFileInfo{url.toLocalFile()}.suffix().toLower();
+        if (url.isLocalFile() &&
+            (suffix == QLatin1String("json") || suffix == QLatin1String("csv")))
+        {
+            paths << url.toLocalFile();
+        }
+    }
+    return paths;
+}
+} // namespace
+
+void TracesDock::dragEnterEvent(QDragEnterEvent* event)
+{
+    if (!droppableTraceFiles(event->mimeData()).isEmpty()) {
+        event->acceptProposedAction();
+    }
+}
+
+void TracesDock::dropEvent(QDropEvent* event)
+{
+    const auto paths = droppableTraceFiles(event->mimeData());
+    if (paths.isEmpty()) {
+        return;
+    }
+    event->acceptProposedAction();
+    loadReferenceFiles(paths);
+}
+
 void TracesDock::loadReferences()
 {
-    const auto paths = QFileDialog::getOpenFileNames(
+    loadReferenceFiles(QFileDialog::getOpenFileNames(
         this,
         tr("Load reference traces"),
         QString{},
-        tr("Sessions and traces (*.json *.csv);;PeakEmi sessions (*.json);;Trace CSV (*.csv)"));
+        tr("Sessions and traces (*.json *.csv);;PeakEmi sessions (*.json);;Trace CSV (*.csv)")));
+}
+
+void TracesDock::loadReferenceFiles(const QStringList& paths)
+{
     QStringList problems;
     for (const auto& path : paths) {
         auto trace = trace_io::load(path);

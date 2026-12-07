@@ -8,6 +8,7 @@
 #include <peakemi/core/SessionSerializer.h>
 #include <peakemi/core/SetupLibrary.h>
 #include <peakemi/drivers/SimulatedDriver.h>
+#include <peakemi/reporting/CsvExporter.h>
 #include <peakemi/reporting/NearFieldRender.h>
 #include <peakemi/ui/AnalyzerPanel.h>
 #include <peakemi/ui/CalculatorDialog.h>
@@ -38,6 +39,7 @@
 #include <QDialog>
 #include <QDir>
 #include <QDoubleSpinBox>
+#include <QDropEvent>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -53,6 +55,7 @@
 #include <QListWidget>
 #include <QMenu>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QPushButton>
@@ -159,6 +162,7 @@ private slots:
     void anAmbientScanMarksThePointsItExplains();
     void liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked();
     void referencesAreRenamedAndSavedWithTheSession();
+    void droppedFilesOpenAsASessionOrAReference();
     void liveFollowsTheZoom();
     void theCulpritClockIsNamed();
     void theFixJournalFollowsTheRuns();
@@ -846,6 +850,103 @@ void WorkflowTest::referencesAreRenamedAndSavedWithTheSession()
     const auto count = withLive->references.size();
     QVERIFY(QMetaObject::invokeMethod(&window, "saveSession", Qt::DirectConnection));
     QCOMPARE(SessionSerializer::load(path)->references.size(), count);
+}
+
+namespace {
+/// Drag @p paths over @p target and drop them, as a file manager would;
+/// whether the drag was accepted.
+bool dropFiles(QWidget* target, const QStringList& paths)
+{
+    QMimeData mime;
+    QList<QUrl> urls;
+    for (const auto& path : paths) {
+        urls << QUrl::fromLocalFile(path);
+    }
+    mime.setUrls(urls);
+    const QPoint centre = target->rect().center();
+    QDragEnterEvent enter{centre, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier};
+    QApplication::sendEvent(target, &enter);
+    if (!enter.isAccepted()) {
+        return false;
+    }
+    QDropEvent drop{QPointF{centre}, Qt::CopyAction, &mime, Qt::LeftButton, Qt::NoModifier};
+    QApplication::sendEvent(target, &drop);
+    return drop.isAccepted();
+}
+} // namespace
+
+void WorkflowTest::droppedFilesOpenAsASessionOrAReference()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    Trace trace;
+    trace.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(130)}, 5);
+    trace.amplitudes = {30.0, 41.5, 38.0, 35.0, 33.0};
+    trace.label = "Shield closed";
+    auto session = Session::createNew("test");
+    session.references.push_back(ReferenceTrace{.trace = trace, .source = "a test"});
+    trace.label = "Measured";
+    session.traces.push_back(trace);
+    const auto sessionPath = directory.filePath(QStringLiteral("bench.json"));
+    QVERIFY(SessionSerializer::save(session, sessionPath).has_value());
+    const auto csvPath = directory.filePath(QStringLiteral("before-fix.csv"));
+    trace.label = "Before fix";
+    QVERIFY(reporting::csv::writeTrace(Session{}, trace, csvPath).has_value());
+    const auto textPath = directory.filePath(QStringLiteral("notes.txt"));
+    QFile text{textPath};
+    QVERIFY(text.open(QIODevice::WriteOnly));
+    text.write("not a trace");
+    text.close();
+
+    const auto emptyPath = directory.filePath(QStringLiteral("empty.json"));
+    QVERIFY(SessionSerializer::save(Session::createNew("test"), emptyPath).has_value());
+
+    ui::MainWindow window;
+    // A saved session on screen, so the first drop has nothing to ask about.
+    window.openSessionFile(emptyPath);
+    auto* traces = window.findChild<ui::TracesDock*>();
+    QVERIFY(traces != nullptr);
+    // Nothing else is taken.
+    QVERIFY(!dropFiles(&window, {textPath}));
+
+    // A session dropped on the window opens, references and all.
+    QVERIFY(dropFiles(&window, {sessionPath}));
+    QVERIFY(waitUntil([&] { return window.windowTitle().startsWith(QStringLiteral("bench.json")); },
+                      5000));
+    QCOMPARE(traces->referenceCount(), 1);
+    QCOMPARE(traces->references()[0].trace.label, std::string{"Shield closed"});
+
+    // A trace CSV dropped on the window is drawn as a reference, and the
+    // session is changed.
+    QVERIFY(dropFiles(&window, {csvPath}));
+    QVERIFY(waitUntil([&] { return traces->referenceCount() == 2; }, 5000));
+    QCOMPARE(traces->references()[1].trace.label, std::string{"Before fix"});
+    QVERIFY(window.windowTitle().contains(QLatin1Char('*')));
+
+    // Dropping a session over unsaved changes asks first; Cancel keeps them.
+    QTimer::singleShot(100, &window, [] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(box != nullptr);
+        box->button(QMessageBox::Cancel)->click();
+    });
+    QVERIFY(dropFiles(&window, {sessionPath}));
+    QTest::qWait(500);
+    QCOMPARE(traces->referenceCount(), 2);
+    QVERIFY(window.windowTitle().contains(QLatin1Char('*')));
+    // Discard opens it as saved.
+    QTimer::singleShot(100, &window, [] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        QVERIFY(box != nullptr);
+        box->button(QMessageBox::Discard)->click();
+    });
+    QVERIFY(dropFiles(&window, {sessionPath}));
+    QVERIFY(waitUntil([&] { return traces->referenceCount() == 1; }, 5000));
+    QVERIFY(!window.windowTitle().contains(QLatin1Char('*')));
+
+    // On the Traces panel, a session is not opened: its trace is a reference.
+    QVERIFY(dropFiles(traces, {sessionPath, csvPath}));
+    QCOMPARE(traces->referenceCount(), 3);
+    QVERIFY(window.windowTitle().startsWith(QStringLiteral("bench.json")));
 }
 
 void WorkflowTest::liveModeSweepsWithMaxHoldAndANoiseFloorIsChecked()

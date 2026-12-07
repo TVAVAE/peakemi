@@ -77,6 +77,10 @@ public:
 protected:
     void closeEvent(QCloseEvent* event) override;
     void changeEvent(QEvent* event) override;
+    /// A session file dropped on the window opens, as File > Open would; a
+    /// trace CSV is drawn as a reference.
+    void dragEnterEvent(QDragEnterEvent* event) override;
+    void dropEvent(QDropEvent* event) override;
 
 private slots:
     void newSession();
