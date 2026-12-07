@@ -85,6 +85,11 @@ struct RunConfiguration
     /// and no Phase 2: watching an emission change while a probe is moved or
     /// a fix tried. Like `verifyOnly`, it describes one run and is not saved.
     bool live{false};
+    /// Live only: a quick look rather than a measurement. Each band is swept
+    /// with the coarsest standard bandwidth that takes it in one sweep (not
+    /// below what CISPR 16 sets), the peak detector and the analyzer's own
+    /// sweep time, so a change on the bench shows in seconds. Not saved.
+    bool livePreview{false};
 
     // --- Commands around the run (FR-RUN-9) ---------------------------------
     /// Sent, in order, once the instrument is ready and before the first sweep.
@@ -145,6 +150,13 @@ struct RunConfiguration
     /// band by band as `sweepSegments` set it out, each split to what the
     /// instrument's point budget resolves at that band's bandwidth.
     [[nodiscard]] std::vector<PlannedSweep> phase1Plan() const;
+
+    /// This configuration made a quick look, as `livePreview` describes.
+    [[nodiscard]] RunConfiguration previewed() const;
+
+    /// The sweeps a Live sweep is made of: `phase1Plan()`, or that of
+    /// `previewed()` for a quick look.
+    [[nodiscard]] std::vector<PlannedSweep> livePlan() const;
 
     /// The sweep segment that covers @p frequency, or none.
     [[nodiscard]] const SweepSegment* segmentAt(Hertz frequency) const;

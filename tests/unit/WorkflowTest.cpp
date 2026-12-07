@@ -185,6 +185,9 @@ private slots:
     void theOverloadBannerFixesTheSettingsInOneClick();
     void unsavedWorkIsOfferedBackAfterACrash();
     void recentSessionsAndDroppedLimitsAndSetUps();
+    void theEmptyGraphSaysWhatToDoNext();
+    void settingsChangesAreUndoneOneStepAtATime();
+    void aNewSessionIsSavedWithoutAsking();
     void theRunHistoryShowsTheMarginOverTime();
     void aNearFieldMapIsBuiltSpotBySpot();
     void aZoomedTraceStaysOneLine();
@@ -2096,6 +2099,97 @@ void WorkflowTest::recentSessionsAndDroppedLimitsAndSetUps()
     QVERIFY(waitUntil(
         [&] { return window.session().setup && window.session().setup->name == "Dropped bench"; },
         5000));
+}
+
+void WorkflowTest::theEmptyGraphSaysWhatToDoNext()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    window.show();
+    auto* hint = window.findChild<QFrame*>(QStringLiteral("emptyGraphHint"));
+    auto* text = window.findChild<QLabel*>(QStringLiteral("emptyGraphHintText"));
+    auto* button = window.findChild<QPushButton*>(QStringLiteral("emptyGraphHintButton"));
+    QVERIFY(hint != nullptr && text != nullptr && button != nullptr);
+    QVERIFY(hint->isVisible());
+    QVERIFY2(text->text().contains(QStringLiteral("No analyzer")), qPrintable(text->text()));
+    QCOMPARE(button->text(), QStringLiteral("Connect"));
+
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    emit instruments->connectRequested(SimulatedAnalyzer, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+    QVERIFY2(text->text().contains(QStringLiteral("ready")), qPrintable(text->text()));
+    QCOMPARE(button->text(), QStringLiteral("Start Live"));
+
+    // Something on the graph: the hint is out of the way.
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    Trace trace;
+    trace.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(130)}, 5);
+    trace.amplitudes = {30.0, 41.5, 38.0, 35.0, 33.0};
+    trace.label = "Measured";
+    auto session = Session::createNew("test");
+    session.traces.push_back(trace);
+    const auto path = directory.filePath(QStringLiteral("measured.json"));
+    QVERIFY(SessionSerializer::save(session, path).has_value());
+    window.openSessionFile(path);
+    QVERIFY(!hint->isVisible());
+}
+
+void WorkflowTest::settingsChangesAreUndoneOneStepAtATime()
+{
+    ui::MainWindow window;
+    auto* config = window.findChild<ui::RunConfigDock*>();
+    auto* undo = window.findChild<QAction*>(QStringLiteral("actionUndoSettings"));
+    QVERIFY(config != nullptr && undo != nullptr);
+    QVERIFY(!undo->isEnabled());
+    const double start = config->configuration().refLevel.value();
+    const auto change = [config](double reference) {
+        auto changed = config->configuration();
+        changed.refLevel = Decibel{reference};
+        config->setConfiguration(changed);
+        emit config->configurationChanged();
+    };
+
+    change(start + 10.0);
+    QVERIFY(undo->isEnabled());
+    QTest::qWait(1700);
+    // Quick edits, as typing a number makes, are one step.
+    change(start + 15.0);
+    change(start + 20.0);
+
+    undo->trigger();
+    QCOMPARE(config->configuration().refLevel.value(), start + 10.0);
+    undo->trigger();
+    QCOMPARE(config->configuration().refLevel.value(), start);
+    QVERIFY(!undo->isEnabled());
+}
+
+void WorkflowTest::aNewSessionIsSavedWithoutAsking()
+{
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    QSettings{}.setValue(QStringLiteral("sessions/folder"), directory.path());
+    // A session with an EUT and no file yet: restored unsaved work is one.
+    const auto recovery = ui::MainWindow::recoveryPath();
+    QVERIFY(QDir{}.mkpath(QFileInfo{recovery}.absolutePath()));
+    auto left = Session::createNew("test");
+    left.meta.eutName = "PSU rev/B";
+    QVERIFY(SessionSerializer::save(left, recovery).has_value());
+    QSettings{}.remove(QStringLiteral("recovery/path"));
+
+    ui::MainWindow window;
+    answerNextBox(&window, QStringLiteral("Restore"), nullptr);
+    window.offerRecoveryAtStartup();
+    QVERIFY(window.windowTitle().contains(QLatin1Char('*')));
+
+    // Saved with no dialog: named after the EUT and the time, in the folder.
+    QVERIFY(QMetaObject::invokeMethod(&window, "saveSession", Qt::DirectConnection));
+    QVERIFY(!window.windowTitle().contains(QLatin1Char('*')));
+    const auto saved = QDir{directory.path()}.entryList({QStringLiteral("*.json")});
+    QCOMPARE(saved.size(), 1);
+    QVERIFY2(saved.front().startsWith(QStringLiteral("PSU-rev-B_")), qPrintable(saved.front()));
+    QSettings{}.remove(QStringLiteral("sessions"));
 }
 
 void WorkflowTest::theRunHistoryShowsTheMarginOverTime()

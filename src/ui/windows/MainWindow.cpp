@@ -74,6 +74,7 @@
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QFrame>
+#include <QGridLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -96,6 +97,7 @@
 #include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QRegularExpression>
 #include <QScrollArea>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -233,7 +235,33 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
     overloadLayout->addWidget(dismissOverload);
     m_overloadBanner->setVisible(false);
     centreLayout->addWidget(m_overloadBanner);
-    centreLayout->addWidget(m_plot, 1);
+    // The plot, with what to do next over it while there is nothing on it.
+    auto* plotHolder = new QWidget{centre};
+    auto* plotGrid = new QGridLayout{plotHolder};
+    plotGrid->setContentsMargins(0, 0, 0, 0);
+    plotGrid->addWidget(m_plot, 0, 0);
+    m_emptyHint = new QFrame{plotHolder};
+    m_emptyHint->setObjectName(QStringLiteral("emptyGraphHint"));
+    auto* hintLayout = new QVBoxLayout{m_emptyHint};
+    hintLayout->setContentsMargins(24, 16, 24, 16);
+    m_emptyHintText = new QLabel{m_emptyHint};
+    m_emptyHintText->setObjectName(QStringLiteral("emptyGraphHintText"));
+    m_emptyHintText->setAlignment(Qt::AlignCenter);
+    m_emptyHintText->setWordWrap(true);
+    hintLayout->addWidget(m_emptyHintText);
+    m_emptyHintButton = new QPushButton{m_emptyHint};
+    m_emptyHintButton->setObjectName(QStringLiteral("emptyGraphHintButton"));
+    connect(m_emptyHintButton, &QPushButton::clicked, this, [this] {
+        if (!m_connected) {
+            connectToBench();
+        } else if (!runInProgress()) {
+            m_liveAction->trigger();
+        }
+    });
+    hintLayout->addWidget(m_emptyHintButton, 0, Qt::AlignHCenter);
+    m_emptyHint->setMaximumWidth(460);
+    plotGrid->addWidget(m_emptyHint, 0, 0, Qt::AlignCenter);
+    centreLayout->addWidget(plotHolder, 1);
     setCentralWidget(centre);
     setAcceptDrops(true);
 
@@ -539,6 +567,24 @@ void MainWindow::createActions()
         }
     });
 
+    m_fastPreviewAction = new QAction{tr("Fast &preview"), this};
+    m_fastPreviewAction->setObjectName(QStringLiteral("actionFastPreview"));
+    m_fastPreviewAction->setCheckable(true);
+    m_fastPreviewAction->setChecked(
+        QSettings{}.value(QStringLiteral("live/fastPreview"), true).toBool());
+    m_fastPreviewAction->setToolTip(
+        tr("In Live, a quick look: the coarsest bandwidth that takes each band in one sweep, "
+           "the peak detector and the analyzer's own sweep time, so a change shows in seconds. "
+           "A scan always measures with the full settings."));
+    connect(m_fastPreviewAction, &QAction::toggled, this, [this](bool on) {
+        QSettings{}.setValue(QStringLiteral("live/fastPreview"), on);
+        if (m_live) {
+            m_controller->setLiveSettings(liveSettings(m_configDock->configuration()));
+            log(on ? tr("Live: fast preview from the next sweep.")
+                   : tr("Live: the full settings from the next sweep."));
+        }
+    });
+
     m_followZoomAction = new QAction{tr("Live &follows the zoom"), this};
     m_followZoomAction->setObjectName(QStringLiteral("actionFollowZoom"));
     m_followZoomAction->setCheckable(true);
@@ -698,6 +744,10 @@ void MainWindow::createMenus()
     connect(m_recentMenu, &QMenu::aboutToShow, this, &MainWindow::fillRecentMenu);
     fileMenu->addAction(m_saveAction);
     fileMenu->addAction(m_saveAsAction);
+    auto* folder =
+        fileMenu->addAction(tr("Sessions &folder…"), this, &MainWindow::chooseSessionsFolder);
+    folder->setObjectName(QStringLiteral("actionSessionsFolder"));
+    folder->setStatusTip(tr("Where Save puts a new session, named after its EUT and the time"));
     fileMenu->addSeparator();
     fileMenu->addAction(m_metadataAction);
     fileMenu->addSeparator();
@@ -803,6 +853,7 @@ void MainWindow::createMenus()
     noHold->setObjectName(QStringLiteral("actionNoHold"));
     auto* liveOptions = runMenu->addMenu(tr("Live &options"));
     liveOptions->setObjectName(QStringLiteral("menuLiveOptions"));
+    liveOptions->addAction(m_fastPreviewAction);
     liveOptions->addAction(m_followZoomAction);
     liveOptions->addAction(m_probeToneAction);
     liveOptions->addAction(m_catchAction);
@@ -926,6 +977,14 @@ void MainWindow::createMenus()
     });
     runMenu->addSeparator();
     m_setupsAction = runMenu->addAction(tr("Test &set-ups…"), this, &MainWindow::openSetupLibrary);
+    m_undoSettingsAction =
+        runMenu->addAction(tr("&Undo settings change"), this, &MainWindow::undoSettingsChange);
+    m_undoSettingsAction->setObjectName(QStringLiteral("actionUndoSettings"));
+    m_undoSettingsAction->setShortcut(QKeySequence::Undo);
+    m_undoSettingsAction->setStatusTip(
+        tr("The run settings as they were before the last change: reference level, "
+           "attenuation, span, limit lines and the rest"));
+    m_undoSettingsAction->setEnabled(false);
     m_setupsAction->setObjectName(QStringLiteral("actionTestSetups"));
     auto* viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(m_logFrequencyAction);
@@ -1307,6 +1366,80 @@ void MainWindow::refreshBenchBadge()
     repolish(m_instrumentStatus);
 }
 
+void MainWindow::recordSettingsChange()
+{
+    const auto now = m_configDock->configuration();
+    if (m_undoingSettings || m_loadingTest) {
+        m_settingsBaseline = now;
+        return;
+    }
+    if (now == m_settingsBaseline) {
+        return;
+    }
+    // A run of quick edits -- typing a number, a spin box held down -- is
+    // undone as one.
+    constexpr qint64 CoalesceMs = 1500;
+    constexpr std::size_t Depth = 50;
+    if (!m_lastSettingsChange.isValid() || m_lastSettingsChange.elapsed() > CoalesceMs) {
+        m_settingsUndo.push_back(m_settingsBaseline);
+        if (m_settingsUndo.size() > Depth) {
+            m_settingsUndo.erase(m_settingsUndo.begin());
+        }
+    }
+    m_lastSettingsChange.restart();
+    m_settingsBaseline = now;
+    if (m_undoSettingsAction != nullptr) {
+        m_undoSettingsAction->setEnabled(!m_settingsUndo.empty());
+    }
+}
+
+void MainWindow::undoSettingsChange()
+{
+    if (m_settingsUndo.empty()) {
+        return;
+    }
+    const auto previous = m_settingsUndo.back();
+    m_settingsUndo.pop_back();
+    m_undoingSettings = true;
+    m_configDock->setConfiguration(previous);
+    emit m_configDock->configurationChanged();
+    m_undoingSettings = false;
+    m_lastSettingsChange.invalidate();
+    refreshAnalyzerPanel();
+    if (m_live) {
+        m_controller->setLiveSettings(liveSettings(previous));
+    }
+    m_undoSettingsAction->setEnabled(!m_settingsUndo.empty());
+    log(m_live ? tr("Settings change undone; Live uses it from the next sweep.")
+               : tr("Settings change undone."));
+}
+
+void MainWindow::refreshEmptyHint()
+{
+    if (m_emptyHint == nullptr || m_tracesDock == nullptr) {
+        return;
+    }
+    const bool empty = m_session.traces.empty() && !m_liveTrace &&
+                       !(m_maxHold && !m_maxHold->isEmpty()) &&
+                       m_tracesDock->referenceCount() == 0 && !m_live && !runInProgress();
+    m_emptyHint->setVisible(empty);
+    if (!empty) {
+        return;
+    }
+    if (!m_connected) {
+        m_emptyHintText->setText(tr("No analyzer is connected.\n"
+                                    "Connect it, or drop a session, a trace or a limit line "
+                                    "here."));
+        m_emptyHintButton->setText(tr("Connect"));
+        return;
+    }
+    const auto name = m_instrumentName.isEmpty() ? tr("The analyzer") : m_instrumentName;
+    m_emptyHintText->setText(tr("%1 is ready.\n"
+                                "F7 starts Live, F5 a scan; or drop a session or a trace here.")
+                                 .arg(name));
+    m_emptyHintButton->setText(tr("Start Live"));
+}
+
 void MainWindow::clickBenchBadge()
 {
     if (!m_connected) {
@@ -1419,7 +1552,9 @@ void MainWindow::createDocks()
         m_estimateTimer->start();
     });
     m_estimateTimer->start();
+    m_settingsBaseline = m_configDock->configuration();
     connect(m_configDock, &RunConfigDock::configurationChanged, this, [this] {
+        recordSettingsChange();
         m_session.config = m_configDock->configuration();
         m_controller->setConfiguration(m_session.config);
         refreshBenchBadge();
@@ -1502,6 +1637,7 @@ void MainWindow::createDocks()
     // Every reference is part of the session, so a save keeps what is on the
     // graph: added, removed, renamed, shown or hidden, the session follows.
     connect(m_tracesDock, &TracesDock::referencesChanged, this, [this] {
+        refreshEmptyHint();
         m_session.references = m_tracesDock->references();
         m_dirty = true;
         updateWindowTitle();
@@ -1665,6 +1801,7 @@ void MainWindow::updateActionStates()
                          m_phase == MeasurementEngine::Phase::Paused;
 
     refreshBenchBadge();
+    refreshEmptyHint();
     m_startAction->setEnabled(m_connected && !running);
     m_liveAction->setEnabled(m_connected && (!running || m_live));
     m_pauseAction->setEnabled(running);
@@ -2046,6 +2183,7 @@ void MainWindow::toggleLive(bool on)
     }
     auto config = m_configDock->configuration();
     config.live = true;
+    config.livePreview = m_fastPreviewAction->isChecked();
     config.autosave = false;
     if (auto status = config.validate(); !status) {
         const QSignalBlocker blocker{m_liveAction};
@@ -3177,6 +3315,10 @@ void MainWindow::onRunFailed(const Error& error)
 
 void MainWindow::onRunFinished(const Session& session)
 {
+    // A scan with results: they are what to look at next.
+    if (!session.results.empty() && m_bottomStripAction->isChecked()) {
+        m_resultsDock->raise();
+    }
     if (m_comparisonVerificationState == QLatin1String("running")) {
         if (m_comparisonVerificationError.isEmpty() &&
             m_comparisonVerificationCompleted != m_comparisonVerificationTarget)
@@ -4271,6 +4413,12 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
     refreshCatchStatus();
 
     m_configDock->setConfiguration(m_session.config);
+    m_settingsUndo.clear();
+    m_settingsBaseline = m_configDock->configuration();
+    m_lastSettingsChange.invalidate();
+    if (m_undoSettingsAction != nullptr) {
+        m_undoSettingsAction->setEnabled(false);
+    }
     refreshAnalyzerPanel();
     m_resultsDock->setPoints(m_session.results);
     m_judgedLimits.clear();
@@ -4355,10 +4503,58 @@ void MainWindow::keepLiveTracesForSave()
     }
 }
 
+QString MainWindow::sessionsFolder()
+{
+    return QSettings{}
+        .value(QStringLiteral("sessions/folder"),
+               QString{QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation) +
+                       QStringLiteral("/PeakEmi")})
+        .toString();
+}
+
+QString MainWindow::autoSessionPath() const
+{
+    // What was measured, and when: the name someone looks for later.
+    auto base = QString::fromStdString(m_session.meta.eutName).trimmed();
+    if (base.isEmpty()) {
+        base = tr("session");
+    }
+    base.replace(QRegularExpression{QStringLiteral("[^\\w.-]+")}, QStringLiteral("-"));
+    while (base.startsWith(QLatin1Char('-')) || base.endsWith(QLatin1Char('-'))) {
+        base = base.startsWith(QLatin1Char('-')) ? base.mid(1) : base.chopped(1);
+    }
+    if (base.isEmpty()) {
+        base = QStringLiteral("session");
+    }
+    const auto folder = sessionsFolder();
+    QDir{}.mkpath(folder);
+    const QString stem = folder + QLatin1Char('/') + base + QLatin1Char('_') +
+                         QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd_HHmm"));
+    QString path = stem + QStringLiteral(".json");
+    for (int copy = 2; QFileInfo::exists(path); ++copy) {
+        path = stem + QStringLiteral("-%1.json").arg(copy);
+    }
+    return path;
+}
+
+void MainWindow::chooseSessionsFolder()
+{
+    const auto folder =
+        QFileDialog::getExistingDirectory(this, tr("Folder for new sessions"), sessionsFolder());
+    if (folder.isEmpty()) {
+        return;
+    }
+    QSettings{}.setValue(QStringLiteral("sessions/folder"), folder);
+    log(tr("New sessions are saved in %1.").arg(QDir::toNativeSeparators(folder)));
+}
+
 bool MainWindow::saveSession()
 {
-    if (m_sessionPath.isEmpty()) {
-        return saveSessionAs();
+    // A new session needs no dialog: named after its EUT and the time, in
+    // the sessions folder. Save as gives it another name or place.
+    const bool named = m_sessionPath.isEmpty();
+    if (named) {
+        m_sessionPath = autoSessionPath();
     }
     keepLiveTracesForSave();
     m_session.references = m_tracesDock->references();
@@ -4372,6 +4568,10 @@ bool MainWindow::saveSession()
     updateWindowTitle();
     rememberRecent(m_sessionPath);
     discardRecovery();
+    if (named) {
+        log(tr("Saved as %1. File ▸ Save as… gives it another name or folder.")
+                .arg(QDir::toNativeSeparators(m_sessionPath)));
+    }
     // The folder is one the run history reads from now on.
     RunHistoryDialog::rememberFolder(QFileInfo{m_sessionPath}.absolutePath());
     log(tr("Session saved to %1").arg(m_sessionPath));
@@ -4892,7 +5092,7 @@ void MainWindow::applyAnalyzerPanel()
     if (!m_live) {
         return;
     }
-    m_controller->setLiveSettings(config);
+    m_controller->setLiveSettings(liveSettings(config));
     if (config.span != before.span) {
         // A new span is a new whole span to follow the zoom within.
         m_liveFullSpan = config.span;
@@ -5891,6 +6091,12 @@ void MainWindow::reconnectLastAnalyzer()
     onConnectRequested(link, driver);
 }
 
+RunConfiguration MainWindow::liveSettings(RunConfiguration config) const
+{
+    config.livePreview = m_fastPreviewAction->isChecked();
+    return config;
+}
+
 void MainWindow::relieveOverload(bool byAttenuation)
 {
     auto config = m_configDock->configuration();
@@ -5917,7 +6123,7 @@ void MainWindow::relieveOverload(bool byAttenuation)
     m_overloadBanner->setVisible(false);
     m_plot->setOverloadWarning(false);
     if (m_live) {
-        m_controller->setLiveSettings(config);
+        m_controller->setLiveSettings(liveSettings(config));
         said += QLatin1Char(' ') + tr("Live uses it from the next sweep.");
     } else {
         said += QLatin1Char(' ') + tr("The next run uses it.");

@@ -132,6 +132,14 @@ everyday commands in view and group the rest:
 - **Unsaved work survives a crash.** While there is unsaved work, PeakEmi keeps a copy aside
   every minute. After a crash it offers to restore it at the next start; a normal close or a
   save removes the copy.
+- **Live is quick by default.** *Run ▸ Live options ▸ Fast preview* sweeps each band with the
+  coarsest standard bandwidth that takes it in one sweep and the peak detector: 30 MHz to
+  1 GHz in one sweep instead of nine. Zoom in for a finer look; a scan always uses the full
+  settings.
+- **Ctrl+Z undoes a settings change** -- reference level, attenuation, span, limits -- one
+  step at a time.
+- **Save names a new session itself**, after the EUT and the time, in *Documents/PeakEmi* or
+  the folder set with *File ▸ Sessions folder…*; *Save as* chooses another name.
 - **Recent sessions** are under *File ▸ Open recent*. Files can be dropped on the window: a
   session opens, a trace CSV becomes a reference, a limit line (JSON, or a CSV naming it with
   `# name:`) is added and ticked, and a test set-up is added to the library and chosen.

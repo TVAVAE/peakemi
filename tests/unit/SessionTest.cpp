@@ -108,6 +108,7 @@ class SessionTest : public QObject
 
 private slots:
     void jsonRoundTripPreservesEverything();
+    void aFastPreviewTakesEachBandInOneSweep();
     void theFixJournalRecordsWhatEachFixGained();
     void anIntermittentEmissionIsCaught();
     void knownEmissionsNameThePeaks();
@@ -857,6 +858,48 @@ void SessionTest::referencesAreSavedWithTheSession()
     const auto opened = SessionSerializer::fromJson(older);
     QVERIFY2(opened.has_value(), test::errorText(opened).constData());
     QVERIFY(opened->references.empty());
+}
+
+void SessionTest::aFastPreviewTakesEachBandInOneSweep()
+{
+    RunConfiguration config;
+    config.span = FrequencyRange{megahertz(30), megahertz(1000)};
+    config.phase1Points = 1001;
+    config.phase1Detector = Detector::QuasiPeak;
+    // The full settings: 120 kHz across 970 MHz takes several sweeps.
+    QVERIFY(config.phase1Plan().size() > 1);
+    QCOMPARE(config.livePlan().size(), config.phase1Plan().size());
+
+    config.livePreview = true;
+    const auto quick = config.livePlan();
+    QCOMPARE(quick.size(), std::size_t{1});
+    QCOMPARE(quick.front().params.rbw, Hertz{1'000'000});
+    QCOMPARE(quick.front().params.detector, Detector::Peak);
+
+    // Zoomed in, the quick look is finer -- never finer than CISPR 16 sets.
+    config.span = FrequencyRange{megahertz(95), megahertz(105)};
+    QCOMPARE(config.livePlan().front().params.rbw, Hertz{120'000});
+    config.span = FrequencyRange{megahertz(95), megahertz(300)};
+    QCOMPARE(config.livePlan().front().params.rbw, Hertz{300'000});
+
+    // Bands keep their own commands, swept quickly too.
+    config.span = FrequencyRange{kilohertz(150), megahertz(1000)};
+    config.sweepSegments = {
+        SweepSegment{.range = FrequencyRange{kilohertz(150), megahertz(30)},
+                     .detector = Detector::QuasiPeak,
+                     .commandBefore = "ROUT:CLOS 1"},
+        SweepSegment{.range = FrequencyRange{megahertz(30), megahertz(1000)},
+                     .detector = Detector::QuasiPeak,
+                     .commandBefore = "ROUT:CLOS 2"},
+    };
+    const auto banded = config.livePlan();
+    QCOMPARE(banded.size(), std::size_t{2});
+    QCOMPARE(banded[0].segment, 0);
+    QCOMPARE(banded[0].params.rbw, Hertz{30'000});
+    QCOMPARE(banded[1].params.rbw, Hertz{1'000'000});
+    QCOMPARE(banded[1].params.detector, Detector::Peak);
+    // The scan itself is untouched.
+    QCOMPARE(config.phase1Plan().front().params.detector, Detector::QuasiPeak);
 }
 
 QTEST_APPLESS_MAIN(SessionTest)

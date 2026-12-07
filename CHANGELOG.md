@@ -20,6 +20,15 @@ kept ready to offer upstream; they stay for the history.
 - **File ▸ Open recent**: the last eight sessions opened or saved.
 - **Limit lines and test set-ups can be dropped on the window**: a limit line is added and
   ticked, a set-up is added to the library and chosen.
+- **Fast preview in Live** (*Run ▸ Live options*, on by default): each band is swept with the
+  coarsest standard bandwidth that takes it in one sweep -- never finer than CISPR 16 asks --
+  with the peak detector and the analyzer's own sweep time. 30 MHz to 1 GHz is one sweep at
+  1 MHz instead of nine at 120 kHz, so a change on the bench shows in seconds; zoomed in, the
+  bandwidth gets finer by itself. Scans always measure with the full settings.
+- **Undo for run settings** (Ctrl+Z, *Run ▸ Undo settings change*): reference level,
+  attenuation, span, limit lines and the rest, one step at a time; quick edits are one step.
+- **An empty graph says what to do next**: connect the analyzer, or start Live, with the
+  button for it, and that files can be dropped there.
 
 ### Changed
 
@@ -28,6 +37,10 @@ kept ready to offer upstream; they stay for the history.
   setting is used from the next sweep, and an overload still there is said again.
 - **The status bar's analyzer badge** says what is connected, whether it is ready, in Live or
   measuring, and the span; a click connects, stops, or opens the analyzer's settings.
+- **Save asks nothing for a new session**: it is named after the EUT and the time
+  (`PSU-rev-B_2026-12-07_2215.json`) in the sessions folder -- *Documents/PeakEmi* unless
+  changed with *File ▸ Sessions folder…*. *Save as* still asks.
+- **The results come into view when a scan has them**, as the waterfall does when Live starts.
 
 ## [0.14.0] – 2026-12-07
 

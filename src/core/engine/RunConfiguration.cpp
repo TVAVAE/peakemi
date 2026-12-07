@@ -2,6 +2,7 @@
 #include <peakemi/core/RunConfiguration.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace peakemi {
@@ -122,6 +123,52 @@ std::vector<FrequencyRange> RunConfiguration::planSegments() const
 {
     const Hertz rbw = phase1Rbw > Hertz{0} ? phase1Rbw : mandatedResolutionBandwidth(span.centre());
     return splitToBudget(span, rbw, phase1Points);
+}
+
+namespace {
+
+/// The coarsest step a quick look needs to take @p range in one sweep of
+/// @p points, from the bandwidths every analyzer has; never finer than
+/// @p floor.
+[[nodiscard]] Hertz previewBandwidth(FrequencyRange range, int points, Hertz floor)
+{
+    constexpr std::array<std::int64_t, 6> Standard{
+        10'000, 30'000, 100'000, 300'000, 1'000'000, 3'000'000};
+    const auto bins = static_cast<double>(std::max(points, 2) - 1);
+    const auto needed = static_cast<double>(range.width().value()) / bins;
+    for (const auto bandwidth : Standard) {
+        if (static_cast<double>(bandwidth) >= needed) {
+            return std::max(Hertz{bandwidth}, floor);
+        }
+    }
+    return std::max(Hertz{Standard.back()}, floor);
+}
+
+} // namespace
+
+RunConfiguration RunConfiguration::previewed() const
+{
+    RunConfiguration quick = *this;
+    quick.phase1Rbw =
+        previewBandwidth(span, phase1Points, mandatedResolutionBandwidth(span.centre()));
+    quick.phase1Vbw = Hertz{0};
+    quick.phase1SweepTime = std::chrono::milliseconds{0};
+    quick.phase1Detector = Detector::Peak;
+    for (auto& segment : quick.sweepSegments) {
+        const FrequencyRange band{std::max(segment.range.start, span.start),
+                                  std::min(segment.range.stop, span.stop)};
+        const Hertz floor =
+            segment.rbw > Hertz{0} ? segment.rbw : mandatedResolutionBandwidth(band.centre());
+        segment.rbw = band.isValid() ? previewBandwidth(band, phase1Points, floor) : floor;
+        segment.sweepTime = std::chrono::milliseconds{0};
+        segment.detector = Detector::Peak;
+    }
+    return quick;
+}
+
+std::vector<PlannedSweep> RunConfiguration::livePlan() const
+{
+    return livePreview ? previewed().phase1Plan() : phase1Plan();
 }
 
 int RunConfiguration::segmentIndexAt(Hertz frequency) const

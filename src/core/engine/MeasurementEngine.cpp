@@ -329,7 +329,8 @@ Result<Trace> MeasurementEngine::runPhase1(bool announce)
 {
     setPhase(Phase::Phase1Sweep);
 
-    const auto segments = m_config.phase1Plan();
+    // Live sweeps the quick look when asked for one; a scan never does.
+    const auto segments = m_config.live ? m_config.livePlan() : m_config.phase1Plan();
     if (announce) {
         emitLog(tr("Phase 1: scanning %1 MHz to %2 MHz in %3 segment(s).")
                     .arg(toMegahertz(m_config.span.start), 0, 'f', 3)
@@ -524,6 +525,19 @@ void MeasurementEngine::start()
         emitLog(tr("Live: sweeping %1 MHz to %2 MHz until stopped.")
                     .arg(toMegahertz(m_config.span.start), 0, 'f', 3)
                     .arg(toMegahertz(m_config.span.stop), 0, 'f', 3));
+        if (m_config.livePreview) {
+            const auto plan = m_config.livePlan();
+            emitLog(tr("Live: fast preview, %n sweep(s) at %1 kHz resolution bandwidth and the "
+                       "peak detector. A scan measures with the full settings.",
+                       nullptr,
+                       static_cast<int>(plan.size()))
+                        .arg(plan.empty()
+                                 ? 0.0
+                                 : static_cast<double>(plan.front().params.rbw.value()) / 1000.0,
+                             0,
+                             'f',
+                             0));
+        }
         int sweeps = 0;
         while (waitWhilePaused()) {
             std::optional<RunConfiguration> settings;
@@ -546,12 +560,13 @@ void MeasurementEngine::start()
                 m_config.automaticAttenuation = settings->automaticAttenuation;
                 m_config.preamp = settings->preamp;
                 m_config.maximumPointsPerSweep = settings->maximumPointsPerSweep;
+                m_config.livePreview = settings->livePreview;
                 m_readBackPending.store(true);
                 emitLog(tr("Live: new analyzer settings from this sweep on."));
             }
             if (const auto span = takeLiveSpan()) {
                 m_config.span = *span;
-                const auto segments = static_cast<int>(m_config.phase1Plan().size());
+                const auto segments = static_cast<int>(m_config.livePlan().size());
                 emitLog(
                     tr("Live: now sweeping %1 MHz to %2 MHz, in %n segment(s).", nullptr, segments)
                         .arg(toMegahertz(span->start), 0, 'f', 3)

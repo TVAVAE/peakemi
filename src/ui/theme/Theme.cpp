@@ -330,6 +330,8 @@ QToolButton#primaryToolButton:pressed { background: @accentPressed; }
 QToolButton#primaryToolButton:disabled { background: @header; color: @muted; border-color: @border; }
 
 QFrame#liveZoomBanner { background: @accent; border: none; }
+QFrame#emptyGraphHint { background: @panel; border: 1px solid @border; border-radius: 8px; }
+QFrame#emptyGraphHint QLabel { color: @muted; padding: 2px 0 8px 0; }
 QFrame#overloadBanner { background: @failTint; border: none; border-bottom: 1px solid @fail; }
 QFrame#overloadBanner QLabel { color: @fail; font-weight: 600; padding: 3px 0; }
 QFrame#overloadBanner QToolButton { color: @fail; background: transparent; border: 1px solid @fail; border-radius: 4px; padding: 2px 10px; }

@@ -9,6 +9,7 @@
 #include <peakemi/python/PluginRegistry.h>
 #include <peakemi/ui/UpdateChecker.h>
 
+#include <QElapsedTimer>
 #include <QMainWindow>
 #include <QString>
 #include <QStringList>
@@ -19,6 +20,7 @@
 
 class QAction;
 class QMenu;
+class QPushButton;
 class QComboBox;
 class QTabWidget;
 class QDialog;
@@ -256,6 +258,8 @@ private:
     /// The overload banner's buttons: 10 dB more reference level, or 10 dB
     /// more input attenuation, from the next sweep.
     void relieveOverload(bool byAttenuation);
+    /// @p config as Live sweeps it: with the fast preview when it is on.
+    [[nodiscard]] RunConfiguration liveSettings(RunConfiguration config) const;
     /// Unsaved work written aside every minute; removed once saved or closed.
     void writeRecovery();
     void discardRecovery();
@@ -263,8 +267,17 @@ private:
     /// what a click on it does.
     void refreshBenchBadge();
     void clickBenchBadge();
+    /// Over an empty graph: what to do next, with the button for it.
+    void refreshEmptyHint();
+    /// Run settings changes, one step back at a time (Ctrl+Z).
+    void recordSettingsChange();
+    void undoSettingsChange();
     /// File > Open recent.
     void rememberRecent(const QString& path);
+    /// Where Save puts a session that has no file yet, and the name it gets.
+    [[nodiscard]] static QString sessionsFolder();
+    [[nodiscard]] QString autoSessionPath() const;
+    void chooseSessionsFolder();
     void fillRecentMenu();
     /// A limit line or a set-up dropped on the window.
     void openDroppedLimit(const QString& path);
@@ -389,6 +402,14 @@ private:
     QLabel* m_overloadText{nullptr};
     QTimer* m_recoveryTimer{nullptr};
     QMenu* m_recentMenu{nullptr};
+    QFrame* m_emptyHint{nullptr};
+    QLabel* m_emptyHintText{nullptr};
+    QPushButton* m_emptyHintButton{nullptr};
+    QAction* m_undoSettingsAction{nullptr};
+    std::vector<RunConfiguration> m_settingsUndo;
+    RunConfiguration m_settingsBaseline;
+    QElapsedTimer m_lastSettingsChange;
+    bool m_undoingSettings{false};
     QAction* m_reconnectAtStartAction{nullptr};
     QLabel* m_cursorStatus{nullptr};
     QLabel* m_phaseStatus{nullptr};
@@ -446,6 +467,7 @@ private:
     bool m_differenceFitPending{false};
     bool m_differenceUnitWarned{false};
     QAction* m_followZoomAction{nullptr};
+    QAction* m_fastPreviewAction{nullptr};
     QAction* m_probeToneAction{nullptr};
     AnalyzerPanel* m_analyzerPanel{nullptr};
     QWidget* m_analyzerSettings{nullptr};
