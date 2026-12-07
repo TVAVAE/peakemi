@@ -8,6 +8,7 @@ peakemi_add_module(ui
         dialogs/PluginManagerDialog.cpp
         dialogs/ReportTemplateDialog.cpp
         dialogs/CalculatorDialog.cpp
+        dialogs/CommandPalette.cpp
         dialogs/FixJournalDialog.cpp
         dialogs/NearFieldDialog.cpp
         dialogs/RunHistoryDialog.cpp
@@ -38,6 +39,7 @@ peakemi_add_module(ui
         include/peakemi/ui/AboutDialog.h
         include/peakemi/ui/AnalyzerPanel.h
         include/peakemi/ui/CampaignDock.h
+        include/peakemi/ui/CommandPalette.h
         include/peakemi/ui/CampaignPlot.h
         include/peakemi/ui/CurveEditorDialog.h
         include/peakemi/ui/IPlotBackend.h

@@ -9,6 +9,26 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Added
+
+- **Find a command (Ctrl+K)**: type a few letters of what you want to do -- "noise",
+  "export csv", "max hold" -- and Enter runs it. Every command of the menus, the top bar and
+  its buttons, and the panels is there, with where it lives; what cannot run now is greyed.
+  Also the magnifier in the top bar and *Help ▸ Find a command…*.
+
+### Changed
+
+- **Fewer entries in the menus.** *Run* goes from 25 entries to 10: max hold, min hold and
+  average are under *Trace mode*; following the zoom, the probe tone and catching
+  intermittent emissions under *Live options*; ambient, noise floor, bench check, cable or
+  attenuator and the analyzer screenshot under *Bench*. *File* keeps its exports under
+  *Export* and the comparisons under *Compare*. *Disconnect* is in the instrument button only,
+  *Manage driver plugins…* moved to *Tools*.
+- **A simpler top bar**: one *Trace mode* button instead of three hold buttons, saying which
+  is on, and Pause and Abort only while a run is going.
+
 ## [0.13.1] – 2026-12-07
 
 The tablet shows the same graph as the window, session and trace files can be dropped onto it,

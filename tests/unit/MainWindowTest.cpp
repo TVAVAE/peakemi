@@ -1,6 +1,7 @@
 #include <peakemi/core/MeasurementEngine.h>
 #include <peakemi/drivers/SimulatedDriver.h>
 #include <peakemi/ui/AboutDialog.h>
+#include <peakemi/ui/CommandPalette.h>
 #include <peakemi/ui/InstrumentDock.h>
 #include <peakemi/ui/LogDock.h>
 #include <peakemi/ui/MainWindow.h>
@@ -20,10 +21,14 @@
 #include <QPalette>
 #include <QPlainTextEdit>
 #include <QScopeGuard>
+#include <QSet>
 #include <QSignalSpy>
 #include <QTableView>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTimer>
+#include <QToolButton>
+#include <QTreeWidget>
 
 #include <algorithm>
 #include <cmath>
@@ -39,6 +44,8 @@ private slots:
 
     void constructsWithAllDocks();
     void menusExposeTheMainWorkflows();
+    void commandsAreFoundByTyping();
+    void oneButtonChoosesTheTraceMode();
     void configurationDockRoundTripsAConfiguration();
     void configurationDockNarrowsToCapabilities();
     void plotDecimatesLargeTraces();
@@ -102,6 +109,97 @@ void MainWindowTest::menusExposeTheMainWorkflows()
             QVERIFY(!action->isEnabled());
         }
     }
+}
+
+void MainWindowTest::commandsAreFoundByTyping()
+{
+    ui::MainWindow window;
+    const auto commands = ui::CommandPalette::commandsOf(&window);
+    const auto find = [&commands](const QString& name) {
+        return std::find_if(commands.begin(), commands.end(), [&name](const auto& command) {
+            return command.name == name;
+        });
+    };
+    // Every command, each once, with where it lives.
+    const auto bench = find(QStringLiteral("Noise floor check…"));
+    QVERIFY(bench != commands.end());
+    QCOMPARE(bench->path, QStringLiteral("Run ▸ Bench"));
+    QVERIFY(find(QStringLiteral("Results as CSV…")) != commands.end());
+    QCOMPARE(find(QStringLiteral("Results as CSV…"))->path, QStringLiteral("File ▸ Export"));
+    QVERIFY(find(QStringLiteral("Analyzer settings…")) != commands.end()); // behind a button
+    QVERIFY(find(QStringLiteral("Traces")) != commands.end());             // a panel
+    QSet<const QAction*> seen;
+    for (const auto& command : commands) {
+        QVERIFY2(!seen.contains(command.action), qPrintable(command.name));
+        seen.insert(command.action);
+    }
+    // Pause and Abort are hidden with nothing running, so not offered.
+    QVERIFY(find(QStringLiteral("Pause run")) == commands.end());
+
+    // A few letters of the name, or of what it does, are enough.
+    auto found = ui::CommandPalette::matching(commands, QStringLiteral("noise"));
+    QVERIFY(!found.isEmpty());
+    QCOMPARE(found.front().name, QStringLiteral("Noise floor check…"));
+    found = ui::CommandPalette::matching(commands, QStringLiteral("excel"));
+    QCOMPARE(found.front().name, QStringLiteral("Excel workbook…"));
+    found = ui::CommandPalette::matching(commands, QStringLiteral("broadcast bands"));
+    QCOMPARE(found.size(), 1); // from the description: shade the broadcast ... bands
+    QCOMPARE(found.front().name, QStringLiteral("Radio bands"));
+    QVERIFY(ui::CommandPalette::matching(commands, QStringLiteral("zzzz")).isEmpty());
+    QCOMPARE(ui::CommandPalette::matching(commands, QString{}).size(), commands.size());
+
+    // Ctrl+K, type, Enter: the command runs.
+    auto* radioBands = window.findChild<QAction*>(QStringLiteral("actionRadioBands"));
+    QVERIFY(radioBands != nullptr);
+    const bool before = radioBands->isChecked();
+    QTimer::singleShot(0, &window, [] {
+        auto* palette = qobject_cast<ui::CommandPalette*>(QApplication::activeModalWidget());
+        QVERIFY(palette != nullptr);
+        QTest::keyClicks(palette->searchField(), QStringLiteral("radio"));
+        QTest::keyClick(palette->searchField(), Qt::Key_Return);
+    });
+    window.findChild<QAction*>(QStringLiteral("actionFindCommand"))->trigger();
+    QTRY_COMPARE(radioBands->isChecked(), !before);
+    radioBands->setChecked(before);
+
+    // What cannot run now is listed, greyed, and Enter does nothing with it.
+    QTimer::singleShot(0, &window, [] {
+        auto* palette = qobject_cast<ui::CommandPalette*>(QApplication::activeModalWidget());
+        QVERIFY(palette != nullptr);
+        QTest::keyClicks(palette->searchField(), QStringLiteral("noise floor check"));
+        auto* list = palette->findChild<QTreeWidget*>(QStringLiteral("commandList"));
+        QCOMPARE(list->topLevelItemCount(), 1);
+        QVERIFY(!(list->topLevelItem(0)->flags() & Qt::ItemIsEnabled));
+        QTest::keyClick(palette->searchField(), Qt::Key_Return);
+        QVERIFY(palette->isVisible());
+        palette->reject();
+    });
+    window.findChild<QAction*>(QStringLiteral("actionFindCommand"))->trigger();
+}
+
+void MainWindowTest::oneButtonChoosesTheTraceMode()
+{
+    ui::MainWindow window;
+    auto* button = window.findChild<QToolButton*>(QStringLiteral("traceModeButton"));
+    auto* maxHold = window.findChild<QAction*>(QStringLiteral("actionMaxHold"));
+    auto* average = window.findChild<QAction*>(QStringLiteral("actionAverage"));
+    auto* noHold = window.findChild<QAction*>(QStringLiteral("actionNoHold"));
+    QVERIFY(button != nullptr && maxHold != nullptr && average != nullptr && noHold != nullptr);
+    QCOMPARE(button->text(), QStringLiteral("Each sweep"));
+    QCOMPARE(button->menu()->actions().size(), 5); // three modes, a line, each sweep
+
+    maxHold->trigger();
+    QCOMPARE(button->text(), QStringLiteral("Max hold"));
+    average->trigger(); // one at a time
+    QVERIFY(!maxHold->isChecked());
+    QCOMPARE(button->text(), QStringLiteral("Average"));
+    noHold->trigger();
+    QVERIFY(!average->isChecked());
+    QCOMPARE(button->text(), QStringLiteral("Each sweep"));
+
+    // Pause and Abort only take room while a run is going.
+    QVERIFY(!window.findChild<QAction*>(QStringLiteral("actionPauseRun"))->isVisible());
+    QVERIFY(!window.findChild<QAction*>(QStringLiteral("actionAbortRun"))->isVisible());
 }
 
 void MainWindowTest::configurationDockRoundTripsAConfiguration()

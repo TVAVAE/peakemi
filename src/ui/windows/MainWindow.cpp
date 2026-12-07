@@ -27,6 +27,7 @@
 #include <peakemi/ui/CalculatorDialog.h>
 #include <peakemi/ui/CampaignDock.h>
 #include <peakemi/ui/CampaignPlot.h>
+#include <peakemi/ui/CommandPalette.h>
 #include <peakemi/ui/FixJournalDialog.h>
 #include <peakemi/ui/InstrumentDock.h>
 #include <peakemi/ui/LiveViewServer.h>
@@ -88,6 +89,7 @@
 #include <QMimeData>
 #include <QPixmap>
 #include <QPlainTextEdit>
+#include <QPointer>
 #include <QProcess>
 #include <QProgressBar>
 #include <QPushButton>
@@ -402,19 +404,19 @@ void MainWindow::createActions()
     m_metadataAction->setObjectName(QStringLiteral("actionSessionMetadata"));
     connect(m_metadataAction, &QAction::triggered, this, &MainWindow::editSessionMetadata);
 
-    m_exportResultsAction = new QAction{tr("Export &results as CSV…"), this};
+    m_exportResultsAction = new QAction{tr("&Results as CSV…"), this};
     m_exportResultsAction->setObjectName(QStringLiteral("actionExportResults"));
     connect(m_exportResultsAction, &QAction::triggered, this, &MainWindow::exportResultsCsv);
 
-    m_exportTraceAction = new QAction{tr("Export &trace as CSV…"), this};
+    m_exportTraceAction = new QAction{tr("&Trace as CSV…"), this};
     m_exportTraceAction->setObjectName(QStringLiteral("actionExportTrace"));
     connect(m_exportTraceAction, &QAction::triggered, this, &MainWindow::exportTraceCsv);
 
-    m_exportPlotAction = new QAction{tr("Export &plot as PNG or SVG…"), this};
+    m_exportPlotAction = new QAction{tr("&Plot as PNG or SVG…"), this};
     m_exportPlotAction->setObjectName(QStringLiteral("actionExportPlot"));
     connect(m_exportPlotAction, &QAction::triggered, this, &MainWindow::exportPlotImage);
 
-    m_exportResultsJsonAction = new QAction{tr("Export results as &JSON…"), this};
+    m_exportResultsJsonAction = new QAction{tr("Results as &JSON…"), this};
     m_exportResultsJsonAction->setObjectName(QStringLiteral("actionExportResultsJson"));
     connect(m_exportResultsJsonAction, &QAction::triggered, this, &MainWindow::exportResultsJson);
 
@@ -559,6 +561,13 @@ void MainWindow::createActions()
     m_autoScaleAction->setShortcut(QKeySequence{Qt::Key_Home});
     connect(m_autoScaleAction, &QAction::triggered, this, [this] { m_plot->autoScale(); });
 
+    m_findCommandAction = new QAction{tr("&Find a command…"), this};
+    m_findCommandAction->setObjectName(QStringLiteral("actionFindCommand"));
+    m_findCommandAction->setShortcut(QKeySequence{Qt::CTRL | Qt::Key_K});
+    m_findCommandAction->setToolTip(
+        tr("Find any command by typing a few letters of what you want to do (Ctrl+K)"));
+    connect(m_findCommandAction, &QAction::triggered, this, &MainWindow::findCommand);
+
     m_pluginManagerAction = new QAction{tr("Manage driver &plugins…"), this};
     m_pluginManagerAction->setObjectName(QStringLiteral("actionPluginManager"));
     connect(m_pluginManagerAction, &QAction::triggered, this, &MainWindow::showPluginManager);
@@ -630,41 +639,13 @@ void MainWindow::createMenus()
     fileMenu->addSeparator();
     fileMenu->addAction(m_metadataAction);
     fileMenu->addSeparator();
-    auto* compare = fileMenu->addAction(
-        tr("Compare with an earlier session…"), this, &MainWindow::compareWithSession);
-    compare->setObjectName(QStringLiteral("actionCompare"));
-    compare->setStatusTip(tr("Each verified peak before and after a fix, and how much it changed; "
-                             "also in the report"));
-    auto* showCompared =
-        fileMenu->addAction(tr("Show the comparison"), this, &MainWindow::showComparison);
-    showCompared->setObjectName(QStringLiteral("actionShowComparison"));
-    connect(fileMenu, &QMenu::aboutToShow, showCompared, [this, showCompared] {
-        showCompared->setEnabled(m_session.before.has_value());
-    });
-    auto* history = fileMenu->addAction(tr("Run &history…"), this, [this] {
-        // The autosaves, where every run is, and the folders sessions were
-        // saved in.
-        const auto autosaves = QFileInfo{autosavePathFor(QStringLiteral("x"))}.absolutePath();
-        RunHistoryDialog dialog{RunHistoryDialog::folders(autosaves), this};
-        connect(&dialog, &RunHistoryDialog::openRequested, this, [this](const QString& path) {
-            if (confirmDiscardChanges()) {
-                openSessionFile(path);
-            }
-        });
-        dialog.exec();
-    });
-    history->setObjectName(QStringLiteral("actionRunHistory"));
-    history->setShortcut(QKeySequence{tr("Ctrl+H")});
-    history->setStatusTip(tr("Every saved run per equipment, with its worst margin over time"));
-    auto* worst =
-        fileMenu->addAction(tr("Worst case of sessions…"), this, &MainWindow::worstCaseOfSessions);
-    worst->setObjectName(QStringLiteral("actionWorstCase"));
-    worst->setStatusTip(tr("Horizontal and vertical, or table positions: the worst point per "
-                           "frequency of several runs, with where it was measured"));
-    fileMenu->addSeparator();
-    fileMenu->addAction(m_exportResultsAction);
-    fileMenu->addAction(m_exportResultsJsonAction);
-    auto* excel = fileMenu->addAction(tr("Export to &Excel…"), this, [this] {
+    fileMenu->addAction(m_reportAction);
+    // Every export in one place, the report template with them.
+    auto* exportMenu = fileMenu->addMenu(tr("&Export"));
+    exportMenu->setObjectName(QStringLiteral("menuExport"));
+    exportMenu->addAction(m_exportResultsAction);
+    exportMenu->addAction(m_exportResultsJsonAction);
+    auto* excel = exportMenu->addAction(tr("&Excel workbook…"), this, [this] {
         const auto path = QFileDialog::getSaveFileName(this,
                                                        tr("Export to Excel"),
                                                        QStringLiteral("session.xlsx"),
@@ -682,26 +663,31 @@ void MainWindow::createMenus()
     excel->setObjectName(QStringLiteral("actionExportExcel"));
     excel->setStatusTip(tr("The summary, the verified points, the comparison and the trace, a "
                            "sheet each"));
-    fileMenu->addAction(m_exportTraceAction);
-    fileMenu->addAction(m_exportPlotAction);
-    fileMenu->addAction(m_reportTemplateAction);
-    fileMenu->addAction(m_reportAction);
+    exportMenu->addAction(m_exportTraceAction);
+    exportMenu->addAction(m_exportPlotAction);
+    exportMenu->addSeparator();
+    exportMenu->addAction(m_reportTemplateAction);
     fileMenu->addSeparator();
-    fileMenu->addAction(m_quitAction);
-
-    auto* runMenu = menuBar()->addMenu(tr("&Run"));
-    runMenu->addAction(m_startAction);
-    runMenu->addAction(m_liveAction);
-#ifdef Q_OS_WIN
-    auto* comparisonTemplate = runMenu->addAction(
-        tr("DUT off/on comparison…"), this, &MainWindow::runDutComparisonTemplate);
-    comparisonTemplate->setObjectName(QStringLiteral("actionDutComparisonTemplate"));
-    comparisonTemplate->setEnabled(m_startAction->isEnabled());
-    connect(m_startAction, &QAction::changed, comparisonTemplate, [this, comparisonTemplate] {
-        comparisonTemplate->setEnabled(m_startAction->isEnabled());
+    // Before and after: sessions, positions and DUT off/on side by side.
+    auto* compareMenu = fileMenu->addMenu(tr("Co&mpare"));
+    compareMenu->setObjectName(QStringLiteral("menuCompare"));
+    auto* compare = compareMenu->addAction(
+        tr("Compare with an earlier session…"), this, &MainWindow::compareWithSession);
+    compare->setObjectName(QStringLiteral("actionCompare"));
+    compare->setStatusTip(tr("Each verified peak before and after a fix, and how much it changed; "
+                             "also in the report"));
+    auto* showCompared =
+        compareMenu->addAction(tr("Show the comparison"), this, &MainWindow::showComparison);
+    showCompared->setObjectName(QStringLiteral("actionShowComparison"));
+    connect(compareMenu, &QMenu::aboutToShow, showCompared, [this, showCompared] {
+        showCompared->setEnabled(m_session.before.has_value());
     });
-#endif
-    auto* openComparison = runMenu->addAction(tr("Open DUT comparison…"), this, [this] {
+    auto* worst = compareMenu->addAction(
+        tr("Worst case of sessions…"), this, &MainWindow::worstCaseOfSessions);
+    worst->setObjectName(QStringLiteral("actionWorstCase"));
+    worst->setStatusTip(tr("Horizontal and vertical, or table positions: the worst point per "
+                           "frequency of several runs, with where it was measured"));
+    auto* openComparison = compareMenu->addAction(tr("Open DUT comparison…"), this, [this] {
         if (runInProgress())
             return;
         const auto directory =
@@ -715,31 +701,61 @@ void MainWindow::createMenus()
         }
     });
     openComparison->setObjectName(QStringLiteral("actionOpenDutComparison"));
-    runMenu->addAction(m_followZoomAction);
-    runMenu->addAction(m_probeToneAction);
-    runMenu->addAction(m_catchAction);
-    auto* caught = runMenu->addAction(tr("Caught &emissions…"), this, &MainWindow::showCatches);
-    caught->setObjectName(QStringLiteral("actionCaughtEmissions"));
-    runMenu->addSeparator();
-    auto* journal = runMenu->addAction(tr("Fix &journal…"), this, &MainWindow::showFixJournal);
-    journal->setObjectName(QStringLiteral("actionFixJournal"));
-    journal->setStatusTip(tr("Log each fix tried before the run that measures it; the report "
-                             "lists what each one gained"));
-    runMenu->addAction(m_maxHoldAction);
-    runMenu->addAction(m_minHoldAction);
-    runMenu->addAction(m_averageAction);
+    auto* history = fileMenu->addAction(tr("Run &history…"), this, [this] {
+        // The autosaves, where every run is, and the folders sessions were
+        // saved in.
+        const auto autosaves = QFileInfo{autosavePathFor(QStringLiteral("x"))}.absolutePath();
+        RunHistoryDialog dialog{RunHistoryDialog::folders(autosaves), this};
+        connect(&dialog, &RunHistoryDialog::openRequested, this, [this](const QString& path) {
+            if (confirmDiscardChanges()) {
+                openSessionFile(path);
+            }
+        });
+        dialog.exec();
+    });
+    history->setObjectName(QStringLiteral("actionRunHistory"));
+    history->setShortcut(QKeySequence{tr("Ctrl+H")});
+    history->setStatusTip(tr("Every saved run per equipment, with its worst margin over time"));
+    fileMenu->addSeparator();
+    fileMenu->addAction(m_quitAction);
+
+    auto* runMenu = menuBar()->addMenu(tr("&Run"));
+    runMenu->addAction(m_startAction);
+    runMenu->addAction(m_liveAction);
+    // Shown only while a run is going.
     runMenu->addAction(m_pauseAction);
     runMenu->addAction(m_abortAction);
     runMenu->addSeparator();
-    auto* screen =
-        runMenu->addAction(tr("Analyzer &screenshot"), this, &MainWindow::captureAnalyzerScreen);
-    screen->setObjectName(QStringLiteral("actionAnalyzerScreen"));
-    screen->setStatusTip(tr("The analyzer's own screen, kept with the session and printed in "
-                            "its report"));
-    screen->setEnabled(m_startAction->isEnabled());
-    connect(m_startAction, &QAction::changed, screen, [this, screen] {
-        screen->setEnabled(m_startAction->isEnabled());
+    // What the live trace shows: one of the three, or the sweep itself.
+    m_traceModeMenu = runMenu->addMenu(tr("Trace &mode"));
+    m_traceModeMenu->setObjectName(QStringLiteral("menuTraceMode"));
+    m_traceModeMenu->addAction(m_maxHoldAction);
+    m_traceModeMenu->addAction(m_minHoldAction);
+    m_traceModeMenu->addAction(m_averageAction);
+    m_traceModeMenu->addSeparator();
+    auto* noHold = m_traceModeMenu->addAction(tr("&Each sweep (no hold)"), this, [this] {
+        for (auto* action : {m_maxHoldAction, m_minHoldAction, m_averageAction}) {
+            action->setChecked(false);
+        }
     });
+    noHold->setObjectName(QStringLiteral("actionNoHold"));
+    auto* liveOptions = runMenu->addMenu(tr("Live &options"));
+    liveOptions->setObjectName(QStringLiteral("menuLiveOptions"));
+    liveOptions->addAction(m_followZoomAction);
+    liveOptions->addAction(m_probeToneAction);
+    liveOptions->addAction(m_catchAction);
+    auto* caught = liveOptions->addAction(tr("Caught &emissions…"), this, &MainWindow::showCatches);
+    caught->setObjectName(QStringLiteral("actionCaughtEmissions"));
+    runMenu->addSeparator();
+#ifdef Q_OS_WIN
+    auto* comparisonTemplate = runMenu->addAction(
+        tr("DUT off/on comparison…"), this, &MainWindow::runDutComparisonTemplate);
+    comparisonTemplate->setObjectName(QStringLiteral("actionDutComparisonTemplate"));
+    comparisonTemplate->setEnabled(m_startAction->isEnabled());
+    connect(m_startAction, &QAction::changed, comparisonTemplate, [this, comparisonTemplate] {
+        comparisonTemplate->setEnabled(m_startAction->isEnabled());
+    });
+#endif
     auto* wholePlan =
         runMenu->addAction(tr("Run the whole test &plan…"), this, &MainWindow::runWholePlan);
     wholePlan->setObjectName(QStringLiteral("actionRunWholePlan"));
@@ -749,36 +765,15 @@ void MainWindow::createMenus()
     connect(m_startAction, &QAction::changed, wholePlan, [this, wholePlan] {
         wholePlan->setEnabled(m_startAction->isEnabled());
     });
+    auto* journal = runMenu->addAction(tr("Fix &journal…"), this, &MainWindow::showFixJournal);
+    journal->setObjectName(QStringLiteral("actionFixJournal"));
+    journal->setStatusTip(tr("Log each fix tried before the run that measures it; the report "
+                             "lists what each one gained"));
     runMenu->addSeparator();
-    // Where the next run is made from, carried by its points.
-    auto* positionMenu = runMenu->addMenu(tr("&Position"));
-    positionMenu->setObjectName(QStringLiteral("menuPosition"));
-    auto* positions = new QActionGroup{positionMenu};
-    for (const auto& name : {QString{}, tr("Horizontal"), tr("Vertical")}) {
-        auto* action = positionMenu->addAction(name.isEmpty() ? tr("None") : name);
-        action->setCheckable(true);
-        action->setChecked(name.isEmpty());
-        action->setData(name);
-        positions->addAction(action);
-        connect(action, &QAction::triggered, this, [this, name] { setPosition(name); });
-    }
-    auto* otherPosition = positionMenu->addAction(tr("Other…"));
-    otherPosition->setCheckable(true);
-    positions->addAction(otherPosition);
-    connect(otherPosition, &QAction::triggered, this, [this] {
-        bool ok = false;
-        const auto text = QInputDialog::getText(this,
-                                                tr("Position"),
-                                                tr("Where the next run is made from:"),
-                                                QLineEdit::Normal,
-                                                QString::fromStdString(m_session.meta.position),
-                                                &ok);
-        if (ok) {
-            setPosition(text.trimmed());
-        }
-    });
-    runMenu->addSeparator();
-    auto* ambient = runMenu->addAction(tr("&Ambient scan…"), this, &MainWindow::runAmbientScan);
+    // Checking the bench rather than measuring the equipment.
+    auto* benchMenu = runMenu->addMenu(tr("&Bench"));
+    benchMenu->setObjectName(QStringLiteral("menuBench"));
+    auto* ambient = benchMenu->addAction(tr("&Ambient scan…"), this, &MainWindow::runAmbientScan);
     ambient->setObjectName(QStringLiteral("actionAmbientScan"));
     ambient->setStatusTip(tr("Scan with the equipment under test switched off; verified points "
                              "the ambient comes within 6 dB of are marked \"ambient\""));
@@ -786,7 +781,7 @@ void MainWindow::createMenus()
     connect(m_startAction, &QAction::changed, ambient, [this, ambient] {
         ambient->setEnabled(m_startAction->isEnabled());
     });
-    auto* clearAmbient = runMenu->addAction(tr("Clear ambient"), this, [this] {
+    auto* clearAmbient = benchMenu->addAction(tr("Clear ambient"), this, [this] {
         m_session.ambient.reset();
         m_plot->removeSeries(QStringLiteral("ambient"));
         markAmbientPoints();
@@ -794,7 +789,7 @@ void MainWindow::createMenus()
         updateWindowTitle();
     });
     clearAmbient->setObjectName(QStringLiteral("actionClearAmbient"));
-    auto* transmission = runMenu->addAction(tr("Measure a &cable or attenuator…"), this, [this] {
+    auto* transmission = benchMenu->addAction(tr("Measure a &cable or attenuator…"), this, [this] {
         const auto unit = m_controller->configuration().limits.empty()
                               ? AmplitudeUnit::dBuV
                               : m_controller->configuration().limits.front().unit;
@@ -833,7 +828,7 @@ void MainWindow::createMenus()
     connect(m_startAction, &QAction::changed, transmission, [this, transmission] {
         transmission->setEnabled(m_startAction->isEnabled());
     });
-    auto* benchCheck = runMenu->addAction(tr("&Bench check…"), this, &MainWindow::runBenchCheck);
+    auto* benchCheck = benchMenu->addAction(tr("&Bench check…"), this, &MainWindow::runBenchCheck);
     benchCheck->setObjectName(QStringLiteral("actionBenchCheck"));
     benchCheck->setStatusTip(tr("Measure the reference source -- a comb generator -- and check the "
                                 "bench still reads what it did"));
@@ -842,7 +837,7 @@ void MainWindow::createMenus()
         benchCheck->setEnabled(m_startAction->isEnabled());
     });
     auto* noiseFloor =
-        runMenu->addAction(tr("&Noise floor check…"), this, &MainWindow::runNoiseFloorCheck);
+        benchMenu->addAction(tr("&Noise floor check…"), this, &MainWindow::runNoiseFloorCheck);
     noiseFloor->setObjectName(QStringLiteral("actionNoiseFloor"));
     noiseFloor->setStatusTip(tr("Scan the bench's own noise and check it stays 6 dB under the "
                                 "limit, so a pass means something"));
@@ -850,13 +845,46 @@ void MainWindow::createMenus()
     connect(m_startAction, &QAction::changed, noiseFloor, [this, noiseFloor] {
         noiseFloor->setEnabled(m_startAction->isEnabled());
     });
-    runMenu->addSeparator();
-    runMenu->addAction(m_disconnectAction);
+    benchMenu->addSeparator();
+    auto* screen =
+        benchMenu->addAction(tr("Analyzer &screenshot"), this, &MainWindow::captureAnalyzerScreen);
+    screen->setObjectName(QStringLiteral("actionAnalyzerScreen"));
+    screen->setStatusTip(tr("The analyzer's own screen, kept with the session and printed in "
+                            "its report"));
+    screen->setEnabled(m_startAction->isEnabled());
+    connect(m_startAction, &QAction::changed, screen, [this, screen] {
+        screen->setEnabled(m_startAction->isEnabled());
+    });
+    // Where the next run is made from, carried by its points.
+    auto* positionMenu = runMenu->addMenu(tr("&Position"));
+    positionMenu->setObjectName(QStringLiteral("menuPosition"));
+    auto* positions = new QActionGroup{positionMenu};
+    for (const auto& name : {QString{}, tr("Horizontal"), tr("Vertical")}) {
+        auto* action = positionMenu->addAction(name.isEmpty() ? tr("None") : name);
+        action->setCheckable(true);
+        action->setChecked(name.isEmpty());
+        action->setData(name);
+        positions->addAction(action);
+        connect(action, &QAction::triggered, this, [this, name] { setPosition(name); });
+    }
+    auto* otherPosition = positionMenu->addAction(tr("Other…"));
+    otherPosition->setCheckable(true);
+    positions->addAction(otherPosition);
+    connect(otherPosition, &QAction::triggered, this, [this] {
+        bool ok = false;
+        const auto text = QInputDialog::getText(this,
+                                                tr("Position"),
+                                                tr("Where the next run is made from:"),
+                                                QLineEdit::Normal,
+                                                QString::fromStdString(m_session.meta.position),
+                                                &ok);
+        if (ok) {
+            setPosition(text.trimmed());
+        }
+    });
     runMenu->addSeparator();
     m_setupsAction = runMenu->addAction(tr("Test &set-ups…"), this, &MainWindow::openSetupLibrary);
     m_setupsAction->setObjectName(QStringLiteral("actionTestSetups"));
-    runMenu->addAction(m_pluginManagerAction);
-
     auto* viewMenu = menuBar()->addMenu(tr("&View"));
     viewMenu->addAction(m_logFrequencyAction);
     // The marker keys of an analyzer's front panel.
@@ -989,7 +1017,12 @@ void MainWindow::createMenus()
         dialog->activateWindow();
     });
 
+    toolsMenu->addSeparator();
+    toolsMenu->addAction(m_pluginManagerAction);
+
     auto* helpMenu = menuBar()->addMenu(tr("&Help"));
+    helpMenu->addAction(m_findCommandAction);
+    helpMenu->addSeparator();
     helpMenu->addAction(m_checkUpdatesAction);
     helpMenu->addAction(m_autoUpdateAction);
     helpMenu->addSeparator();
@@ -1062,6 +1095,7 @@ void MainWindow::createToolBar()
     auto* spacer = new QWidget{toolBar};
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     toolBar->addWidget(spacer);
+    toolBar->addAction(m_findCommandAction);
     toolBar->addAction(m_campaignDock->toggleViewAction());
     toolBar->addAction(m_settingsAction);
     toolBar->addAction(m_autoScaleAction);
@@ -1069,9 +1103,17 @@ void MainWindow::createToolBar()
     toolBar->addSeparator();
     toolBar->addAction(m_pauseAction);
     toolBar->addAction(m_abortAction);
-    toolBar->addAction(m_maxHoldAction);
-    toolBar->addAction(m_minHoldAction);
-    toolBar->addAction(m_averageAction);
+    m_traceModeButton = new QToolButton{toolBar};
+    m_traceModeButton->setObjectName(QStringLiteral("traceModeButton"));
+    m_traceModeButton->setMenu(m_traceModeMenu);
+    m_traceModeButton->setPopupMode(QToolButton::InstantPopup);
+    m_traceModeButton->setToolTip(tr("What the live trace shows: the highest or lowest level of "
+                                     "every sweep, their average, or each sweep as it comes"));
+    toolBar->addWidget(m_traceModeButton);
+    for (auto* action : {m_maxHoldAction, m_minHoldAction, m_averageAction}) {
+        connect(action, &QAction::toggled, this, &MainWindow::showTraceMode);
+    }
+    showTraceMode();
     toolBar->addAction(m_liveAction);
     toolBar->addAction(m_startAction);
     // How long the run the Start button starts would take.
@@ -1087,6 +1129,36 @@ void MainWindow::createToolBar()
     refreshThemeIcons();
 }
 
+void MainWindow::findCommand()
+{
+    CommandPalette palette{CommandPalette::commandsOf(this), this};
+    if (palette.exec() != QDialog::Accepted) {
+        return;
+    }
+    // Run once the palette has closed, so a dialog the command opens is not
+    // opened on top of it.
+    const QPointer<QAction> chosen = palette.chosen();
+    QTimer::singleShot(0, this, [chosen] {
+        if (!chosen.isNull() && chosen->isEnabled()) {
+            chosen->trigger();
+        }
+    });
+}
+
+void MainWindow::showTraceMode()
+{
+    if (m_traceModeButton == nullptr) {
+        return;
+    }
+    QString mode = tr("Each sweep");
+    for (auto* action : {m_maxHoldAction, m_minHoldAction, m_averageAction}) {
+        if (action->isChecked()) {
+            mode = action->text().remove(QLatin1Char('&'));
+        }
+    }
+    m_traceModeButton->setText(mode);
+}
+
 void MainWindow::refreshThemeIcons()
 {
     // A palette change can arrive while the window is still being built.
@@ -1099,6 +1171,7 @@ void MainWindow::refreshThemeIcons()
     m_abortAction->setIcon(toolIcon(ToolIcon::Abort, theme.fail));
     m_autoScaleAction->setIcon(toolIcon(ToolIcon::AutoScale, theme.text));
     m_reportAction->setIcon(toolIcon(ToolIcon::Report, theme.text));
+    m_findCommandAction->setIcon(toolIcon(ToolIcon::Search, theme.text));
 }
 
 void MainWindow::changeEvent(QEvent* event)
@@ -1456,6 +1529,9 @@ void MainWindow::updateActionStates()
     m_startAction->setEnabled(m_connected && !running);
     m_liveAction->setEnabled(m_connected && (!running || m_live));
     m_pauseAction->setEnabled(running);
+    // Out of the way until there is something to pause or stop.
+    m_pauseAction->setVisible(running);
+    m_abortAction->setVisible(running);
     m_pauseAction->setText(m_phase == MeasurementEngine::Phase::Paused ? tr("Resu&me run")
                                                                        : tr("&Pause run"));
     m_abortAction->setEnabled(running);

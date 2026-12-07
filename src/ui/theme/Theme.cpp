@@ -251,6 +251,16 @@ void paintIcon(QPainter& painter, ToolIcon icon, const QColor& colour, double si
             }
             break;
         }
+        case ToolIcon::Search: {
+            // A magnifying glass.
+            QPen pen{colour, std::max(1.2, s / 10.0)};
+            pen.setCapStyle(Qt::RoundCap);
+            painter.setPen(pen);
+            painter.setBrush(Qt::NoBrush);
+            painter.drawEllipse(QPointF{0.42 * s, 0.42 * s}, 0.24 * s, 0.24 * s);
+            painter.drawLine(QPointF{0.60 * s, 0.60 * s}, QPointF{0.84 * s, 0.84 * s});
+            break;
+        }
     }
 }
 

@@ -160,7 +160,7 @@ One at a time.
 ### Following the zoom
 
 A wide span takes a while: on an R&S FSL, 30 MHz to 1 GHz is nine segments of about 4.5 s each.
-With **Run ▸ Live follows the zoom** on (it is, unless switched off), zooming in on the graph
+With **Run ▸ Live options ▸ Live follows the zoom** on (it is, unless switched off), zooming in on the graph
 retunes the analyzer to the span in view, once the zooming has paused: the segment under way
 is finished, and the next sweep is of the zoomed span only -- often one segment, a few seconds.
 A blue banner over the graph says so, with the span swept and its segments, and **Sweep the
@@ -173,7 +173,7 @@ previous sweep in a faint line.
 ### Catching intermittent emissions
 
 An emission that comes and goes -- a relay, a radio burst, a motor starting -- is easily missed
-between two glances at the screen. With *Run ▸ Catch intermittent emissions* on, Live learns
+between two glances at the screen. With *Run ▸ Live options ▸ Catch intermittent emissions* on, Live learns
 each frequency's usual level and how much it usually wobbles from the first sweeps, and then
 keeps every sweep in which something
 
@@ -182,7 +182,7 @@ keeps every sweep in which something
   not count.
 
 Each catch is logged with its time, frequency, level, margin and rise, with a beep, and the
-status bar counts them; *Run ▸ Caught emissions…* lists them, and **Keep as a reference** puts a
+status bar counts them; *Run ▸ Live options ▸ Caught emissions…* lists them, and **Keep as a reference** puts a
 caught sweep on the graph beside the live one. A level that stays up becomes the usual after a
 while, and one that is over the limit all along is a failure to fix, not a catch. The catches
 are kept with the session and listed in the report.
@@ -202,7 +202,7 @@ network: allow it for private networks.
 
 ### Probe tone
 
-*Run ▸ Probe tone* (F8) makes Live audible: a tone whose pitch rises with the highest level on
+*Run ▸ Live options ▸ Probe tone* (F8) makes Live audible: a tone whose pitch rises with the highest level on
 the graph, from 220 Hz to 1760 Hz over the levels heard since the tone started. Move a
 near-field probe over the board and listen; the tone climbs as the probe nears the source.
 Zoom in on the emission being chased so that only it sets the pitch -- with *Live follows the
@@ -229,7 +229,7 @@ sweep reaches the reference level* in Run settings, the run stops instead of goi
 
 ## Bench check
 
-*Run ▸ Bench check…* checks the bench before measuring with a reference source -- a comb
+*Run ▸ Bench ▸ Bench check…* checks the bench before measuring with a reference source -- a comb
 generator connected in place of the equipment under test -- measured with the chosen set-up's
 settings. The first time, the measurement becomes the set-up's reference, taken when the bench
 is known to be right. After that, each line of the reference -- the strongest 100 that stand
@@ -240,7 +240,7 @@ The check is kept with the session and named in its report.
 
 ## Noise floor check
 
-*Run ▸ Noise floor check…* scans the span with the bench's own noise: the analyzer input
+*Run ▸ Bench ▸ Noise floor check…* scans the span with the bench's own noise: the analyzer input
 terminated with 50 Ω, or the bench as it measures with the equipment under test switched off
 and unpowered. The scan is corrected with the set-up's antenna factor, LISN and cables, held
 against the chosen limits, and drawn on the graph. PeakEmi says how far under the limit the
@@ -251,7 +251,7 @@ bands helps. The floor is kept with the session and named in its report.
 
 ## Before and after a fix
 
-*File ▸ Compare with an earlier session…* opens a session saved before the change and matches
+*File ▸ Compare ▸ Compare with an earlier session…* opens a session saved before the change and matches
 each of its verified points with this run's: the same detector, within two resolution
 bandwidths, so a peak that drifted a little is still the same peak. The table shows both
 levels, the change in dB -- green where it went down, red where it went up -- and the margin and
@@ -261,7 +261,7 @@ worked. *Show the comparison* opens it again; *Stop comparing* removes it.
 
 ## The analyzer's own screen
 
-*Run ▸ Analyzer screenshot* asks the connected analyzer for its screen -- with its own markers,
+*Run ▸ Bench ▸ Analyzer screenshot* asks the connected analyzer for its screen -- with its own markers,
 settings and readouts -- shows it beside the spectrum, keeps it with the session and prints it
 in the report. The R&S FSL makes a PNG hardcopy to a file in its user folder, which PeakEmi reads
 back and deletes; this is written from the FSL operating manual and still to be tried on an
@@ -320,7 +320,7 @@ found first. Products of two clocks mixing are not looked for.
 
 ## Cable loss with the tracking generator
 
-*Run ▸ Measure a cable or attenuator…* measures a part of the chain with the analyzer's
+*Run ▸ Bench ▸ Measure a cable or attenuator…* measures a part of the chain with the analyzer's
 tracking generator. Connect the generator output straight to the RF input -- with the adapters
 the part will need -- and **Measure the through**; then put the part in between and **Measure
 with the part**. The difference is what the part loses, averaged over log-spaced frequencies so
@@ -359,7 +359,7 @@ getting better, or worse, from one revision to the next shows at a glance. Doubl
 
 ## Excel export
 
-*File ▸ Export to Excel…* writes the session as an .xlsx workbook: **Summary** (the equipment,
+*File ▸ Export ▸ Excel workbook…* writes the session as an .xlsx workbook: **Summary** (the equipment,
 the limits, the verdict and worst margin, the uncertainty, the bench check, the warnings and the
 pre-compliance notice), **Results** (every verified point with its level, limit, margin,
 detector, verdict, ambient mark, position, bandwidth and dwell), **Compared** when the session is
@@ -370,7 +370,7 @@ filter and chart in Excel.
 
 For radiated tests measured in several positions -- antenna horizontal and vertical, the table
 turned -- set *Run ▸ Position* before each run. Every verified point then carries where it was
-measured, in the results table and the report. *File ▸ Worst case of sessions…* takes several
+measured, in the results table and the report. *File ▸ Compare ▸ Worst case of sessions…* takes several
 saved sessions, and the one on screen, and keeps per frequency and detector the point with the
 smallest margin, with its position, and the maximum of their traces, as one session to judge and
 report.
@@ -387,7 +387,7 @@ against the edition of CISPR 16-4-2 you test to.
 
 ## Ambient scan
 
-*Run ▸ Ambient scan…* scans the span with the equipment under test switched off. The scan is
+*Run ▸ Bench ▸ Ambient scan…* scans the span with the equipment under test switched off. The scan is
 drawn in grey under the measurement and kept with the session. Every verified point the ambient
 comes within 6 dB of -- at that frequency, within the point's bandwidth -- is marked
 "ambient" in the results table and the report: with the two that close, the equipment's
@@ -395,7 +395,7 @@ emission cannot be told from the broadcast, mobile or other signal already there
 stays as measured; whether to exclude such a point is the operator's call, with a reason.
 
 In a campaign, the button of the same name files the ambient under the selected test, and the
-test's points are compared with it whenever the test is shown. *Run ▸ Clear ambient* removes
+test's points are compared with it whenever the test is shown. *Run ▸ Bench ▸ Clear ambient* removes
 it from the session.
 
 ## EMC calculator

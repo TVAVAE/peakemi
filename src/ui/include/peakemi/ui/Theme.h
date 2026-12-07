@@ -93,7 +93,8 @@ enum class ToolIcon : std::uint8_t
     Pause,
     Abort,
     AutoScale,
-    Report
+    Report,
+    Search
 };
 
 [[nodiscard]] QIcon toolIcon(ToolIcon icon, const QColor& colour);

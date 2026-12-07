@@ -85,7 +85,7 @@ See [Analysis tools](analysis-tools.md).
 
 **Generate PDF report…** writes the session report: the EUT, the run settings, the set-up's
 diagram and devices with their calibration on the day of the measurement, the spectrum and
-every verified point. **File ▸ Report template…** sets the company, logo and text sections.
+every verified point. **File ▸ Export ▸ Report template…** sets the company, logo and text sections.
 
 ![A page of the session report](images/report-session.png)
 
@@ -100,6 +100,21 @@ a verdict with a reason, add comments, equipment and photos, sign it off and loc
 ![The test plan beside the spectrum](images/test-plan-window.png)
 
 See [Test campaigns](campaigns-design.md).
+
+## Finding a command
+
+**Ctrl+K**, or the magnifier in the top bar, finds any command by a few letters of what you
+want to do -- "noise", "export csv", "max hold" -- and Enter runs it. The menus keep the
+everyday commands in view and group the rest:
+
+- *File ▸ Export* -- results as CSV or JSON, the Excel workbook, the trace, the plot image and
+  the report template; *File ▸ Compare* -- an earlier session, the worst case of several, a DUT
+  off/on comparison.
+- *Run ▸ Trace mode* -- max hold, min hold, average or each sweep, also the one button next to
+  Live; *Run ▸ Live options* -- follow the zoom, the probe tone, catching intermittent
+  emissions; *Run ▸ Bench* -- ambient, noise floor, bench check, cable or attenuator, the
+  analyzer's screenshot.
+- Pause and Abort appear while a run is going.
 
 ## Headless
 

@@ -135,6 +135,10 @@ private:
     void updateActionStates();
     void updateWindowTitle();
     void refreshThemeIcons();
+    /// Ctrl+K: choose any command by typing, and run it.
+    void findCommand();
+    /// The trace mode button says which of the holds is on.
+    void showTraceMode();
     void setInstrumentStatus(const QString& text, bool connected);
     void updatePlotSettings();
     void showLimitOverlays();
@@ -288,6 +292,9 @@ private:
     QComboBox* m_benchSetup{nullptr};
     QComboBox* m_benchLimit{nullptr};
     QToolButton* m_instrumentButton{nullptr};
+    /// Max hold, min hold, average or each sweep: one button for the three.
+    QToolButton* m_traceModeButton{nullptr};
+    QMenu* m_traceModeMenu{nullptr};
     QDialog* m_instrumentDialog{nullptr};
     QDialog* m_settingsDialog{nullptr};
     QAction* m_settingsAction{nullptr};
@@ -323,6 +330,8 @@ private:
     QAction* m_logFrequencyAction{nullptr};
     QAction* m_autoScaleAction{nullptr};
     QAction* m_pluginManagerAction{nullptr};
+    /// Ctrl+K: every command, found by typing.
+    QAction* m_findCommandAction{nullptr};
     QAction* m_aboutAction{nullptr};
     UpdateChecker* m_updates{nullptr};
     QAction* m_checkUpdatesAction{nullptr};
