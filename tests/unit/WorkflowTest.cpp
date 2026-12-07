@@ -178,6 +178,7 @@ private slots:
     void markerKeysStepFromPeakToPeak();
     void theWholeTestPlanRunsTestByTest();
     void theAnalyzerScreenIsKeptWithTheSession();
+    void theAnalyzerIsResetFromTheBenchMenu();
     void theRunHistoryShowsTheMarginOverTime();
     void aNearFieldMapIsBuiltSpotBySpot();
     void aZoomedTraceStaysOneLine();
@@ -1829,6 +1830,44 @@ void WorkflowTest::theAnalyzerScreenIsKeptWithTheSession()
                                static_cast<int>(kept.image.size())));
     QCOMPARE(image.width(), 160);
     QVERIFY(window.findChild<QDialog*>(QStringLiteral("analyzerScreenDialog")) != nullptr);
+}
+
+void WorkflowTest::theAnalyzerIsResetFromTheBenchMenu()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    ui::MainWindow window;
+    auto* instruments = window.findChild<ui::InstrumentDock*>();
+    auto* start = window.findChild<QAction*>(QStringLiteral("actionStartRun"));
+    auto* reset = window.findChild<QAction*>(QStringLiteral("actionResetAnalyzer"));
+    auto* logDock = window.findChild<ui::LogDock*>();
+    QVERIFY(instruments != nullptr && start != nullptr && reset != nullptr && logDock != nullptr);
+    const TransportDescriptor simulated{.kind = TransportKind::Simulated,
+                                        .address = "simulated",
+                                        .port = 0,
+                                        .baudRate = 0,
+                                        .terminator = "\n",
+                                        .defaultTimeout = std::chrono::milliseconds{1000}};
+    emit instruments->connectRequested(simulated, QString{});
+    QVERIFY(waitUntil([&] { return start->isEnabled(); }, 10000));
+
+    // It asks first: a reset throws away what was set on the front panel.
+    QString asked;
+    QTimer::singleShot(0, &window, [&asked] {
+        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+        if (box == nullptr) {
+            return;
+        }
+        asked = box->objectName();
+        for (auto* button : box->buttons()) {
+            if (button->text() == QStringLiteral("Reset")) {
+                button->click();
+            }
+        }
+    });
+    reset->trigger();
+    QCOMPARE(asked, QStringLiteral("resetAnalyzerQuestion"));
+    QVERIFY(waitUntil(
+        [&] { return logDock->logText().contains(QStringLiteral("back at its default")); }, 10000));
 }
 
 void WorkflowTest::theRunHistoryShowsTheMarginOverTime()

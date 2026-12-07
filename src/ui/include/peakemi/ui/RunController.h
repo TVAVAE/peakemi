@@ -57,6 +57,9 @@ public slots:
     /// Ask the analyzer for its screen, on the worker thread; the answer is
     /// screenCaptured() or screenCaptureFailed().
     void captureScreen();
+    /// Put the analyzer's settings back to its defaults, on the worker
+    /// thread; the answer is analyzerPreset() or analyzerPresetFailed().
+    void presetAnalyzer();
     /// One sweep with the tracking generator on at @p levelDbm, switched off
     /// after; the answer is transmissionMeasured() or transmissionFailed().
     void measureTransmission(const SweepParams& params, double levelDbm);
@@ -79,6 +82,8 @@ signals:
     void runEstimated(
         qint64 scanMs, qint64 verifyMs, int segments, int peaks, int detectors, bool fromAnalyzer);
     void screenCaptureFailed(const QString& reason);
+    void analyzerPreset();
+    void analyzerPresetFailed(const QString& reason);
     void peaksFlagged(std::vector<peakemi::PeakCandidate> peaks);
     void pointMeasured(peakemi::MeasurementPoint point);
     void progress(int completed, int total, qint64 estimatedRemainingMs);

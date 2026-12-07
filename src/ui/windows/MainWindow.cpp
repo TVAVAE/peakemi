@@ -292,6 +292,17 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow{parent}
         log(tr("The analyzer's screen could not be captured: %1").arg(reason));
         QMessageBox::warning(this, tr("Analyzer screenshot"), reason);
     });
+    connect(m_controller, &RunController::analyzerPreset, this, [this] {
+        m_plot->setOverloadWarning(false);
+        log(tr("The analyzer is back at its default settings. The next scan sets what it "
+               "needs."));
+        statusBar()->showMessage(tr("Analyzer reset"), 5000);
+    });
+    connect(
+        m_controller, &RunController::analyzerPresetFailed, this, [this](const QString& reason) {
+            log(tr("The analyzer could not be reset: %1").arg(reason));
+            QMessageBox::warning(this, tr("Reset the analyzer"), reason);
+        });
     connect(
         m_plot, &PainterPlotBackend::labelsChanged, this, [this](const QVector<PlotLabel>& labels) {
             m_session.labels = graphLabels(labels);
@@ -831,6 +842,11 @@ void MainWindow::createMenus()
     screen->setObjectName(QStringLiteral("actionAnalyzerScreen"));
     screen->setStatusTip(tr("The analyzer's own screen, kept with the session and printed in "
                             "its report"));
+    auto* reset =
+        benchMenu->addAction(tr("&Reset the analyzer…"), this, &MainWindow::resetAnalyzer);
+    reset->setObjectName(QStringLiteral("actionResetAnalyzer"));
+    reset->setStatusTip(tr("Every analyzer setting back to its defaults, without switching it "
+                           "off and on"));
     // Where the next run is made from, carried by its points.
     auto* positionMenu = runMenu->addMenu(tr("&Position"));
     positionMenu->setObjectName(QStringLiteral("menuPosition"));
@@ -2365,6 +2381,30 @@ void MainWindow::captureAnalyzerScreen()
     }
     log(tr("Asking the analyzer for its screen…"));
     m_controller->captureScreen();
+}
+
+void MainWindow::resetAnalyzer()
+{
+    if (!analyzerFreeFor(tr("Resetting the analyzer"))) {
+        return;
+    }
+    QMessageBox ask{QMessageBox::Question,
+                    tr("Reset the analyzer"),
+                    tr("Put every setting of the analyzer back to its defaults?\n\n"
+                       "This clears what was set on its front panel -- reference level, "
+                       "attenuation, markers, an overload indication -- as switching it off "
+                       "and on does, but quicker. The next scan sets what it needs."),
+                    QMessageBox::Cancel,
+                    this};
+    ask.setObjectName(QStringLiteral("resetAnalyzerQuestion"));
+    auto* confirm = ask.addButton(tr("Reset"), QMessageBox::AcceptRole);
+    ask.setDefaultButton(confirm);
+    ask.exec();
+    if (ask.clickedButton() != confirm) {
+        return;
+    }
+    log(tr("Resetting the analyzer…"));
+    m_controller->presetAnalyzer();
 }
 
 void MainWindow::showAnalyzerScreen(const AnalyzerScreen& screen)

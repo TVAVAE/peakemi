@@ -1,5 +1,6 @@
 #include "TestSupport.h"
 
+#include <peakemi/hal/Discovery.h>
 #include <peakemi/hal/Vxi11Protocol.h>
 #include <peakemi/hal/Vxi11Transport.h>
 
@@ -38,9 +39,15 @@ public:
     {
         m_core.listen(QHostAddress::LocalHost, 0);
         connect(&m_core, &QTcpServer::newConnection, this, &FakeInstrument::serveCore);
+        m_raw.listen(QHostAddress::LocalHost, 0);
+        connect(&m_raw, &QTcpServer::newConnection, this, &FakeInstrument::serveRaw);
     }
 
     [[nodiscard]] quint16 corePort() const { return m_core.serverPort(); }
+
+    /// The same instrument's raw SCPI socket, stuck: it takes connections but
+    /// answers nothing until a device clear came in on the core channel.
+    [[nodiscard]] quint16 rawPort() const { return m_raw.serverPort(); }
 
     /// Called from the test thread while the instrument runs in its own.
     [[nodiscard]] QByteArray received() const
@@ -60,6 +67,19 @@ private slots:
     {
         auto* socket = m_core.nextPendingConnection();
         connect(socket, &QTcpSocket::readyRead, this, [this, socket] { handle(socket); });
+        connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
+    }
+
+    void serveRaw()
+    {
+        auto* socket = m_raw.nextPendingConnection();
+        connect(socket, &QTcpSocket::readyRead, this, [this, socket] {
+            const QByteArray command = socket->readAll();
+            if (m_freed.load() && command.startsWith("*IDN?")) {
+                socket->write(m_response);
+                socket->flush();
+            }
+        });
         connect(socket, &QTcpSocket::disconnected, socket, &QObject::deleteLater);
     }
 
@@ -115,6 +135,7 @@ private:
             }
             case vxi11::CoreProcedure::DeviceClear:
                 ++m_clears;
+                m_freed = m_clearError.load() == 0;
                 body.putUnsigned(m_clearError);
                 break;
             case vxi11::CoreProcedure::DeviceRead:
@@ -144,10 +165,12 @@ private:
 
     mutable QMutex m_mutex;
     QTcpServer m_core;
+    QTcpServer m_raw;
     QByteArray m_buffer;
     QByteArray m_received;
     std::atomic<std::uint32_t> m_clearError{0};
     std::atomic<int> m_clears{0};
+    std::atomic_bool m_freed{false};
     QByteArray m_response{"PeakEmi,Fake VXI-11,SN9,1.0\n"};
 };
 
@@ -181,12 +204,15 @@ public:
 
     [[nodiscard]] int clears() const { return m_instrument.load()->clears(); }
 
+    [[nodiscard]] quint16 rawPort() const { return m_rawPort; }
+
 protected:
     void run() override
     {
         FakeInstrument instrument;
         m_instrument = &instrument;
         m_port = instrument.corePort();
+        m_rawPort = instrument.rawPort();
         m_ready.release();
         exec();
         m_instrument = nullptr;
@@ -196,6 +222,7 @@ private:
     QSemaphore m_ready;
     std::atomic<FakeInstrument*> m_instrument{nullptr};
     quint16 m_port{0};
+    quint16 m_rawPort{0};
 };
 
 } // namespace
@@ -219,6 +246,7 @@ private slots:
     void errorCodesMapOntoTheTaxonomy();
     void transportTalksToAFakeInstrument();
     void aDeviceClearCountsOnlyWhenTheInstrumentDidIt();
+    void aSilentAnalyzerIsClearedWhenItIsProbed();
 };
 
 void Vxi11Test::xdrWritesBigEndianAndPads()
@@ -468,6 +496,32 @@ void Vxi11Test::aDeviceClearCountsOnlyWhenTheInstrumentDidIt()
     const auto unused = closed.serverPort();
     closed.close();
     QVERIFY(!Vxi11Transport::clearDevice("127.0.0.1", std::chrono::milliseconds{500}, unused));
+}
+
+void Vxi11Test::aSilentAnalyzerIsClearedWhenItIsProbed()
+{
+    InstrumentThread instrument;
+    const quint16 corePort = instrument.start();
+    QVERIFY(corePort != 0);
+    const TransportDescriptor raw{.kind = TransportKind::Tcp,
+                                  .address = "127.0.0.1",
+                                  .port = instrument.rawPort(),
+                                  .baudRate = 0,
+                                  .terminator = "\n",
+                                  .defaultTimeout = std::chrono::milliseconds{500}};
+    constexpr std::chrono::milliseconds Timeout{500};
+
+    // Stuck and the clear does not take: still no identity, but it was tried.
+    instrument.setClearError(15);
+    QVERIFY(!identifyEndpoint(raw, Timeout, corePort).has_value());
+    QCOMPARE(instrument.clears(), 1);
+
+    // The clear frees it: the probe finds the analyzer after all.
+    instrument.setClearError(0);
+    const auto identity = identifyEndpoint(raw, Timeout, corePort);
+    QVERIFY2(identity.has_value(), test::errorText(identity).constData());
+    QCOMPARE(QString::fromStdString(identity->model), QStringLiteral("Fake VXI-11"));
+    QCOMPARE(instrument.clears(), 2);
 }
 
 QTEST_MAIN(Vxi11Test)

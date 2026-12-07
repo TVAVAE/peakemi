@@ -360,6 +360,14 @@ void appendChunk(QByteArray& png, const char* type, const QByteArray& data)
 
 } // namespace
 
+Status SimulatedDriver::preset()
+{
+    if (!m_open) {
+        return fail(ErrorCode::NotConnected, "the simulated analyzer is not open");
+    }
+    return {};
+}
+
 Result<std::vector<std::byte>> SimulatedDriver::captureScreen(const CancelToken& cancel)
 {
     if (cancel.isCancelled()) {

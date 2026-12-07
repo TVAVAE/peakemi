@@ -70,9 +70,13 @@ private:
 [[nodiscard]] QList<DiscoveredInstrument> enumerateSerialPorts();
 
 /// Ask one endpoint for its identity. Used by the sweep and by the manual
-/// "probe this port" action.
+/// "probe this port" action. A LAN endpoint that takes the connection but
+/// answers nothing gets a VXI-11 device clear and one more try: an analyzer
+/// left stuck by a session cut off half-way looks exactly like that.
+/// @p vxi11CorePort, when not 0, skips the portmapper for that clear.
 [[nodiscard]] Result<InstrumentId> identifyEndpoint(const TransportDescriptor& descriptor,
-                                                    std::chrono::milliseconds timeout);
+                                                    std::chrono::milliseconds timeout,
+                                                    std::uint16_t vxi11CorePort = 0);
 
 } // namespace peakemi::hal
 

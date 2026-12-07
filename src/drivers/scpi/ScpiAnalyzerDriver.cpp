@@ -56,6 +56,33 @@ Status ScpiAnalyzerDriver::open(TransportPtr transport)
     if (auto status = checkItAnswers(); !status) {
         return status;
     }
+    return prepareForRemote();
+}
+
+Status ScpiAnalyzerDriver::preset()
+{
+    if (!m_transport || !m_transport->isOpen()) {
+        return fail(ErrorCode::NotConnected, "no analyzer is connected");
+    }
+    if (auto status = send("*RST"); !status) {
+        return status;
+    }
+    // A reset takes the analyzer a few seconds; *OPC? answers when it is done.
+    constexpr std::chrono::milliseconds PresetTimeout{20000};
+    if (auto done = m_transport->query("*OPC?", std::max(m_timeout, PresetTimeout), m_abortToken);
+        !done)
+    {
+        return std::unexpected(done.error());
+    }
+    if (auto status = send(m_dialect.clearStatus); !status) {
+        return status;
+    }
+    qCInfo(lcScpi) << "analyzer reset to its defaults";
+    return prepareForRemote();
+}
+
+Status ScpiAnalyzerDriver::prepareForRemote()
+{
     // Whatever was left on the front panel: one sweep per sweep, each one
     // written over the last.
     if (!m_dialect.sweepCount.empty()) {

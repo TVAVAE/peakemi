@@ -106,6 +106,15 @@ public:
         (void)cancel;
         return fail(ErrorCode::NotImplemented, "this analyzer's screen cannot be captured");
     }
+
+    /// Put every setting of the analyzer back to its defaults -- what a
+    /// power cycle does to the measurement settings -- and set it up for
+    /// remote control again, as on connect. Optional; the default says it
+    /// cannot.
+    [[nodiscard]] virtual Status preset()
+    {
+        return fail(ErrorCode::NotImplemented, "this analyzer cannot be reset from here");
+    }
 };
 
 using DriverPtr = std::shared_ptr<AbstractAnalyzerDriver>;

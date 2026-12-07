@@ -157,7 +157,8 @@ QList<DiscoveredInstrument> enumerateSerialPorts()
 }
 
 Result<InstrumentId> identifyEndpoint(const TransportDescriptor& descriptor,
-                                      std::chrono::milliseconds timeout)
+                                      std::chrono::milliseconds timeout,
+                                      std::uint16_t vxi11CorePort)
 {
     std::unique_ptr<ITransport> transport;
     switch (descriptor.kind) {
@@ -181,6 +182,22 @@ Result<InstrumentId> identifyEndpoint(const TransportDescriptor& descriptor,
     }
     const CancelToken cancel;
     auto response = transport->query("*IDN?", timeout, cancel);
+    if (!response && descriptor.kind == TransportKind::Tcp) {
+        // It took the connection, so something listens there; silence is what
+        // a stuck remote interface looks like. Its VXI-11 channel can free it.
+        transport->close();
+        constexpr std::chrono::milliseconds ClearTimeout{10000};
+        const auto name = QString::fromStdString(descriptor.displayName());
+        qCInfo(lcDiscovery) << "no answer from" << name << "- trying a VXI-11 device clear";
+        if (Vxi11Transport::clearDevice(descriptor.address, ClearTimeout, vxi11CorePort)) {
+            if (auto reopened = transport->open(); !reopened) {
+                return std::unexpected(reopened.error());
+            }
+            response = transport->query("*IDN?", timeout, cancel);
+            qCInfo(lcDiscovery) << (response ? "the device clear freed" : "still no answer from")
+                                << name;
+        }
+    }
     transport->close();
     if (!response) {
         return std::unexpected(response.error());

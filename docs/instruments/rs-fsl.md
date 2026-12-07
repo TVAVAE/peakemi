@@ -23,9 +23,18 @@ driver as unconfirmed.
 After a crash or a dropped connection in the middle of a command, the FSL's remote interface
 can stay stuck: it accepts the connection, but `*IDN?` gets no answer, on VXI-11 or on port
 5025. *Connect* then sends it a device clear over VXI-11, which empties its input and output
-buffers and stops what it is stuck on without changing a setting, and asks again. The log
-says whether the clear was done and whether it helped. If it still does not answer, press
-**LOCAL** on the analyzer, or switch it off and on.
+buffers and stops what it is stuck on without changing a setting, and asks again. The LAN
+scan does the same for an address that takes the connection and stays silent, so a stuck
+FSL is still found. The log says whether the clear was done and whether it helped. If it
+still does not answer, press **LOCAL** on the analyzer, or switch it off and on.
+
+### Starting from its defaults
+
+*Run ▸ Bench ▸ Reset the analyzer…* puts every setting back to the FSL's defaults (`*RST`):
+what was set on its front panel, the reference level and attenuation, markers, and an
+**OVLD** left from an earlier signal. It is what switching it off and on does to the
+settings, in a few seconds. PeakEmi then sets it up for remote control again, as on connect;
+the next scan sets what it needs.
 
 ## What the driver does differently from the generic SCPI driver
 

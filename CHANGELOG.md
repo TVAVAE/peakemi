@@ -17,6 +17,8 @@ kept ready to offer upstream; they stay for the history.
   "export csv", "max hold" -- and Enter runs it. Every command of the menus, the top bar and
   its buttons, and the panels is there, with where it lives; what cannot run now is greyed.
   Also the magnifier in the top bar and *Help ▸ Find a command…*.
+- **Reset the analyzer** (*Run ▸ Bench*): every analyzer setting back to its defaults,
+  without switching it off and on -- front-panel settings, markers, an overload indication.
 
 ### Changed
 
@@ -33,6 +35,12 @@ kept ready to offer upstream; they stay for the history.
   cable or attenuator measurement and the analyzer screenshot say what is missing and offer
   the way out: **Connect** when no analyzer is connected, **Stop Live and go on** while Live
   runs. In the command search, a greyed command shows why, and Enter on it says so.
+
+### Fixed
+
+- **The LAN scan finds a stuck analyzer.** An address that takes the connection but answers
+  nothing gets the same VXI-11 device clear as *Connect*, and is asked again. Before, a
+  stuck analyzer was simply missing from the list.
 
 ## [0.13.1] – 2026-12-07
 

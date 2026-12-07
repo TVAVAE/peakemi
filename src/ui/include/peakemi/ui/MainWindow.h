@@ -202,6 +202,7 @@ private:
     void finishBenchCheck(const Trace& measured, bool asReference);
     /// The analyzer's own screen, kept with the session and shown.
     void captureAnalyzerScreen();
+    void resetAnalyzer();
     void showAnalyzerScreen(const AnalyzerScreen& screen);
     /// Every test of the campaign in turn, each prepared with a prompt.
     void runWholePlan();

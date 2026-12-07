@@ -32,6 +32,7 @@ private slots:
     void scpiDriverReportsTransportFailures();
     void scpiDriverDrainsTheErrorQueue();
     void aSilentAnalyzerIsReportedOnConnect();
+    void aResetPutsTheAnalyzerBackUnderRemoteControl();
     void profilesCoverTheSupportedModels();
     void profilesAreSelectedByModel();
     void profilesFallBackToTheFamily();
@@ -281,6 +282,40 @@ void DriversTest::aSilentAnalyzerIsReportedOnConnect()
     QVERIFY(status.error().message().find("does not answer") != std::string::npos);
     // The buffers were cleared before anything was sent.
     QVERIFY(transport->sawCommandStartingWith("*CLS"));
+}
+
+void DriversTest::aResetPutsTheAnalyzerBackUnderRemoteControl()
+{
+    auto transport = std::make_shared<test::ScriptedTransport>();
+    transport->setResponse("*IDN?", "Siglent,SSA3032X,SN1,1.0");
+    transport->setResponse("*OPC?", "1");
+    auto driver = drivers::makeSiglentSsaDriver();
+    QVERIFY(driver->open(transport).has_value());
+    const auto before = static_cast<int>(transport->commands().size());
+
+    QVERIFY(driver->preset().has_value());
+    const auto& commands = transport->commands();
+    const auto after = [&](std::string_view prefix) {
+        for (auto i = static_cast<std::size_t>(before); i < commands.size(); ++i) {
+            if (commands[i].starts_with(prefix)) {
+                return static_cast<int>(i);
+            }
+        }
+        return -1;
+    };
+    // Reset, wait for it, then single sweep again as on connect: the next
+    // scan finds the analyzer where it expects it.
+    const int reset = after("*RST");
+    QVERIFY(reset >= 0);
+    QVERIFY(after("*OPC?") > reset);
+    QVERIFY(after(":INITiate:CONTinuous OFF") > reset);
+
+    // An analyzer that never finishes the reset is reported, not waited on forever.
+    auto silent = std::make_shared<test::ScriptedTransport>();
+    silent->setResponse("*IDN?", "Siglent,SSA3032X,SN1,1.0");
+    auto stuck = drivers::makeSiglentSsaDriver();
+    QVERIFY(stuck->open(silent).has_value());
+    QVERIFY(!stuck->preset().has_value());
 }
 
 void DriversTest::profilesCoverTheSupportedModels()

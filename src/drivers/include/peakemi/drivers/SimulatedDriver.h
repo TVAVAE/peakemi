@@ -81,6 +81,7 @@ public:
     /// A small made-up screen: a PNG, so the path through to the report is
     /// the real one.
     [[nodiscard]] Result<std::vector<std::byte>> captureScreen(const CancelToken& cancel) override;
+    [[nodiscard]] Status preset() override;
     [[nodiscard]] Status setTrackingGenerator(bool on, double levelDbm) override;
     /// The settings as configured, with what a real analyzer's "auto" would
     /// choose: three times the bandwidth for the video bandwidth, 10 dB for the

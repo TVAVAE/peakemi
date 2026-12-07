@@ -118,6 +118,24 @@ void RunController::captureScreen()
         Qt::QueuedConnection);
 }
 
+void RunController::presetAnalyzer()
+{
+    if (!m_driver) {
+        emit analyzerPresetFailed(tr("No analyzer is connected."));
+        return;
+    }
+    QMetaObject::invokeMethod(
+        m_engine,
+        [this, driver = m_driver] {
+            if (auto done = driver->preset(); !done) {
+                emit analyzerPresetFailed(QString::fromStdString(done.error().message()));
+                return;
+            }
+            emit analyzerPreset();
+        },
+        Qt::QueuedConnection);
+}
+
 void RunController::measureTransmission(const SweepParams& params, double levelDbm)
 {
     if (!m_driver) {

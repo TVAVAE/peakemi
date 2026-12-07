@@ -93,6 +93,7 @@ public:
 
     [[nodiscard]] Result<InstrumentId> identify() override;
     [[nodiscard]] Status configureSweep(const SweepParams& params) override;
+    [[nodiscard]] Status preset() override;
     /// Sets the sweep up and asks the analyzer its sweep time ("...:TIME?").
     [[nodiscard]] Result<std::chrono::milliseconds>
     sweepTimeFor(const SweepParams& params) override;
@@ -124,6 +125,9 @@ private:
     /// Check the instrument answers; over a raw socket, try a VXI-11 device
     /// clear on the same host if it does not.
     [[nodiscard]] Status checkItAnswers();
+    /// One sweep per sweep, written over the last, no trace math, single
+    /// sweep: what connect and preset leave the analyzer at.
+    [[nodiscard]] Status prepareForRemote();
     /// Clear the transport if abort() asked for it, on the worker's thread.
     void clearAfterAbort();
 
