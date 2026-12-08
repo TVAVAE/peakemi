@@ -483,7 +483,8 @@ Status PdfReportRenderer::render(const Session& session,
         const std::array<double, 5> markerWeights{0.10, 0.17, 0.15, 0.13, 0.45};
         const auto markerRow = [&](const std::array<QString, 5>& cells,
                                    const QColor& background,
-                                   const QFont& font) {
+                                   const QFont& font,
+                                   const QColor& swatch = QColor{}) {
             cursor.ensure(SmallLineHeightMm);
             const int rowHeight = toDots(SmallLineHeightMm);
             int x = cursor.left();
@@ -498,7 +499,14 @@ Status PdfReportRenderer::render(const Session& session,
                 painter.setPen(QColor{0xCC, 0xCC, 0xCC});
                 painter.drawRect(cell);
                 painter.setPen(Qt::black);
-                const QRectF inner = cell.adjusted(toDots(1.0), 0, -toDots(1.0), 0);
+                QRectF inner = cell.adjusted(toDots(1.0), 0, -toDots(1.0), 0);
+                // The marker's colour, as on the graph, before its name.
+                if (i == 0 && swatch.isValid()) {
+                    const double side = rowHeight * 0.5;
+                    painter.fillRect(
+                        QRectF{inner.left(), inner.center().y() - side / 2.0, side, side}, swatch);
+                    inner.setLeft(inner.left() + side + toDots(1.0));
+                }
                 painter.drawText(inner,
                                  Qt::AlignLeft | Qt::AlignVCenter,
                                  QFontMetrics{font, painter.device()}.elidedText(
@@ -530,7 +538,8 @@ Status PdfReportRenderer::render(const Session& session,
                        margin ? number(*margin, 1) : QStringLiteral("–"),
                        QString::fromStdString(marker.note)},
                       margin && *margin < 0.0 ? QColor{0xFF, 0xE0, 0xE0} : QColor{Qt::white},
-                      tableFont);
+                      tableFont,
+                      QColor::fromString(QString::fromStdString(marker.colour)));
         }
     }
 

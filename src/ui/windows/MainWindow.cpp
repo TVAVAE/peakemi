@@ -61,6 +61,7 @@
 #include <QBuffer>
 #include <QCheckBox>
 #include <QCloseEvent>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QDateTime>
 #include <QDialog>
@@ -1484,7 +1485,9 @@ void MainWindow::syncMarkersToSession()
             .number = marker.number,
             .frequency = Hertz{static_cast<std::int64_t>(std::llround(marker.frequency))},
             .level = m_plot->measuredAmplitudeAt(marker.frequency),
-            .note = m_markerNotes.value(marker.number).toStdString()});
+            .note = m_markerNotes.value(marker.number).toStdString(),
+            .colour =
+                marker.colour.isValid() ? marker.colour.name().toStdString() : std::string{}});
     }
 }
 
@@ -1508,7 +1511,8 @@ void MainWindow::refreshMarkerTable()
                                      .level = level,
                                      .unit = qs(amplitudeUnitKey(unit)),
                                      .marginDb = marginAt(frequency, level),
-                                     .note = m_markerNotes.value(marker.number)});
+                                     .note = m_markerNotes.value(marker.number),
+                                     .colour = m_plot->userMarkerColour(marker.number)});
     }
     m_markersDock->setRows(rows);
     m_markersDock->selectMarker(m_activeMarker);
@@ -1574,9 +1578,15 @@ void MainWindow::markHighestPeaks()
     std::sort(peaks.begin(), peaks.end(), [](const QPointF& a, const QPointF& b) {
         return a.y() > b.y();
     });
+    QMap<int, QColor> previousColours;
+    for (const auto& marker : m_plot->userMarkers()) {
+        previousColours.insert(marker.number, marker.colour);
+    }
     QVector<PainterPlotBackend::UserMarker> markers;
     for (int i = 0; i < peaks.size() && i < PainterPlotBackend::MaximumUserMarkers; ++i) {
-        markers.append(PainterPlotBackend::UserMarker{.number = i + 1, .frequency = peaks[i].x()});
+        // A marker number keeps the colour it was given.
+        markers.append(PainterPlotBackend::UserMarker{
+            .number = i + 1, .frequency = peaks[i].x(), .colour = previousColours.value(i + 1)});
     }
     m_markerNotes.clear();
     m_plot->setUserMarkers(markers);
@@ -1889,6 +1899,13 @@ void MainWindow::createDocks()
     connect(m_markersDock, &MarkersDock::markHighestRequested, this, &MainWindow::markHighestPeaks);
     connect(m_markersDock, &MarkersDock::activeMarkerChanged, this, [this](int number) {
         m_activeMarker = number;
+    });
+    connect(m_markersDock, &MarkersDock::colourRequested, this, [this](int number) {
+        const QColor colour = QColorDialog::getColor(
+            m_plot->userMarkerColour(number), this, tr("Colour of marker %1").arg(number));
+        if (colour.isValid()) {
+            m_plot->setUserMarkerColour(number, colour);
+        }
     });
     // Results, references, the waterfall and the log share one strip under
     // the spectrum: tabs that stay where they are, and the strip folds away
@@ -4657,7 +4674,8 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
         for (const auto& marker : m_session.markers) {
             markers.append(PainterPlotBackend::UserMarker{
                 .number = marker.number,
-                .frequency = static_cast<double>(marker.frequency.value())});
+                .frequency = static_cast<double>(marker.frequency.value()),
+                .colour = QColor::fromString(QString::fromStdString(marker.colour))});
             if (!marker.note.empty()) {
                 m_markerNotes[marker.number] = QString::fromStdString(marker.note);
             }

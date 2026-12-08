@@ -525,6 +525,7 @@ try {
     }
     emit markers->noteEdited(1, QStringLiteral("DC-DC, gone with the ferrite"));
     emit markers->noteEdited(2, QStringLiteral("clock harmonic"));
+    plot->setUserMarkerColour(2, QColor{0x00, 0x96, 0x88});
     markers->raise();
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     ok = save(window.grab(),

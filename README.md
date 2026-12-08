@@ -252,7 +252,7 @@ there on its own. The last step renders pages of the sample reports and needs Py
   loads the limit, span and detectors with the corrections. See [docs/test-setups.md](docs/test-setups.md).
 * **Analysis on the bench**: reference traces from earlier sessions or exported CSV,
   overlaid in their own colours; trace math (worst case, minimum, average, difference);
-  up to six markers in a Markers tab with their level, margin to the limit and a note, moved
+  up to six markers in a Markers tab with their level, margin to the limit, a note and a colour, moved
   with analyzer-style peak keys; harmonic markers at 2f, 3f, ... of a peak; labels on the
   graph; radio bands shaded on the plot; live sweeping with max-hold, min-hold, average and a
   waterfall for debugging, a fast preview, and snapshots with a comment (F9) that the report

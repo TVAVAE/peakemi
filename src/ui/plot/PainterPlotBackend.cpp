@@ -2,6 +2,7 @@
 #include <peakemi/core/RadioBands.h>
 #include <peakemi/ui/PainterPlotBackend.h>
 
+#include <QColorDialog>
 #include <QContextMenuEvent>
 #include <QFontMetricsF>
 #include <QInputDialog>
@@ -331,8 +332,15 @@ double PainterPlotBackend::peakNear(const Layout& layout, double x, double pixel
 
 void PainterPlotBackend::placeUserMarker(int number, double frequency)
 {
+    // A marker that moves keeps its colour.
+    QColor colour;
+    for (const auto& marker : m_userMarkers) {
+        if (marker.number == number) {
+            colour = marker.colour;
+        }
+    }
     m_userMarkers.removeIf([number](const UserMarker& marker) { return marker.number == number; });
-    m_userMarkers.append(UserMarker{.number = number, .frequency = frequency});
+    m_userMarkers.append(UserMarker{.number = number, .frequency = frequency, .colour = colour});
     std::sort(m_userMarkers.begin(), m_userMarkers.end(), [](const auto& a, const auto& b) {
         return a.number < b.number;
     });
@@ -372,6 +380,28 @@ void PainterPlotBackend::setUserMarkers(const QVector<UserMarker>& markers)
         return a.number < b.number;
     });
     update();
+}
+
+void PainterPlotBackend::setUserMarkerColour(int number, const QColor& colour)
+{
+    for (auto& marker : m_userMarkers) {
+        if (marker.number == number) {
+            marker.colour = colour;
+            update();
+            emit userMarkersChanged();
+            return;
+        }
+    }
+}
+
+QColor PainterPlotBackend::userMarkerColour(int number) const
+{
+    for (const auto& marker : m_userMarkers) {
+        if (marker.number == number && marker.colour.isValid()) {
+            return marker.colour;
+        }
+    }
+    return colours().marker;
 }
 
 int PainterPlotBackend::userMarkerAt(const Layout& layout, QPointF position) const
@@ -1471,11 +1501,12 @@ void PainterPlotBackend::drawUserMarkers(QPainter& painter, const Layout& layout
                                  position + QPointF{6.0, 0.0},
                                  position + QPointF{0.0, 6.0},
                                  position + QPointF{-6.0, 0.0}}};
-        painter.setPen(QPen{display.marker, 1.6});
-        painter.setBrush(translucent(display.marker, 90));
+        const QColor colour = marker.colour.isValid() ? marker.colour : display.marker;
+        painter.setPen(QPen{colour, 1.6});
+        painter.setBrush(translucent(colour, 90));
         painter.drawPolygon(diamond);
         painter.setBrush(Qt::NoBrush);
-        painter.setPen(display.marker);
+        painter.setPen(colour);
         painter.drawText(position + QPointF{9.0, metrics.ascent() / 2.0 - 1.0}, label);
     }
     if (m_userMarkers.size() >= 2) {
@@ -1550,8 +1581,10 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     addMarker->setEnabled(measured && m_userMarkers.size() < MaximumUserMarkers);
     const int nearMarker = userMarkerAt(layout, event->pos());
     QAction* removeMarker = nullptr;
+    QAction* colourMarker = nullptr;
     if (nearMarker > 0) {
         removeMarker = menu.addAction(tr("Remove marker %1").arg(nearMarker));
+        colourMarker = menu.addAction(tr("Colour of marker %1…").arg(nearMarker));
     }
     auto* clear = menu.addAction(tr("Clear markers"));
     marker1->setEnabled(measured);
@@ -1632,6 +1665,12 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
         emit labelsChanged(m_labels);
     } else if (chosen == addMarker) {
         (void)addUserMarker(frequency);
+    } else if (chosen != nullptr && chosen == colourMarker) {
+        const QColor colour = QColorDialog::getColor(
+            userMarkerColour(nearMarker), this, tr("Colour of marker %1").arg(nearMarker));
+        if (colour.isValid()) {
+            setUserMarkerColour(nearMarker, colour);
+        }
     } else if (chosen != nullptr && chosen == removeMarker) {
         removeUserMarker(nearMarker);
     } else if (chosen == marker1) {

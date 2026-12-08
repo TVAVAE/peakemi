@@ -115,7 +115,8 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
                 Json{{"number", marker.number},
                      {"frequency_hz", marker.frequency.value()},
                      {"level", std::isfinite(marker.level) ? Json(marker.level) : Json()},
-                     {"note", marker.note}});
+                     {"note", marker.note},
+                     {"colour", marker.colour}});
         }
         snapshots.push_back(Json{{"taken_at", toIso8601(snapshot.takenAt)},
                                  {"comment", snapshot.comment},
@@ -143,7 +144,8 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         markers.push_back(Json{{"number", marker.number},
                                {"frequency_hz", marker.frequency.value()},
                                {"level", std::isfinite(marker.level) ? Json(marker.level) : Json()},
-                               {"note", marker.note}});
+                               {"note", marker.note},
+                               {"colour", marker.colour}});
     }
     Json labels = Json::array();
     for (const auto& label : session.labels) {
@@ -264,7 +266,8 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
                             .frequency = Hertz{marker.value("frequency_hz", std::int64_t{0})},
                             .level = level.is_number() ? level.get<double>()
                                                        : std::numeric_limits<double>::quiet_NaN(),
-                            .note = marker.value("note", std::string{})});
+                            .note = marker.value("note", std::string{}),
+                            .colour = marker.value("colour", std::string{})});
         }
     }
     if (document.contains("labels") && document.at("labels").is_array()) {
@@ -400,7 +403,8 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
                         .level = marker.contains("level") && marker.at("level").is_number()
                                      ? marker.at("level").get<double>()
                                      : std::numeric_limits<double>::quiet_NaN(),
-                        .note = marker.value("note", std::string{})});
+                        .note = marker.value("note", std::string{}),
+                        .colour = marker.value("colour", std::string{})});
                 }
             }
             const auto encoded = entry.value("image_base64", std::string{});

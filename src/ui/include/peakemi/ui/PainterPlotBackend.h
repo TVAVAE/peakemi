@@ -73,6 +73,8 @@ public:
     {
         int number{1};
         double frequency{0.0};
+        /// Drawn in; invalid for the theme's marker colour.
+        QColor colour{};
     };
 
     /// Put marker @p number (1 or 2) at the highest point of the measurement
@@ -87,6 +89,11 @@ public:
     void removeUserMarker(int number);
     /// The markers a saved session had; says nothing back.
     void setUserMarkers(const QVector<UserMarker>& markers);
+    /// Marker @p number drawn in @p colour from now on; an invalid colour
+    /// gives it the theme's marker colour back.
+    void setUserMarkerColour(int number, const QColor& colour);
+    /// The colour marker @p number is drawn in now.
+    [[nodiscard]] QColor userMarkerColour(int number) const;
 
     /// The analyzer's marker keys, on the measurement in view. Peak search
     /// puts marker @p number on the highest peak; the next peak moves it to

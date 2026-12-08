@@ -4,7 +4,9 @@
 #include <QApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QIcon>
 #include <QKeySequence>
+#include <QPixmap>
 #include <QPushButton>
 #include <QShortcut>
 #include <QTableWidget>
@@ -89,6 +91,22 @@ MarkersDock::MarkersDock(QWidget* parent) : QDockWidget{tr("Markers"), parent}
     buttons->addWidget(highest);
     buttons->addWidget(m_remove);
     buttons->addWidget(m_clear);
+    m_colour = new QPushButton{tr("Colour…"), content};
+    m_colour->setObjectName(QStringLiteral("markerColour"));
+    m_colour->setToolTip(tr("The colour the selected marker is drawn in, on the graph and in "
+                            "the report; or double-click its name"));
+    connect(m_colour, &QPushButton::clicked, this, [this] {
+        if (const int number = selectedNumber(); number > 0) {
+            emit colourRequested(number);
+        }
+    });
+    buttons->addWidget(m_colour);
+    // Double-clicking a marker's name chooses its colour.
+    connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int column) {
+        if (column == Name && row >= 0 && row < m_rows.size()) {
+            emit colourRequested(m_rows[row].number);
+        }
+    });
     buttons->addSpacing(12);
     // The analyzer's peak keys, on the selected marker.
     const auto peakButton = [this, content, buttons](const QString& text,
@@ -195,6 +213,10 @@ void MarkersDock::setRows(const QVector<Row>& rows)
         };
         const bool measured = std::isfinite(row.level);
         set(Name, QStringLiteral("M%1").arg(row.number), false);
+        // A swatch of the marker's colour beside its name.
+        QPixmap swatch{12, 12};
+        swatch.fill(row.colour.isValid() ? row.colour : QColor{Qt::transparent});
+        m_table->item(i, Name)->setIcon(QIcon{swatch});
         set(Frequency, QString::number(row.frequencyHz / 1e6, 'f', 4), true);
         set(Level,
             measured ? QStringLiteral("%1 %2").arg(row.level, 0, 'f', 1).arg(row.unit)
@@ -214,6 +236,7 @@ void MarkersDock::setRows(const QVector<Row>& rows)
     m_filling = false;
     m_remove->setEnabled(!rows.isEmpty());
     m_clear->setEnabled(!rows.isEmpty());
+    m_colour->setEnabled(!rows.isEmpty());
 }
 
 void MarkersDock::onCellChanged(int row, int column)

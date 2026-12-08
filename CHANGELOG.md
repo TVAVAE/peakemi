@@ -15,6 +15,9 @@ kept ready to offer upstream; they stay for the history.
 
 - **View ▸ Appearance**: *As Windows is*, *Light* or *Dark*. The interface switches at once,
   and the choice is kept for the next start.
+- **A colour for each marker**: *Colour…* in the Markers tab, a double-click on a marker's
+  name, or *Colour of marker N…* on the graph. The marker keeps it as it moves; it is saved
+  with the session and shown beside the marker in the report.
 
 ## [0.16.1] – 2026-12-08
 

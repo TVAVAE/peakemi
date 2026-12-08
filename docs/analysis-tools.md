@@ -110,7 +110,8 @@ Right-click the display near a peak:
   measurement within a few pixels of the click, so it lands on the peak rather than its
   slope.
 * **Add a marker on this peak** adds the next free one, up to six.
-* **Remove marker N** removes the one under the mouse; **Clear markers** removes them all.
+* **Remove marker N** removes the one under the mouse, **Colour of marker N…** chooses its
+  colour; **Clear markers** removes them all.
 
 A marker can be dragged along the trace. The markers' frequency and level, and with two markers
 their difference in frequency and in level, are shown in a strip under the settings bar, where
@@ -128,6 +129,9 @@ the ferrite*.
 * **Mark the highest peaks** (Shift+M) puts M1–M6 on the six highest peaks in view.
 * **Peak**, **Next**, **◀** and **▶** move the marker selected in the table, as the keys below do.
 * **Remove** (Delete) and **Clear** take them away.
+* **Colour…**, or a double-click on a marker's name, chooses the colour it is drawn in; so
+  does **Colour of marker N…** when right-clicking it on the graph. A marker keeps its colour
+  as it moves, and the colour is saved with the session and shown in the report's table.
 
 In Live the levels and margins follow every sweep. The markers and their notes are saved with
 the session, and the report lists them in a **Markers** table under the spectrum.

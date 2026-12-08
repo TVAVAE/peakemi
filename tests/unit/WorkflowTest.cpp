@@ -37,6 +37,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QCryptographicHash>
 #include <QDialog>
@@ -1859,9 +1860,21 @@ void WorkflowTest::markersArePlacedFromTheTabAndSavedWithTheSession()
     QCOMPARE(at(2), 300e6);
     QCOMPARE(at(1), 100e6);
 
+    // A colour chosen in the tab stays with the marker as it moves.
+    dock->selectMarker(1);
+    QTimer::singleShot(0, [] {
+        auto* dialog = qobject_cast<QColorDialog*>(QApplication::activeModalWidget());
+        QVERIFY(dialog != nullptr);
+        dialog->setCurrentColor(QColor{0x00, 0x96, 0x88});
+        dialog->accept();
+    });
+    button("markerColour")->click();
+    QCOMPARE(plot->userMarkerColour(1), QColor(0x00, 0x96, 0x88));
+
     // A typed frequency and a note.
     emit dock->frequencyEdited(1, 200e6);
     QCOMPARE(at(1), 200e6);
+    QCOMPARE(plot->userMarkerColour(1), QColor(0x00, 0x96, 0x88));
     emit dock->noteEdited(1, QStringLiteral("clock harmonic"));
     window.findChild<QAction*>(QStringLiteral("actionSaveSession"))->trigger();
 
@@ -1872,12 +1885,15 @@ void WorkflowTest::markersArePlacedFromTheTabAndSavedWithTheSession()
     QCOMPARE(reopened->markers.front().frequency, megahertz(200));
     QCOMPARE(reopened->markers.front().level, 40.0);
     QCOMPARE(reopened->markers.front().note, std::string{"clock harmonic"});
+    QCOMPARE(reopened->markers.front().colour, std::string{"#009688"});
+    QCOMPARE(reopened->markers.back().colour, std::string{});
 
     ui::MainWindow again;
     again.openSessionFile(path);
     auto* againPlot = again.findChild<ui::PainterPlotBackend*>();
     auto* againDock = again.findChild<ui::MarkersDock*>();
     QCOMPARE(againPlot->userMarkers().size(), 2);
+    QCOMPARE(againPlot->userMarkerColour(1), QColor(0x00, 0x96, 0x88));
     QCOMPARE(againDock->rowCount(), 2);
     auto* table = againDock->findChild<QTableWidget*>(QStringLiteral("markerTable"));
     QVERIFY(table != nullptr);

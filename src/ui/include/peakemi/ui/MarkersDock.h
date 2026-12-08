@@ -1,5 +1,6 @@
 #pragma once
 
+#include <QColor>
 #include <QDockWidget>
 #include <QString>
 #include <QVector>
@@ -28,6 +29,7 @@ public:
         /// Level above (negative) or below (positive) the nearest limit.
         std::optional<double> marginDb;
         QString note;
+        QColor colour; ///< as the marker is drawn
     };
 
     explicit MarkersDock(QWidget* parent = nullptr);
@@ -52,6 +54,8 @@ signals:
     void markHighestRequested();
     /// The marker selected in the table, which the peak keys move.
     void activeMarkerChanged(int number);
+    /// The user asked to choose marker @p number's colour.
+    void colourRequested(int number);
 
 private:
     void onCellChanged(int row, int column);
@@ -60,6 +64,7 @@ private:
     QTableWidget* m_table{nullptr};
     QPushButton* m_remove{nullptr};
     QPushButton* m_clear{nullptr};
+    QPushButton* m_colour{nullptr};
     QVector<QPushButton*> m_peakButtons;
     QVector<Row> m_rows;
     bool m_filling{false};
