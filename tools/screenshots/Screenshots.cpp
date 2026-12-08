@@ -27,6 +27,7 @@
 #include <peakemi/ui/InstrumentDock.h>
 #include <peakemi/ui/LogDock.h>
 #include <peakemi/ui/MainWindow.h>
+#include <peakemi/ui/MarkersDock.h>
 #include <peakemi/ui/PainterPlotBackend.h>
 #include <peakemi/ui/ResultsDock.h>
 #include <peakemi/ui/RunConfigDock.h>
@@ -491,8 +492,8 @@ try {
         }
     }
 
-    // Analysis: the measurement against a reference kept before a fix, two
-    // markers with their delta, and the limit line editor.
+    // Analysis: the measurement against a reference kept before a fix, the
+    // markers in their tab with a note, and the limit line editor.
     auto* traces = window.findChild<peakemi::ui::TracesDock*>();
     if (traces == nullptr || window.session().traces.empty()) {
         out() << "there is no Traces dock or no trace to compare" << Qt::endl;
@@ -514,7 +515,17 @@ try {
         plot->placeUserMarker(1, static_cast<double>(points[0].frequency.value()));
         plot->placeUserMarker(2, static_cast<double>(points[1].frequency.value()));
     }
-    traces->raise();
+    if (points.size() >= 3) {
+        plot->placeUserMarker(3, static_cast<double>(points[2].frequency.value()));
+    }
+    auto* markers = window.findChild<peakemi::ui::MarkersDock*>();
+    if (markers == nullptr) {
+        out() << "there is no Markers dock" << Qt::endl;
+        return 1;
+    }
+    emit markers->noteEdited(1, QStringLiteral("DC-DC, gone with the ferrite"));
+    emit markers->noteEdited(2, QStringLiteral("clock harmonic"));
+    markers->raise();
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     ok = save(window.grab(),
               directory + QStringLiteral("/analysis") + suffix + QStringLiteral(".png")) &&

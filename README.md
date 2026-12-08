@@ -111,12 +111,12 @@ and the log keeps the run narrative beside the raw SCPI transcript.
 
 ### Analysis on the bench
 
-A reference kept before a fix drawn under the new measurement, two markers and their delta,
-the harmonics of a peak, and single peaks measured again without a new scan. *Tools ▸ EMC
+A reference kept before a fix drawn under the new measurement, up to six markers in a table
+with their level, margin and a note, analyzer-style peak keys, the harmonics of a peak, and single peaks measured again without a new scan. *Tools ▸ EMC
 calculator* does the sums of the bench: units, distance, antenna factor, probe. Limit lines and correction tables are
 written in an editor with a live preview.
 
-![Measurement against a reference trace, with two markers](docs/images/analysis.png)
+![Measurement against a reference trace, with markers and their notes in the Markers tab](docs/images/analysis.png)
 
 ![The limit line editor](docs/images/limit-editor.png)
 
@@ -134,8 +134,9 @@ report.
 ### Reports
 
 The session report and the campaign report: the set-up's diagram and devices with their
-calibration on the day of the measurement, the spectrum, and every verified point with its
-verdict.
+calibration on the day of the measurement, the spectrum with its markers, and every verified
+point with its verdict. Moments kept in Live with F9 and a comment -- *cable moved*, *ferrite on*
+-- are shown with their graph under Live observations, with a timeline of what was done when.
 
 <table><tr>
 <td width="50%"><img src="docs/images/report-session.png" alt="A page of the session report"></td>
@@ -241,9 +242,11 @@ there on its own. The last step renders pages of the sample reports and needs Py
   loads the limit, span and detectors with the corrections. See [docs/test-setups.md](docs/test-setups.md).
 * **Analysis on the bench**: reference traces from earlier sessions or exported CSV,
   overlaid in their own colours; trace math (worst case, minimum, average, difference);
-  two markers with their delta; harmonic markers at 2f, 3f, ... of a peak; labels on the
-  graph; analyzer-style marker keys; radio bands shaded on the plot; live sweeping with max-hold,
-  min-hold, average and a waterfall for debugging; the analyzer's own screen in the report; a
+  up to six markers in a Markers tab with their level, margin to the limit and a note, moved
+  with analyzer-style peak keys; harmonic markers at 2f, 3f, ... of a peak; labels on the
+  graph; radio bands shaded on the plot; live sweeping with max-hold, min-hold, average and a
+  waterfall for debugging, a fast preview, and snapshots with a comment (F9) that the report
+  shows as Live observations with a timeline; the analyzer's own screen in the report; a
   noise-floor check; an overload warning; a daily bench check against a reference source; a run
   history with each equipment's worst margin over time; an Excel export; cable and attenuator
   loss measured with the tracking generator; a near-field map over a photo of the board; a

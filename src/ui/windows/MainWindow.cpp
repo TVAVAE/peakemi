@@ -1845,6 +1845,8 @@ void MainWindow::createDocks()
     connect(m_markersDock, &MarkersDock::noteEdited, this, [this](int number, const QString& note) {
         m_markerNotes[number] = note;
         syncMarkersToSession();
+        // After the editor closes: the row shows the note as kept.
+        QTimer::singleShot(0, this, [this] { refreshMarkerTable(); });
         m_dirty = true;
         updateWindowTitle();
     });

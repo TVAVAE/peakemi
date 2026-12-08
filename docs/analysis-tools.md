@@ -4,7 +4,7 @@ What you need on the bench between runs: comparing a measurement with an earlier
 reading levels off the display, checking one peak again after a change, and writing a
 limit line or a correction table without leaving the application.
 
-![Measurement against a reference kept before a fix, with two markers](images/analysis.png)
+![Measurement against a reference kept before a fix, with markers and their notes in the Markers tab](images/analysis.png)
 
 ## Reference traces
 
