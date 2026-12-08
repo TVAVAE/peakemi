@@ -6306,12 +6306,12 @@ QString MainWindow::recoveryPath()
 
 void MainWindow::writeRecovery()
 {
+    syncMarkersToSession();
     const bool liveWork = m_maxHold && !m_maxHold->isEmpty();
     if (!m_dirty && !liveWork) {
         discardRecovery();
         return;
     }
-    syncMarkersToSession();
     Session kept = m_session;
     kept.references = m_tracesDock->references();
     if (liveWork) {
