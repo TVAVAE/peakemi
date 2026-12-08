@@ -331,6 +331,16 @@ private:
     /// a comment, for the report's Live observations (F9).
     void takeSnapshot();
     void showSnapshots();
+    /// What to do with session files dropped on the window: open the first
+    /// in place of this one, or draw them over it as references.
+    enum class DroppedSessions : std::uint8_t
+    {
+        Open,
+        Add,
+        Cancel,
+    };
+    [[nodiscard]] DroppedSessions askAboutDroppedSessions(const QStringList& sessions);
+    void addSessionsToView(const QStringList& paths);
     void refreshCatchStatus();
     /// The estimate of the next run, asked again shortly after the settings
     /// or the analyzer change.

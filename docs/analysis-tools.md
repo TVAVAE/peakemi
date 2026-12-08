@@ -51,9 +51,16 @@ and its tick box shows or hides it.
 A reference added to the display rescales it so the new trace and its legend entry fit.
 
 Sessions and trace CSVs can also be dragged from the file manager onto the panel: each
-becomes a reference, as with **Load…**. Dropped anywhere else in the window, a session file
-opens as the session -- asking first if the one on screen has unsaved changes -- and a trace
-CSV becomes a reference.
+becomes a reference, as with **Load…**. Dropped anywhere else in the window, a trace CSV
+becomes a reference, and a session file asks what to do with what is on screen:
+
+* **Add to this view** keeps the session on screen and draws the dropped session's measurement
+  (named after its file) and its references (with the file's name after theirs) over it, as
+  references to compare.
+* **Open** puts the dropped session in place of this one, asking first about unsaved changes.
+  With several dropped, the first is opened and the others are added to it.
+
+With nothing on screen the session simply opens; while a run or Live is going it is added.
 
 Right-click a reference for **Rename…**, **Export CSV…**, **Live − this reference** and
 **Remove**.

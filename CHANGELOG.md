@@ -9,6 +9,16 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Changed
+
+- **A session dropped on the window asks what to do with what is on screen**: *Add to this
+  view* draws its measurement and references over the session on screen as references, named
+  after the file, to compare; *Open* puts it in place of this one. With nothing on screen it
+  opens without asking; during a run or Live it is added. Several dropped at once: the first
+  is opened and the others added, instead of only the first being taken.
+
 ## [0.16.0] – 2026-12-08
 
 Markers you can work with -- up to six, in a tab of their own, with the analyzer's peak keys on

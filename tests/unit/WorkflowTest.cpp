@@ -936,29 +936,67 @@ void WorkflowTest::droppedFilesOpenAsASessionOrAReference()
     QCOMPARE(traces->references()[1].trace.label, std::string{"Before fix"});
     QVERIFY(window.windowTitle().contains(QLatin1Char('*')));
 
-    // Dropping a session over unsaved changes asks first; Cancel keeps them.
-    QTimer::singleShot(100, &window, [] {
-        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        QVERIFY(box != nullptr);
-        box->button(QMessageBox::Cancel)->click();
-    });
+    // With something on screen, a dropped session asks whether to open it or
+    // add it; the boxes are answered in turn.
+    const auto answer = [&window](QStringList clicks) {
+        auto* timer = new QTimer{&window};
+        QObject::connect(timer, &QTimer::timeout, &window, [timer, clicks]() mutable {
+            auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            if (box == nullptr || box->property("answered").toBool()) {
+                return;
+            }
+            box->setProperty("answered", true);
+            const auto click = clicks.takeFirst();
+            QAbstractButton* button = box->findChild<QAbstractButton*>(click);
+            if (button == nullptr) {
+                button = click == QStringLiteral("Cancel") ? box->button(QMessageBox::Cancel)
+                                                           : box->button(QMessageBox::Discard);
+            }
+            QVERIFY(button != nullptr);
+            button->click();
+            if (clicks.isEmpty()) {
+                timer->deleteLater();
+            }
+        });
+        timer->start(50);
+    };
+    // Open, then Cancel at the unsaved changes: they are kept.
+    answer({QStringLiteral("droppedSessionsOpen"), QStringLiteral("Cancel")});
+    QVERIFY(dropFiles(&window, {sessionPath}));
+    QTest::qWait(700);
+    QCOMPARE(traces->referenceCount(), 2);
+    QVERIFY(window.windowTitle().contains(QLatin1Char('*')));
+    // Cancel at the first question changes nothing.
+    answer({QStringLiteral("Cancel")});
     QVERIFY(dropFiles(&window, {sessionPath}));
     QTest::qWait(500);
     QCOMPARE(traces->referenceCount(), 2);
-    QVERIFY(window.windowTitle().contains(QLatin1Char('*')));
-    // Discard opens it as saved.
-    QTimer::singleShot(100, &window, [] {
-        auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        QVERIFY(box != nullptr);
-        box->button(QMessageBox::Discard)->click();
-    });
+    // Open, then Discard, opens it as saved.
+    answer({QStringLiteral("droppedSessionsOpen"), QStringLiteral("Discard")});
     QVERIFY(dropFiles(&window, {sessionPath}));
     QVERIFY(waitUntil([&] { return traces->referenceCount() == 1; }, 5000));
     QVERIFY(!window.windowTitle().contains(QLatin1Char('*')));
 
+    // Add to this view keeps the session on screen and draws the dropped
+    // one's measurement and references over it.
+    auto after = Session::createNew("test");
+    trace.label = "Measured";
+    after.traces.push_back(trace);
+    trace.label = "Ferrite";
+    after.references.push_back(ReferenceTrace{.trace = trace, .source = "a test"});
+    const auto afterPath = directory.filePath(QStringLiteral("after-fix.json"));
+    QVERIFY(SessionSerializer::save(after, afterPath).has_value());
+    answer({QStringLiteral("droppedSessionsAdd")});
+    QVERIFY(dropFiles(&window, {afterPath}));
+    QVERIFY(waitUntil([&] { return traces->referenceCount() == 3; }, 5000));
+    QCOMPARE(traces->references()[1].trace.label, std::string{"after-fix"});
+    QCOMPARE(traces->references()[2].trace.label, std::string{"Ferrite (after-fix)"});
+    QVERIFY(window.windowTitle().startsWith(QStringLiteral("bench.json")));
+    QVERIFY(window.windowTitle().contains(QLatin1Char('*')));
+
     // On the Traces panel, a session is not opened: its trace is a reference.
     QVERIFY(dropFiles(traces, {sessionPath, csvPath}));
-    QCOMPARE(traces->referenceCount(), 3);
+    QCOMPARE(traces->referenceCount(), 5);
     QVERIFY(window.windowTitle().startsWith(QStringLiteral("bench.json")));
 }
 

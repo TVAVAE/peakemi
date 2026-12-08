@@ -6519,9 +6519,8 @@ void MainWindow::dropEvent(QDropEvent* event)
         return;
     }
     event->acceptProposedAction();
-    if ((!sessions.isEmpty() || !setups.isEmpty()) && runInProgress()) {
-        statusBar()->showMessage(tr("Stop the run before opening another session or set-up."),
-                                 5000);
+    if (!setups.isEmpty() && runInProgress()) {
+        statusBar()->showMessage(tr("Stop the run before choosing another set-up."), 5000);
         return;
     }
     // Ask after the drop has finished, so the file manager is not left
@@ -6534,15 +6533,21 @@ void MainWindow::dropEvent(QDropEvent* event)
             openDroppedLimit(path);
         }
         if (!sessions.isEmpty()) {
-            if (!confirmDiscardChanges()) {
-                return;
-            }
-            openSessionFile(sessions.first());
-            if (sessions.size() > 1) {
-                log(tr("Only one session is open at a time: opened %1, not the other %n file(s).",
-                       nullptr,
-                       static_cast<int>(sessions.size() - 1))
-                        .arg(QFileInfo{sessions.first()}.fileName()));
+            switch (askAboutDroppedSessions(sessions)) {
+                case DroppedSessions::Cancel:
+                    return;
+                case DroppedSessions::Add:
+                    addSessionsToView(sessions);
+                    break;
+                case DroppedSessions::Open:
+                    if (!confirmDiscardChanges()) {
+                        return;
+                    }
+                    openSessionFile(sessions.first());
+                    // Only one session is open at a time: the others are
+                    // drawn over it to compare.
+                    addSessionsToView(sessions.mid(1));
+                    break;
             }
         }
         // A trace CSV is not a session: it is drawn as a reference, over
@@ -6551,6 +6556,92 @@ void MainWindow::dropEvent(QDropEvent* event)
             m_tracesDock->loadReferenceFiles(traces);
         }
     });
+}
+
+MainWindow::DroppedSessions MainWindow::askAboutDroppedSessions(const QStringList& sessions)
+{
+    // While measuring, the session on screen stays: the dropped ones are
+    // drawn over it.
+    if (runInProgress()) {
+        return DroppedSessions::Add;
+    }
+    // Nothing on screen to keep: open it.
+    const bool somethingShown =
+        !m_session.isEmpty() || !m_tracesDock->references().empty() || m_dirty;
+    if (!somethingShown) {
+        return DroppedSessions::Open;
+    }
+    QMessageBox box{this};
+    box.setObjectName(QStringLiteral("droppedSessionsQuestion"));
+    box.setIcon(QMessageBox::Question);
+    box.setWindowTitle(tr("Dropped sessions"));
+    box.setText(sessions.size() == 1
+                    ? tr("Open %1, or add it to what is on screen?")
+                          .arg(QFileInfo{sessions.first()}.fileName())
+                    : tr("Open %1, or add the %n dropped sessions to what is on screen?",
+                         nullptr,
+                         static_cast<int>(sessions.size()))
+                          .arg(QFileInfo{sessions.first()}.fileName()));
+    box.setInformativeText(
+        tr("<b>Add to this view</b> keeps the session on screen and draws each dropped one's "
+           "measurement and reference traces over it, as references to compare.<br>"
+           "<b>Open</b> puts the dropped session in place of this one -- asking first about "
+           "unsaved changes%1.")
+            .arg(sessions.size() > 1 ? tr("; the other dropped sessions are added to it")
+                                     : QString{}));
+    auto* add = box.addButton(tr("Add to this view"), QMessageBox::AcceptRole);
+    add->setObjectName(QStringLiteral("droppedSessionsAdd"));
+    auto* open = box.addButton(tr("Open"), QMessageBox::DestructiveRole);
+    open->setObjectName(QStringLiteral("droppedSessionsOpen"));
+    box.addButton(QMessageBox::Cancel);
+    box.setDefaultButton(add);
+    box.exec();
+    if (box.clickedButton() == add) {
+        return DroppedSessions::Add;
+    }
+    if (box.clickedButton() == open) {
+        return DroppedSessions::Open;
+    }
+    return DroppedSessions::Cancel;
+}
+
+void MainWindow::addSessionsToView(const QStringList& paths)
+{
+    QStringList problems;
+    int added = 0;
+    for (const auto& path : paths) {
+        auto session = SessionSerializer::load(path);
+        if (!session) {
+            problems << QStringLiteral("%1: %2").arg(
+                QFileInfo{path}.fileName(), QString::fromStdString(session.error().message()));
+            continue;
+        }
+        // The measurement is named after its file; its references keep their
+        // names, with the file they came with.
+        const auto name = QFileInfo{path}.completeBaseName();
+        if (!session->traces.empty()) {
+            auto measurement = session->traces.back();
+            measurement.label = name.toStdString();
+            m_tracesDock->addReference(std::move(measurement), path);
+            ++added;
+        }
+        for (auto& reference : session->references) {
+            auto trace = std::move(reference.trace);
+            trace.label =
+                tr("%1 (%2)").arg(QString::fromStdString(trace.label), name).toStdString();
+            m_tracesDock->addReference(std::move(trace), path);
+            ++added;
+        }
+    }
+    if (!problems.isEmpty()) {
+        QMessageBox::warning(this, tr("Dropped sessions"), problems.join(QLatin1Char('\n')));
+    }
+    if (added > 0) {
+        log(tr("Added %n trace(s) from the dropped session(s) as references.", nullptr, added));
+        m_tracesDock->raise();
+    } else if (problems.isEmpty() && !paths.isEmpty()) {
+        log(tr("The dropped session(s) hold no trace to add."));
+    }
 }
 
 void MainWindow::closeEvent(QCloseEvent* event)

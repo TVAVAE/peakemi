@@ -154,7 +154,8 @@ everyday commands in view and group the rest:
   *Connect*, and found by the LAN scan. *Run ▸ Bench ▸ Reset the analyzer…* puts every analyzer
   setting back to its defaults without switching it off and on.
 - **Recent sessions** are under *File ▸ Open recent*. Files can be dropped on the window: a
-  session opens, a trace CSV becomes a reference, a limit line (JSON, or a CSV naming it with
+  session is opened or added to the view as references -- PeakEmi asks which when something is
+  on screen -- a trace CSV becomes a reference, a limit line (JSON, or a CSV naming it with
   `# name:`) is added and ticked, and a test set-up is added to the library and chosen.
 
 ## Headless

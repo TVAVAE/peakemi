@@ -173,7 +173,8 @@ there on its own. The last step renders pages of the sample reports and needs Py
   why and offers the way out.
 * **Picking up where you left off**: the last analyzer connects at start-up, unsaved work
   survives a crash, *File ▸ Open recent*, Ctrl+Z for settings changes, Save naming a new
-  session itself, and sessions, traces, limit lines and set-ups dropped on the window. A
+  session itself, and sessions (opened, or added to the view to compare), traces, limit lines
+  and set-ups dropped on the window. A
   stuck analyzer is cleared on connect and found by the LAN scan, and can be reset to its
   defaults from PeakEmi.
 * **Two-phase automated run**: fast peak scan, peak flagging against the active limit
