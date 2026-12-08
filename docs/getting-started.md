@@ -85,7 +85,8 @@ See [Analysis tools](analysis-tools.md).
 
 **Generate PDF report…** writes the session report: the EUT, the run settings, the set-up's
 diagram and devices with their calibration on the day of the measurement, the spectrum and
-every verified point. **File ▸ Export ▸ Report template…** sets the company, logo and text sections.
+every verified point. In Live, **F9** keeps a moment with a comment; the report shows each one
+with its graph and markers, and a timeline of what was done when. **File ▸ Export ▸ Report template…** sets the company, logo and text sections.
 
 ![A page of the session report](images/report-session.png)
 

@@ -97,6 +97,14 @@ namespace {
     point.instrument = trace.source;
     point.measuredAt = std::chrono::system_clock::now();
     session.results.push_back(point);
+    session.markers = {
+        GraphMarker{.number = 1, .frequency = megahertz(48), .level = 41.0, .note = "clock"},
+        GraphMarker{.number = 2, .frequency = megahertz(96)}};
+    session.snapshots = {LiveSnapshot{.takenAt = std::chrono::system_clock::now(),
+                                      .comment = "cable moved to the left",
+                                      .sweep = trace,
+                                      .markers = session.markers,
+                                      .image = {std::byte{0x89}, std::byte{0x50}}}};
     return session;
 }
 

@@ -179,6 +179,7 @@ private slots:
     void theWaterfallStacksSweeps();
     void markerKeysStepFromPeakToPeak();
     void markersArePlacedFromTheTabAndSavedWithTheSession();
+    void aSnapshotKeepsTheGraphWithAComment();
     void theWholeTestPlanRunsTestByTest();
     void theAnalyzerScreenIsKeptWithTheSession();
     void theAnalyzerIsResetFromTheBenchMenu();
@@ -1848,6 +1849,59 @@ void WorkflowTest::markersArePlacedFromTheTabAndSavedWithTheSession()
         }
     }
     QVERIFY(noted);
+}
+
+void WorkflowTest::aSnapshotKeepsTheGraphWithAComment()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("snapshots.json"));
+    auto session = Session::createNew("test");
+    Trace trace;
+    trace.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(230)}, 3);
+    trace.amplitudes = {20.0, 50.0, 30.0};
+    trace.acquiredAt = std::chrono::system_clock::now();
+    session.traces.push_back(trace);
+    session.markers = {GraphMarker{.number = 1, .frequency = megahertz(130)}};
+    QVERIFY(SessionSerializer::save(session, path).has_value());
+
+    ui::MainWindow window;
+    window.openSessionFile(path);
+    auto* snapshot = window.findChild<QAction*>(QStringLiteral("actionSnapshot"));
+    QVERIFY(snapshot != nullptr);
+    QCOMPARE(snapshot->shortcut(), QKeySequence{Qt::Key_F9});
+
+    // The comment is asked for; cancelled, nothing is kept.
+    const auto answer = [](const QString& comment, bool accept) {
+        QTimer::singleShot(0, [comment, accept] {
+            auto* dialog = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            QVERIFY(dialog != nullptr);
+            QCOMPARE(dialog->objectName(), QStringLiteral("snapshotDialog"));
+            dialog->setTextValue(comment);
+            accept ? dialog->accept() : dialog->reject();
+        });
+    };
+    answer(QStringLiteral("never mind"), false);
+    snapshot->trigger();
+    answer(QStringLiteral("  cable moved to the left "), true);
+    snapshot->trigger();
+    window.findChild<QAction*>(QStringLiteral("actionSaveSession"))->trigger();
+
+    const auto saved = SessionSerializer::load(path);
+    QVERIFY(saved.has_value());
+    QCOMPARE(saved->snapshots.size(), std::size_t{1});
+    const auto& kept = saved->snapshots.front();
+    QCOMPARE(kept.comment, std::string{"cable moved to the left"});
+    QCOMPARE(kept.sweep.amplitudes, trace.amplitudes);
+    QCOMPARE(kept.markers.size(), std::size_t{1});
+    QCOMPARE(kept.markers.front().frequency, megahertz(130));
+    QImage graph;
+    QVERIFY(graph.loadFromData(reinterpret_cast<const uchar*>(kept.image.data()),
+                               static_cast<int>(kept.image.size())));
+    QCOMPARE(graph.size(), QSize(1600, 900));
+    QVERIFY(std::chrono::abs(kept.takenAt - std::chrono::system_clock::now()) <
+            std::chrono::minutes{1});
 }
 
 void WorkflowTest::theWholeTestPlanRunsTestByTest()

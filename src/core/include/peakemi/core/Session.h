@@ -103,6 +103,20 @@ struct AnalyzerScreen
     friend bool operator==(const AnalyzerScreen&, const AnalyzerScreen&) = default;
 };
 
+/// A moment of Live kept with a comment -- "cable moved to the left",
+/// "with the ferrite" -- the sweep as it was, the markers on it and the graph
+/// as it showed, for the report's Live observations.
+struct LiveSnapshot
+{
+    TimePoint takenAt{};
+    std::string comment;
+    Trace sweep;
+    std::vector<GraphMarker> markers;
+    std::vector<std::byte> image; ///< the graph, PNG; empty if none was kept
+
+    friend bool operator==(const LiveSnapshot&, const LiveSnapshot&) = default;
+};
+
 /// A trace kept beside the measurement to compare with: an earlier session, a
 /// trace loaded from CSV, the max hold before a fix, the result of trace math.
 /// Its name is the trace's label.
@@ -149,11 +163,16 @@ struct Session
     std::vector<FixAttempt> fixes;
     /// Live sweeps that caught an emission coming and going, oldest first.
     std::vector<Catch> catches;
+    /// Moments of Live kept with a comment, oldest first.
+    std::vector<LiveSnapshot> snapshots;
     /// The bench it was measured on, as it was when chosen: a copy, so the
     /// session documents the set-up even after the library's entry changes.
     std::optional<TestSetup> setup;
 
-    [[nodiscard]] bool isEmpty() const { return traces.empty() && results.empty(); }
+    [[nodiscard]] bool isEmpty() const
+    {
+        return traces.empty() && results.empty() && snapshots.empty();
+    }
 
     /// Worst (smallest) margin over all Phase 2 results.
     [[nodiscard]] std::optional<MeasurementPoint> worstResult() const;

@@ -58,6 +58,7 @@
 
 #include <QActionGroup>
 #include <QApplication>
+#include <QBuffer>
 #include <QCheckBox>
 #include <QCloseEvent>
 #include <QComboBox>
@@ -525,6 +526,14 @@ void MainWindow::createActions()
                                 "emission change while a probe is moved or a fix tried (F7)"));
     connect(m_liveAction, &QAction::toggled, this, &MainWindow::toggleLive);
 
+    m_snapshotAction = new QAction{tr("Snapshot with a &comment…"), this};
+    m_snapshotAction->setObjectName(QStringLiteral("actionSnapshot"));
+    m_snapshotAction->setShortcut(QKeySequence{Qt::Key_F9});
+    m_snapshotAction->setToolTip(
+        tr("Keep what the graph shows now, with the markers and a word on what was going on -- "
+           "the cable moved, a ferrite on -- for the report's Live observations (F9)"));
+    connect(m_snapshotAction, &QAction::triggered, this, &MainWindow::takeSnapshot);
+
     m_probeToneAction = new QAction{tr("Probe &tone"), this};
     m_probeToneAction->setObjectName(QStringLiteral("actionProbeTone"));
     m_probeToneAction->setCheckable(true);
@@ -835,6 +844,7 @@ void MainWindow::createMenus()
     auto* runMenu = menuBar()->addMenu(tr("&Run"));
     runMenu->addAction(m_startAction);
     runMenu->addAction(m_liveAction);
+    runMenu->addAction(m_snapshotAction);
     // Shown only while a run is going.
     runMenu->addAction(m_pauseAction);
     runMenu->addAction(m_abortAction);
@@ -858,6 +868,9 @@ void MainWindow::createMenus()
     liveOptions->addAction(m_followZoomAction);
     liveOptions->addAction(m_probeToneAction);
     liveOptions->addAction(m_catchAction);
+    auto* observations =
+        liveOptions->addAction(tr("Live &observations…"), this, &MainWindow::showSnapshots);
+    observations->setObjectName(QStringLiteral("actionLiveObservations"));
     auto* caught = liveOptions->addAction(tr("Caught &emissions…"), this, &MainWindow::showCatches);
     caught->setObjectName(QStringLiteral("actionCaughtEmissions"));
     runMenu->addSeparator();
@@ -1227,6 +1240,7 @@ void MainWindow::createToolBar()
     }
     showTraceMode();
     toolBar->addAction(m_liveAction);
+    toolBar->addAction(m_snapshotAction);
     toolBar->addAction(m_startAction);
     // How long the run the Start button starts would take.
     m_estimateLabel = new QLabel{toolBar};
@@ -5535,6 +5549,144 @@ void MainWindow::showCatches()
         m_dirty = true;
         refreshCatchStatus();
         dialog.accept();
+    });
+    connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+    layout->addWidget(buttons);
+    dialog.exec();
+}
+
+void MainWindow::takeSnapshot()
+{
+    const Trace* shown = nullptr;
+    if (m_live && m_liveTrace) {
+        shown = m_liveTrace.get();
+    } else if (!m_session.traces.empty()) {
+        shown = &m_session.traces.back();
+    }
+    if (shown == nullptr) {
+        log(tr("Nothing on the graph to keep yet: start Live (F7) first."));
+        return;
+    }
+    // Taken before asking: Live goes on while the comment is typed.
+    LiveSnapshot snapshot;
+    snapshot.takenAt =
+        std::chrono::time_point_cast<TimePoint::duration>(std::chrono::system_clock::now());
+    snapshot.sweep = *shown;
+    syncMarkersToSession();
+    snapshot.markers = m_session.markers;
+    QByteArray png;
+    QBuffer buffer{&png};
+    if (buffer.open(QIODevice::WriteOnly) &&
+        m_plot->renderToImage(QSize{1600, 900}).save(&buffer, "PNG"))
+    {
+        snapshot.image.resize(static_cast<std::size_t>(png.size()));
+        std::memcpy(snapshot.image.data(), png.constData(), snapshot.image.size());
+    }
+
+    QInputDialog dialog{this};
+    dialog.setObjectName(QStringLiteral("snapshotDialog"));
+    dialog.setWindowTitle(tr("Snapshot %1").arg(m_session.snapshots.size() + 1));
+    dialog.setLabelText(tr("What is going on? -- the cable moved, a ferrite on, the fan off"));
+    dialog.setInputMode(QInputDialog::TextInput);
+    if (dialog.exec() != QDialog::Accepted) {
+        return;
+    }
+    snapshot.comment = dialog.textValue().trimmed().toStdString();
+    m_session.snapshots.push_back(std::move(snapshot));
+    m_dirty = true;
+    updateWindowTitle();
+    log(tr("Observation %1 kept: %2")
+            .arg(m_session.snapshots.size())
+            .arg(dialog.textValue().trimmed().isEmpty() ? tr("(no comment)")
+                                                        : dialog.textValue().trimmed()));
+}
+
+void MainWindow::showSnapshots()
+{
+    if (m_session.snapshots.empty()) {
+        QMessageBox::information(
+            this,
+            tr("Live observations"),
+            tr("None kept yet. In Live, press F9 to keep what the graph shows with a word on what "
+               "was going on; the report shows each one with its graph and markers."));
+        return;
+    }
+    QDialog dialog{this};
+    dialog.setObjectName(QStringLiteral("snapshotsDialog"));
+    dialog.setWindowTitle(tr("Live observations"));
+    dialog.resize(700, 340);
+    auto* layout = new QVBoxLayout{&dialog};
+    auto* table = new QTableWidget{0, 3, &dialog};
+    table->setObjectName(QStringLiteral("snapshotsTable"));
+    table->setHorizontalHeaderLabels({tr("Time"), tr("Comment"), tr("Markers")});
+    table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    table->setSelectionMode(QAbstractItemView::SingleSelection);
+    table->verticalHeader()->setVisible(false);
+    table->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
+    const auto fill = [this, table] {
+        const QSignalBlocker blocker{table};
+        table->setRowCount(static_cast<int>(m_session.snapshots.size()));
+        for (std::size_t i = 0; i < m_session.snapshots.size(); ++i) {
+            const auto& snapshot = m_session.snapshots[i];
+            const auto row = static_cast<int>(i);
+            const auto when =
+                QDateTime::fromSecsSinceEpoch(std::chrono::duration_cast<std::chrono::seconds>(
+                                                  snapshot.takenAt.time_since_epoch())
+                                                  .count());
+            auto* time = new QTableWidgetItem{QLocale{}.toString(when, QLocale::ShortFormat)};
+            time->setFlags(time->flags() & ~Qt::ItemIsEditable);
+            table->setItem(row, 0, time);
+            table->setItem(row, 1, new QTableWidgetItem{QString::fromStdString(snapshot.comment)});
+            QStringList markers;
+            for (const auto& marker : snapshot.markers) {
+                markers << QStringLiteral("M%1 %2 MHz")
+                               .arg(marker.number)
+                               .arg(QLocale{}.toString(toMegahertz(marker.frequency), 'f', 3));
+            }
+            auto* list = new QTableWidgetItem{markers.join(QStringLiteral(", "))};
+            list->setFlags(list->flags() & ~Qt::ItemIsEditable);
+            table->setItem(row, 2, list);
+        }
+    };
+    fill();
+    // The comment is typed over in the table.
+    connect(table, &QTableWidget::itemChanged, &dialog, [this](QTableWidgetItem* item) {
+        const auto row = static_cast<std::size_t>(item->row());
+        if (item->column() != 1 || row >= m_session.snapshots.size()) {
+            return;
+        }
+        m_session.snapshots[row].comment = item->text().trimmed().toStdString();
+        m_dirty = true;
+        updateWindowTitle();
+    });
+    layout->addWidget(table, 1);
+
+    auto* buttons = new QDialogButtonBox{QDialogButtonBox::Close, &dialog};
+    auto* reference = buttons->addButton(tr("Keep as a reference"), QDialogButtonBox::ActionRole);
+    reference->setObjectName(QStringLiteral("snapshotAsReference"));
+    reference->setToolTip(tr("The sweep of that moment on the graph, beside the live one"));
+    auto* remove = buttons->addButton(tr("Remove"), QDialogButtonBox::DestructiveRole);
+    remove->setObjectName(QStringLiteral("snapshotRemove"));
+    connect(reference, &QPushButton::clicked, &dialog, [this, table] {
+        const int row = table->currentRow();
+        if (row < 0 || row >= static_cast<int>(m_session.snapshots.size())) {
+            return;
+        }
+        const auto& snapshot = m_session.snapshots[static_cast<std::size_t>(row)];
+        m_tracesDock->addReference(snapshot.sweep,
+                                   snapshot.comment.empty()
+                                       ? tr("Observation %1").arg(row + 1)
+                                       : QString::fromStdString(snapshot.comment));
+    });
+    connect(remove, &QPushButton::clicked, &dialog, [this, table, fill] {
+        const int row = table->currentRow();
+        if (row < 0 || row >= static_cast<int>(m_session.snapshots.size())) {
+            return;
+        }
+        m_session.snapshots.erase(m_session.snapshots.begin() + row);
+        m_dirty = true;
+        updateWindowTitle();
+        fill();
     });
     connect(buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
     layout->addWidget(buttons);

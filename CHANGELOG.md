@@ -21,6 +21,12 @@ kept ready to offer upstream; they stay for the history.
   Ctrl+Left/Right, work on whichever marker is selected, not only M1.
 - **Markers are saved with the session and listed in the report** with their notes, under the
   spectrum.
+- **Snapshot with a comment (F9)**: keeps what Live shows -- the sweep, the markers and the graph
+  -- with a word on what was going on. *Live options ▸ Live observations…* lists them to edit,
+  remove or put back on the graph as a reference.
+- **Live observations in the report**: each snapshot with its time, comment, markers and graph,
+  followed by a **Timeline** of the observations, fixes, catches and scans in the order they
+  happened.
 
 ## [0.15.0] – 2026-12-07
 

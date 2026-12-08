@@ -10,6 +10,7 @@
 #include <peakemi/reporting/SetupSheetRenderer.h>
 
 #include <QColor>
+#include <QDateTime>
 #include <QFileInfo>
 #include <QFont>
 #include <QFontMetrics>
@@ -25,6 +26,8 @@
 #include <cmath>
 #include <cstddef>
 #include <optional>
+#include <utility>
+#include <vector>
 
 namespace peakemi::reporting {
 namespace {
@@ -778,6 +781,124 @@ Status PdfReportRenderer::render(const Session& session,
                 cursor.ensure(static_cast<double>(scaled.height()) / Resolution * 25.4);
                 painter.drawImage(QPoint{cursor.left(), cursor.y()}, scaled);
                 cursor.advance(static_cast<double>(scaled.height()) / Resolution * 25.4 + 2.0);
+            }
+        }
+    }
+
+    // --- Live observations ---------------------------------------------------------
+    const auto timeText = [](TimePoint when) {
+        return QDateTime::fromSecsSinceEpoch(
+                   std::chrono::duration_cast<std::chrono::seconds>(when.time_since_epoch())
+                       .count())
+            .toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    };
+    if (!session.snapshots.empty()) {
+        cursor.advance(3.0);
+        cursor.text(QObject::tr("Live observations"), headingFont);
+        for (std::size_t i = 0; i < session.snapshots.size(); ++i) {
+            const auto& snapshot = session.snapshots[i];
+            QImage image;
+            const bool hasImage =
+                !snapshot.image.empty() &&
+                image.loadFromData(reinterpret_cast<const uchar*>(snapshot.image.data()),
+                                   static_cast<int>(snapshot.image.size()));
+            const QImage scaled =
+                hasImage ? image.scaledToWidth(cursor.width() * 3 / 4, Qt::SmoothTransformation)
+                         : QImage{};
+            cursor.advance(2.0);
+            // The heading goes over to the next page with its graph.
+            cursor.ensure(SmallLineHeightMm * 2 +
+                          static_cast<double>(scaled.height()) / Resolution * 25.4);
+            const QString comment = snapshot.comment.empty()
+                                        ? QObject::tr("(no comment)")
+                                        : QString::fromStdString(snapshot.comment);
+            cursor.text(
+                QStringLiteral("%1. %2 -- %3").arg(i + 1).arg(timeText(snapshot.takenAt), comment),
+                keyFont,
+                SmallLineHeightMm);
+            for (const auto& marker : snapshot.markers) {
+                QString line = QStringLiteral("M%1  %2 MHz")
+                                   .arg(marker.number)
+                                   .arg(number(toMegahertz(marker.frequency), 4));
+                if (std::isfinite(marker.level)) {
+                    line += QStringLiteral("  %1 %2").arg(
+                        number(marker.level, 1), qs(amplitudeUnitKey(snapshot.sweep.unit)));
+                    std::optional<double> margin;
+                    for (const auto& limit : session.config.limits) {
+                        if (limit.covers(marker.frequency)) {
+                            const double here = limit.evaluateAt(marker.frequency) - marker.level;
+                            margin = margin ? std::min(*margin, here) : here;
+                        }
+                    }
+                    if (margin) {
+                        line += QObject::tr(", margin %1 dB").arg(number(*margin, 1));
+                    }
+                }
+                if (!marker.note.empty()) {
+                    line += QStringLiteral(" -- %1").arg(QString::fromStdString(marker.note));
+                }
+                cursor.text(line, smallFont, SmallLineHeightMm);
+            }
+            if (hasImage) {
+                cursor.ensure(static_cast<double>(scaled.height()) / Resolution * 25.4);
+                painter.drawImage(QPoint{cursor.left(), cursor.y()}, scaled);
+                cursor.advance(static_cast<double>(scaled.height()) / Resolution * 25.4 + 2.0);
+            }
+        }
+    }
+
+    // --- Timeline ---------------------------------------------------------------------
+    // What happened when: the observations, fixes and catches of a Live
+    // session in one list, with the scans and screens around them.
+    {
+        std::vector<std::pair<TimePoint, QString>> events;
+        const auto add = [&events](TimePoint when, QString what) {
+            if (when != TimePoint{}) {
+                events.emplace_back(when, std::move(what));
+            }
+        };
+        for (const auto& snapshot : session.snapshots) {
+            add(snapshot.takenAt,
+                QObject::tr("Observation: %1")
+                    .arg(snapshot.comment.empty() ? QObject::tr("(no comment)")
+                                                  : QString::fromStdString(snapshot.comment)));
+        }
+        for (const auto& fix : session.fixes) {
+            add(fix.loggedAt, QObject::tr("Fix tried: %1").arg(QString::fromStdString(fix.what)));
+        }
+        for (const auto& caught : session.catches) {
+            add(caught.at,
+                (caught.reason == CatchReason::OverLimit
+                     ? QObject::tr("Caught: %1 MHz over the limit")
+                     : QObject::tr("Caught: %1 MHz above its usual level"))
+                    .arg(number(toMegahertz(caught.frequency), 3)));
+        }
+        const std::size_t live = events.size();
+        if (live >= 2) {
+            add(session.meta.createdAt, QObject::tr("Session started"));
+            for (const auto& trace : session.traces) {
+                add(trace.acquiredAt,
+                    QObject::tr("Scan: %1")
+                        .arg(trace.label.empty() ? QObject::tr("measurement")
+                                                 : QString::fromStdString(trace.label)));
+            }
+            for (const auto& screen : session.screens) {
+                add(screen.takenAt,
+                    QObject::tr("Analyzer screen: %1").arg(QString::fromStdString(screen.title)));
+            }
+            if (session.benchCheck) {
+                add(session.benchCheck->checkedAt, QObject::tr("Bench check"));
+            }
+            std::stable_sort(events.begin(), events.end(), [](const auto& a, const auto& b) {
+                return a.first < b.first;
+            });
+            cursor.advance(3.0);
+            cursor.text(QObject::tr("Timeline"), headingFont);
+            for (const auto& [when, what] : events) {
+                cursor.ensure(SmallLineHeightMm);
+                cursor.text(QStringLiteral("%1   %2").arg(timeText(when), what),
+                            tableFont,
+                            SmallLineHeightMm);
             }
         }
     }

@@ -158,6 +158,22 @@ void ReportingTest::pdfReportIsWritten()
     session.markers.push_back(GraphMarker{
         .number = 1, .frequency = megahertz(150), .level = 42.0, .note = "clock harmonic"});
     session.markers.push_back(GraphMarker{.number = 2, .frequency = megahertz(300)});
+    // Two Live observations, one with the graph, make a timeline with a fix.
+    QByteArray png;
+    QBuffer buffer{&png};
+    QVERIFY(buffer.open(QIODevice::WriteOnly) && plot.save(&buffer, "PNG"));
+    LiveSnapshot withGraph{.takenAt = std::chrono::system_clock::now(),
+                           .comment = "cable moved to the left",
+                           .sweep = session.traces.front(),
+                           .markers = session.markers};
+    withGraph.image.resize(static_cast<std::size_t>(png.size()));
+    std::memcpy(withGraph.image.data(), png.constData(), withGraph.image.size());
+    session.snapshots.push_back(withGraph);
+    session.snapshots.push_back(
+        LiveSnapshot{.takenAt = std::chrono::system_clock::now() + std::chrono::minutes{2}});
+    session.fixes.push_back(
+        FixAttempt{.what = "Ferrite on the USB cable",
+                   .loggedAt = std::chrono::system_clock::now() + std::chrono::minutes{1}});
     QVERIFY(renderer.render(session, reportTemplate, path).has_value());
 
     QFile file{path};

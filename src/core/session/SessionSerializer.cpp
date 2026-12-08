@@ -105,6 +105,24 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
                  {"rise_db", caught.riseDb},
                  {"sweep", json_io::toJson(caught.sweep)}});
     }
+    Json snapshots = Json::array();
+    for (const auto& snapshot : session.snapshots) {
+        const QByteArray bytes{reinterpret_cast<const char*>(snapshot.image.data()),
+                               static_cast<qsizetype>(snapshot.image.size())};
+        Json snapshotMarkers = Json::array();
+        for (const auto& marker : snapshot.markers) {
+            snapshotMarkers.push_back(
+                Json{{"number", marker.number},
+                     {"frequency_hz", marker.frequency.value()},
+                     {"level", std::isfinite(marker.level) ? Json(marker.level) : Json()},
+                     {"note", marker.note}});
+        }
+        snapshots.push_back(Json{{"taken_at", toIso8601(snapshot.takenAt)},
+                                 {"comment", snapshot.comment},
+                                 {"sweep", json_io::toJson(snapshot.sweep)},
+                                 {"markers", std::move(snapshotMarkers)},
+                                 {"image_base64", bytes.toBase64().toStdString()}});
+    }
     Json screens = Json::array();
     for (const auto& screen : session.screens) {
         const QByteArray bytes{reinterpret_cast<const char*>(screen.image.data()),
@@ -153,6 +171,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"near_field", std::move(nearField)},
         {"fixes", std::move(fixes)},
         {"catches", std::move(catches)},
+        {"snapshots", std::move(snapshots)},
         {"noise_floor", session.noiseFloor ? json_io::toJson(*session.noiseFloor) : Json(nullptr)},
         {"setup", session.setup ? json_io::toJson(*session.setup) : Json(nullptr)}};
     return pretty ? document.dump(2) : document.dump();
@@ -355,6 +374,41 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
                 caught.sweep = std::move(*sweep);
             }
             session.catches.push_back(std::move(caught));
+        }
+    }
+    if (document.contains("snapshots") && document.at("snapshots").is_array()) {
+        for (const auto& entry : document.at("snapshots")) {
+            if (!entry.is_object()) {
+                continue;
+            }
+            LiveSnapshot snapshot;
+            snapshot.takenAt =
+                fromIso8601(entry.value("taken_at", std::string{})).value_or(TimePoint{});
+            snapshot.comment = entry.value("comment", std::string{});
+            if (entry.contains("sweep") && entry.at("sweep").is_object()) {
+                auto sweep = json_io::traceFromJson(entry.at("sweep"));
+                if (!sweep) {
+                    return std::unexpected(sweep.error());
+                }
+                snapshot.sweep = std::move(*sweep);
+            }
+            if (entry.contains("markers") && entry.at("markers").is_array()) {
+                for (const auto& marker : entry.at("markers")) {
+                    snapshot.markers.push_back(GraphMarker{
+                        .number = marker.value("number", 1),
+                        .frequency = Hertz{marker.value("frequency_hz", std::int64_t{0})},
+                        .level = marker.contains("level") && marker.at("level").is_number()
+                                     ? marker.at("level").get<double>()
+                                     : std::numeric_limits<double>::quiet_NaN(),
+                        .note = marker.value("note", std::string{})});
+                }
+            }
+            const auto encoded = entry.value("image_base64", std::string{});
+            const auto bytes = QByteArray::fromBase64(
+                QByteArray{encoded.data(), static_cast<qsizetype>(encoded.size())});
+            snapshot.image.resize(static_cast<std::size_t>(bytes.size()));
+            std::memcpy(snapshot.image.data(), bytes.constData(), snapshot.image.size());
+            session.snapshots.push_back(std::move(snapshot));
         }
     }
     if (document.contains("bench_check") && document.at("bench_check").is_object()) {

@@ -205,6 +205,22 @@ caught sweep on the graph beside the live one. A level that stays up becomes the
 while, and one that is over the limit all along is a failure to fix, not a catch. The catches
 are kept with the session and listed in the report.
 
+### Observations with a comment
+
+**Snapshot with a comment…** (F9, also on the toolbar) keeps what the graph shows at that
+moment -- the sweep, the markers with their levels, and the graph as a picture -- and asks for a
+word on what was going on: *cable moved to the left*, *ferrite on*, *fan off*. The sweep and the
+picture are taken at the key press; Live goes on while the comment is typed. Cancel keeps nothing.
+
+*Run ▸ Live options ▸ Live observations…* lists them: type over a comment to change it,
+**Keep as a reference** puts that moment's sweep on the graph beside the live one, and **Remove**
+drops one. They are saved with the session.
+
+The report shows each observation under **Live observations** with its time, comment, markers
+(level and margin to the limit) and graph. A **Timeline** follows when there are two or more
+observations, fixes or catches: everything with a time -- observations, fixes tried, catches,
+scans, analyzer screens and the bench check -- in the order it happened.
+
 ### Live view on a tablet
 
 *Tools ▸ Live view on a tablet* shares the spectrum as a web page on the lab network, for a

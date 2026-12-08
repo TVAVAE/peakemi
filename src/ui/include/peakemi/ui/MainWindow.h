@@ -327,6 +327,10 @@ private:
     void feedCatcher(const Trace& sweep);
     /// Run > Caught emissions: the list, each sweep to show on the graph.
     void showCatches();
+    /// Keeps what Live shows now -- the sweep, the markers, the graph -- with
+    /// a comment, for the report's Live observations (F9).
+    void takeSnapshot();
+    void showSnapshots();
     void refreshCatchStatus();
     /// The estimate of the next run, asked again shortly after the settings
     /// or the analyzer change.
@@ -451,6 +455,7 @@ private:
     int m_planSkipped{0};
     int m_planTotal{0};
     QAction* m_liveAction{nullptr};
+    QAction* m_snapshotAction{nullptr};
     ScriptServer* m_scriptServer{nullptr};
     QDockWidget* m_waterfallDock{nullptr};
     WaterfallView* m_waterfall{nullptr};
