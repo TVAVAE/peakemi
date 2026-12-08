@@ -9,7 +9,11 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
-## [Unreleased]
+## [0.16.0] – 2026-12-08
+
+Markers you can work with -- up to six, in a tab of their own, with the analyzer's peak keys on
+whichever is selected -- and Live you can report on: F9 keeps a moment with a comment, and the
+report shows each one with its graph and markers, and a timeline of what was done when.
 
 ### Added
 
