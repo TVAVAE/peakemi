@@ -11,6 +11,12 @@ kept ready to offer upstream; they stay for the history.
 
 ## [Unreleased]
 
+## [0.17.0] – 2026-12-08
+
+Markers can be put on traces measured before, not only the live one -- also in a session of
+references alone -- and each gets a colour of its own. The menus are grouped by what they act
+on, with a new Analyzer menu, and the interface can be set to light or dark.
+
 ### Added
 
 - **View ▸ Appearance**: *As Windows is*, *Light* or *Dark*. The interface switches at once,
@@ -23,8 +29,8 @@ kept ready to offer upstream; they stay for the history.
   tab chooses the trace for new markers, shown in its colour and marked with a diamond in the
   graph's legend; a session of references alone, without a measurement, takes its first
   reference. *On trace* moves a marker to another trace, and the graph's right-click menu has
-  *Add a marker on* each trace shown; the peak keys search the marker's own trace. The trace is saved with the session and listed in the report's Markers
-  table.
+  *Add a marker on* each trace shown; the peak keys search the marker's own trace. The trace
+  is saved with the session and listed in the report's Markers table.
 
 ### Changed
 

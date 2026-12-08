@@ -3,15 +3,16 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
-#include <QLabel>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
 #include <QKeySequence>
+#include <QLabel>
 #include <QMenu>
 #include <QPixmap>
 #include <QPushButton>
 #include <QShortcut>
+#include <QSignalBlocker>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -57,8 +58,9 @@ MarkersDock::MarkersDock(QWidget* parent) : QDockWidget{tr("Markers"), parent}
     m_markerTrace = new QComboBox{content};
     m_markerTrace->setObjectName(QStringLiteral("markerTraceChoice"));
     m_markerTrace->setSizeAdjustPolicy(QComboBox::AdjustToContents);
-    m_markerTrace->setToolTip(tr("The trace Add, Mark the highest peaks and the peak keys put a new "
-                                 "marker on; it is marked with a diamond in the graph's legend"));
+    m_markerTrace->setToolTip(
+        tr("The trace Add, Mark the highest peaks and the peak keys put a new "
+           "marker on; it is marked with a diamond in the graph's legend"));
     onLabel->setBuddy(m_markerTrace);
     onRow->addWidget(onLabel);
     onRow->addWidget(m_markerTrace);
@@ -266,10 +268,10 @@ void MarkersDock::fillTraceMenu()
             return choice.name == current;
         }))
     {
-        choices.append(TraceChoice{
-            .name = current,
-            .label = current.isEmpty() ? tr("Measurement") : tr("%1 (not shown)").arg(current),
-            .colour = {}});
+        choices.append(TraceChoice{.name = current,
+                                   .label = current.isEmpty() ? tr("Measurement")
+                                                              : tr("%1 (not shown)").arg(current),
+                                   .colour = {}});
     }
     for (const auto& choice : std::as_const(choices)) {
         auto* action = m_traceMenu->addAction(swatchIcon(choice.colour), choice.label);
