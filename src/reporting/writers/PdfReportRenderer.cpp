@@ -480,8 +480,10 @@ Status PdfReportRenderer::render(const Session& session,
         const QString unit = session.traces.empty()
                                  ? qs(amplitudeUnitKey(AmplitudeUnit::dBuV))
                                  : qs(amplitudeUnitKey(session.traces.back().unit));
-        const std::array<double, 5> markerWeights{0.10, 0.17, 0.15, 0.13, 0.45};
-        const auto markerRow = [&](const std::array<QString, 5>& cells,
+        // Which trace each marker reads: the measurement, or one measured
+        // before it, a reference.
+        const std::array<double, 6> markerWeights{0.08, 0.18, 0.14, 0.12, 0.10, 0.38};
+        const auto markerRow = [&](const std::array<QString, 6>& cells,
                                    const QColor& background,
                                    const QFont& font,
                                    const QColor& swatch = QColor{}) {
@@ -516,6 +518,7 @@ Status PdfReportRenderer::render(const Session& session,
             cursor.advance(SmallLineHeightMm);
         };
         markerRow({QObject::tr("Marker"),
+                   QObject::tr("Trace"),
                    QObject::tr("Frequency [MHz]"),
                    QObject::tr("Level [%1]").arg(unit),
                    QObject::tr("Margin [dB]"),
@@ -533,6 +536,8 @@ Status PdfReportRenderer::render(const Session& session,
                 }
             }
             markerRow({QStringLiteral("M%1").arg(marker.number),
+                       marker.trace.empty() ? QObject::tr("Measurement")
+                                            : QString::fromStdString(marker.trace),
                        number(toMegahertz(marker.frequency), 4),
                        std::isfinite(marker.level) ? number(marker.level) : QStringLiteral("–"),
                        margin ? number(*margin, 1) : QStringLiteral("–"),
@@ -829,6 +834,9 @@ Status PdfReportRenderer::render(const Session& session,
                 QString line = QStringLiteral("M%1  %2 MHz")
                                    .arg(marker.number)
                                    .arg(number(toMegahertz(marker.frequency), 4));
+                if (!marker.trace.empty()) {
+                    line += QObject::tr("  on %1").arg(QString::fromStdString(marker.trace));
+                }
                 if (std::isfinite(marker.level)) {
                     line += QStringLiteral("  %1 %2").arg(
                         number(marker.level, 1), qs(amplitudeUnitKey(snapshot.sweep.unit)));

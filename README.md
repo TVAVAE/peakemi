@@ -112,7 +112,8 @@ and the log keeps the run narrative beside the raw SCPI transcript.
 ### Analysis on the bench
 
 A reference kept before a fix drawn under the new measurement, up to six markers in a table
-with their level, margin and a note, analyzer-style peak keys, the harmonics of a peak, and single peaks measured again without a new scan. *Tools ▸ EMC
+with their level, margin and a note -- on the measurement or on a trace measured before --
+analyzer-style peak keys, the harmonics of a peak, and single peaks measured again without a new scan. *Tools ▸ EMC
 calculator* does the sums of the bench: units, distance, antenna factor, probe. Limit lines and correction tables are
 written in an editor with a live preview.
 

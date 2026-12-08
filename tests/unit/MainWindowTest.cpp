@@ -85,13 +85,25 @@ void MainWindowTest::menusExposeTheMainWorkflows()
 {
     ui::MainWindow window;
     const auto menus = window.menuBar()->actions();
-    QCOMPARE(menus.size(), 6); // File, Run, View, Tools, Campaign, Help
-    QCOMPARE(menus.at(3)->text(), QStringLiteral("&Tools"));
-    QCOMPARE(menus.at(4)->text(), QStringLiteral("&Campaign"));
+    // File, Run, Analyzer, Markers, View, Tools, Campaign, Help
+    QCOMPARE(menus.size(), 8);
+    QCOMPARE(menus.at(2)->text(), QStringLiteral("&Analyzer"));
+    QCOMPARE(menus.at(3)->text(), QStringLiteral("&Markers"));
+    QCOMPARE(menus.at(4)->text(), QStringLiteral("&View"));
+    QCOMPARE(menus.at(5)->text(), QStringLiteral("&Tools"));
+    QCOMPARE(menus.at(6)->text(), QStringLiteral("&Campaign"));
+
+    // The view menu is about the graph and the window, not the analyzer.
+    for (auto* action : menus.at(4)->menu()->actions()) {
+        QVERIFY2(!action->text().contains(QStringLiteral("settings"), Qt::CaseInsensitive),
+                 qPrintable(action->text()));
+    }
+    QVERIFY(menus.at(2)->menu()->actions().contains(
+        window.findChild<QAction*>(QStringLiteral("actionRunSettings"))));
 
     // The test plan offers every standard template.
     QStringList templates;
-    for (auto* action : menus.at(4)->menu()->actions().front()->menu()->actions()) {
+    for (auto* action : menus.at(6)->menu()->actions().front()->menu()->actions()) {
         templates.append(action->text());
     }
     QVERIFY(templates.filter(QStringLiteral("CISPR 32")).size() == 2);

@@ -18,6 +18,20 @@ kept ready to offer upstream; they stay for the history.
 - **A colour for each marker**: *Colour…* in the Markers tab, a double-click on a marker's
   name, or *Colour of marker N…* on the graph. The marker keeps it as it moves; it is saved
   with the session and shown beside the marker in the report.
+- **Markers on an earlier trace**: a marker can read a reference -- the max hold before a fix,
+  a session added to the view -- instead of the measurement. *On trace* in the Markers tab, a
+  double-click on its trace, or a right-click on the reference on the graph; the peak keys then
+  search that trace. The trace is saved with the session and listed in the report's Markers
+  table.
+
+### Changed
+
+- **The menus are grouped by what they act on.** A new *Analyzer* menu holds the instrument and
+  how it sweeps: *Instruments…*, *Run settings…* (Ctrl+,; it was at the bottom of *View*),
+  *Undo settings change*, *Analyzer settings…*, *Test set-ups…*, *Analyzer screenshot*,
+  *Reset the analyzer…*, connecting at start-up and the driver plugins. The marker keys have a
+  *Markers* menu of their own; *View* keeps how the graph and the window look; *Tools* keeps
+  the tools.
 
 ## [0.16.1] – 2026-12-08
 

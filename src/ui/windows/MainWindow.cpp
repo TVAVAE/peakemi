@@ -452,7 +452,8 @@ MainWindow::~MainWindow()
 
 void MainWindow::createActions()
 {
-    m_settingsAction = new QAction{tr("Settings…"), this};
+    m_settingsAction = new QAction{tr("Run se&ttings…"), this};
+    m_settingsAction->setIconText(tr("Settings"));
     m_settingsAction->setObjectName(QStringLiteral("actionRunSettings"));
     m_settingsAction->setToolTip(tr("Span, bandwidths, detectors, peak search, dwell, limit "
                                     "lines, corrections and commands around a run"));
@@ -871,6 +872,7 @@ void MainWindow::createMenus()
     liveOptions->addAction(m_followZoomAction);
     liveOptions->addAction(m_probeToneAction);
     liveOptions->addAction(m_catchAction);
+    liveOptions->addSeparator();
     auto* observations =
         liveOptions->addAction(tr("Live &observations…"), this, &MainWindow::showSnapshots);
     observations->setObjectName(QStringLiteral("actionLiveObservations"));
@@ -954,14 +956,14 @@ void MainWindow::createMenus()
     noiseFloor->setObjectName(QStringLiteral("actionNoiseFloor"));
     noiseFloor->setStatusTip(tr("Scan the bench's own noise and check it stays 6 dB under the "
                                 "limit, so a pass means something"));
-    benchMenu->addSeparator();
-    auto* screen =
-        benchMenu->addAction(tr("Analyzer &screenshot"), this, &MainWindow::captureAnalyzerScreen);
+    // In the Analyzer menu, with the rest that acts on the analyzer itself.
+    auto* screen = new QAction{tr("Analyzer scree&nshot"), this};
+    connect(screen, &QAction::triggered, this, &MainWindow::captureAnalyzerScreen);
     screen->setObjectName(QStringLiteral("actionAnalyzerScreen"));
     screen->setStatusTip(tr("The analyzer's own screen, kept with the session and printed in "
                             "its report"));
-    auto* reset =
-        benchMenu->addAction(tr("&Reset the analyzer…"), this, &MainWindow::resetAnalyzer);
+    auto* reset = new QAction{tr("&Reset the analyzer…"), this};
+    connect(reset, &QAction::triggered, this, &MainWindow::resetAnalyzer);
     reset->setObjectName(QStringLiteral("actionResetAnalyzer"));
     reset->setStatusTip(tr("Every analyzer setting back to its defaults, without switching it "
                            "off and on"));
@@ -992,21 +994,40 @@ void MainWindow::createMenus()
             setPosition(text.trimmed());
         }
     });
-    runMenu->addSeparator();
-    m_setupsAction = runMenu->addAction(tr("Test &set-ups…"), this, &MainWindow::openSetupLibrary);
+    // The analyzer and how it sweeps: connecting it, its settings, the
+    // benches they are kept in.
+    auto* analyzerMenu = menuBar()->addMenu(tr("&Analyzer"));
+    analyzerMenu->setObjectName(QStringLiteral("menuAnalyzer"));
+    m_instrumentsAction =
+        analyzerMenu->addAction(tr("&Instruments…"), this, [this] { m_instrumentDialog->show(); });
+    m_instrumentsAction->setObjectName(QStringLiteral("actionInstruments"));
+    m_instrumentsAction->setStatusTip(tr("Find and connect an analyzer"));
+    analyzerMenu->addAction(m_disconnectAction);
+    analyzerMenu->addAction(m_reconnectAtStartAction);
+    analyzerMenu->addSeparator();
+    analyzerMenu->addAction(m_settingsAction);
     m_undoSettingsAction =
-        runMenu->addAction(tr("&Undo settings change"), this, &MainWindow::undoSettingsChange);
+        analyzerMenu->addAction(tr("&Undo settings change"), this, &MainWindow::undoSettingsChange);
     m_undoSettingsAction->setObjectName(QStringLiteral("actionUndoSettings"));
     m_undoSettingsAction->setShortcut(QKeySequence::Undo);
     m_undoSettingsAction->setStatusTip(
         tr("The run settings as they were before the last change: reference level, "
            "attenuation, span, limit lines and the rest"));
     m_undoSettingsAction->setEnabled(false);
+    m_analyzerSettingsAction =
+        analyzerMenu->addAction(tr("&Analyzer settings…"), this, &MainWindow::showAnalyzerSettings);
+    m_analyzerSettingsAction->setObjectName(QStringLiteral("actionAnalyzerSettings"));
+    m_setupsAction =
+        analyzerMenu->addAction(tr("Test &set-ups…"), this, &MainWindow::openSetupLibrary);
     m_setupsAction->setObjectName(QStringLiteral("actionTestSetups"));
-    auto* viewMenu = menuBar()->addMenu(tr("&View"));
-    viewMenu->addAction(m_logFrequencyAction);
+    analyzerMenu->addSeparator();
+    analyzerMenu->addAction(screen);
+    analyzerMenu->addAction(reset);
+    analyzerMenu->addSeparator();
+    analyzerMenu->addAction(m_pluginManagerAction);
+
     // The marker keys of an analyzer's front panel.
-    auto* markers = viewMenu->addMenu(tr("&Markers"));
+    auto* markers = menuBar()->addMenu(tr("&Markers"));
     markers->setObjectName(QStringLiteral("menuMarkers"));
     const auto markerKey =
         [this,
@@ -1046,6 +1067,12 @@ void MainWindow::createMenus()
         m_markerNotes.clear();
         m_plot->clearUserMarkers();
     });
+
+    // How the graph and the window look; the panels are added with the docks.
+    auto* viewMenu = menuBar()->addMenu(tr("&View"));
+    viewMenu->setObjectName(QStringLiteral("menuView"));
+    viewMenu->addAction(m_logFrequencyAction);
+    viewMenu->addAction(m_autoScaleAction);
     auto* radioBands = viewMenu->addAction(tr("&Radio bands"));
     radioBands->setObjectName(QStringLiteral("actionRadioBands"));
     radioBands->setCheckable(true);
@@ -1058,7 +1085,6 @@ void MainWindow::createMenus()
         m_plot->setRadioBandsVisible(on);
         QSettings{}.setValue(QStringLiteral("view/radioBands"), on);
     });
-    viewMenu->addAction(m_autoScaleAction);
     // Light or dark: as Windows is, or chosen here, for screenshots in light
     // while Windows stays dark, say.
     auto* appearance = viewMenu->addMenu(tr("&Appearance"));
@@ -1083,8 +1109,6 @@ void MainWindow::createMenus()
     viewMenu->addSeparator();
 
     auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));
-    toolsMenu->addAction(m_reconnectAtStartAction);
-    toolsMenu->addSeparator();
     auto* scripting = toolsMenu->addAction(tr("&Scripting interface"));
     scripting->setObjectName(QStringLiteral("actionScripting"));
     scripting->setCheckable(true);
@@ -1165,9 +1189,13 @@ void MainWindow::createMenus()
         dialog->raise();
         dialog->activateWindow();
     });
-
+    // What reaches outside the window last: the tablet and scripts.
+    for (auto* action : {m_liveViewAction, scripting}) {
+        toolsMenu->removeAction(action);
+    }
     toolsMenu->addSeparator();
-    toolsMenu->addAction(m_pluginManagerAction);
+    toolsMenu->addAction(m_liveViewAction);
+    toolsMenu->addAction(scripting);
 
     auto* helpMenu = menuBar()->addMenu(tr("&Help"));
     helpMenu->addAction(m_findCommandAction);
@@ -1205,10 +1233,8 @@ void MainWindow::createToolBar()
     m_instrumentButton->setObjectName(QStringLiteral("instrumentButton"));
     m_instrumentButton->setPopupMode(QToolButton::MenuButtonPopup);
     auto* instrumentMenu = new QMenu{m_instrumentButton};
-    instrumentMenu->addAction(tr("Instruments…"), this, [this] { m_instrumentDialog->show(); });
-    auto* analyzerSettings = instrumentMenu->addAction(
-        tr("Analyzer settings…"), this, &MainWindow::showAnalyzerSettings);
-    analyzerSettings->setObjectName(QStringLiteral("actionAnalyzerSettings"));
+    instrumentMenu->addAction(m_instrumentsAction);
+    instrumentMenu->addAction(m_analyzerSettingsAction);
     instrumentMenu->addAction(m_disconnectAction);
     m_instrumentButton->setMenu(instrumentMenu);
     toolBar->addWidget(m_instrumentButton);
@@ -1484,10 +1510,10 @@ void MainWindow::syncMarkersToSession()
         m_session.markers.push_back(GraphMarker{
             .number = marker.number,
             .frequency = Hertz{static_cast<std::int64_t>(std::llround(marker.frequency))},
-            .level = m_plot->measuredAmplitudeAt(marker.frequency),
+            .level = m_plot->userMarkerLevel(marker),
             .note = m_markerNotes.value(marker.number).toStdString(),
-            .colour =
-                marker.colour.isValid() ? marker.colour.name().toStdString() : std::string{}});
+            .colour = marker.colour.isValid() ? marker.colour.name().toStdString() : std::string{},
+            .trace = marker.trace.toStdString()});
     }
 }
 
@@ -1504,7 +1530,7 @@ void MainWindow::refreshMarkerTable()
     }
     QVector<MarkersDock::Row> rows;
     for (const auto& marker : m_plot->userMarkers()) {
-        const double level = m_plot->measuredAmplitudeAt(marker.frequency);
+        const double level = m_plot->userMarkerLevel(marker);
         const Hertz frequency{static_cast<std::int64_t>(std::llround(marker.frequency))};
         rows.append(MarkersDock::Row{.number = marker.number,
                                      .frequencyHz = marker.frequency,
@@ -1512,8 +1538,10 @@ void MainWindow::refreshMarkerTable()
                                      .unit = qs(amplitudeUnitKey(unit)),
                                      .marginDb = marginAt(frequency, level),
                                      .note = m_markerNotes.value(marker.number),
-                                     .colour = m_plot->userMarkerColour(marker.number)});
+                                     .colour = m_plot->userMarkerColour(marker.number),
+                                     .trace = marker.trace});
     }
+    m_markersDock->setTraceChoices(m_plot->markerTraces());
     m_markersDock->setRows(rows);
     m_markersDock->selectMarker(m_activeMarker);
 }
@@ -1843,6 +1871,8 @@ void MainWindow::createDocks()
         if (added && !m_live) {
             m_plot->autoScale();
         }
+        // A marker on a reference reads it, or nothing once it is hidden.
+        refreshMarkerTable();
     });
     connect(m_tracesDock, &TracesDock::statusMessage, this, &MainWindow::log);
     connect(m_resultsDock, &ResultsDock::remeasureRequested, this, &MainWindow::verifyFrequencies);
@@ -1900,6 +1930,8 @@ void MainWindow::createDocks()
     connect(m_markersDock, &MarkersDock::activeMarkerChanged, this, [this](int number) {
         m_activeMarker = number;
     });
+    connect(
+        m_markersDock, &MarkersDock::traceChosen, m_plot, &PainterPlotBackend::setUserMarkerTrace);
     connect(m_markersDock, &MarkersDock::colourRequested, this, [this](int number) {
         const QColor colour = QColorDialog::getColor(
             m_plot->userMarkerColour(number), this, tr("Colour of marker %1").arg(number));
@@ -1945,7 +1977,6 @@ void MainWindow::createDocks()
         if (action->menu() != nullptr && action->text() == tr("&View")) {
             action->menu()->addAction(m_bottomStripAction);
             action->menu()->addAction(m_campaignDock->toggleViewAction());
-            action->menu()->addAction(m_settingsAction);
         }
     }
 }
@@ -4675,7 +4706,8 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
             markers.append(PainterPlotBackend::UserMarker{
                 .number = marker.number,
                 .frequency = static_cast<double>(marker.frequency.value()),
-                .colour = QColor::fromString(QString::fromStdString(marker.colour))});
+                .colour = QColor::fromString(QString::fromStdString(marker.colour)),
+                .trace = QString::fromStdString(marker.trace)});
             if (!marker.note.empty()) {
                 m_markerNotes[marker.number] = QString::fromStdString(marker.note);
             }

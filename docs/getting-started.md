@@ -32,7 +32,7 @@ Ctrl+J folds it away.
 
 ## 3. Describe your bench once
 
-**Run ▸ Test set-ups…** opens the set-up library. **New** offers the measurement methods —
+**Analyzer ▸ Test set-ups…** opens the set-up library. **New** offers the measurement methods —
 AC or DC LISN, RF current probe, antenna, TEM cell, near-field probe, or a custom chain — and
 draws the method as a block diagram:
 
@@ -52,10 +52,10 @@ See [Test set-ups](test-setups.md).
 Choose the set-up in the box at the left of the top bar. Its corrections go into the run at
 once. Then, the first time:
 
-1. Connect the analyzer: instrument button ▸ **Instruments…**, pick it (or **Add address…**
+1. Connect the analyzer: *Analyzer ▸ Instruments…* (or the instrument button), pick it (or **Add address…**
    for a LAN instrument such as an R&S FSL at its VXI-11 address), **Connect**, and press
    **Save to set-up**.
-2. Open **Settings…** and set the span, bandwidths, detectors, peak search and dwell for this
+2. Open *Analyzer ▸ Run settings…* (Ctrl+,) and set the span, bandwidths, detectors, peak search and dwell for this
    bench; press **Save to set-up**.
 
 ![Run settings](images/run-settings.png)
@@ -79,7 +79,7 @@ the session keeps a copy of the set-up for its report.
   measure again after it, and both are on screen. **Math…** gives the difference.
 - **One peak again:** select rows in **Results** and **Re-measure selected**, or right-click
   the peak on the spectrum. Only those frequencies are measured, without a new scan.
-- **Limits and corrections of your own:** **Settings…** ▸ limit lines and corrections
+- **Limits and corrections of your own:** *Analyzer ▸ Run settings…* ▸ limit lines and corrections
   ▸ **New…** or **Edit…** opens a table with a live preview.
 
 ![Reference trace and markers](images/analysis.png)
@@ -118,10 +118,18 @@ everyday commands in view and group the rest:
 - *File ▸ Export* -- results as CSV or JSON, the Excel workbook, the trace, the plot image and
   the report template; *File ▸ Compare* -- an earlier session, the worst case of several, a DUT
   off/on comparison.
-- *Run ▸ Trace mode* -- max hold, min hold, average or each sweep, also the one button next to
-  Live; *Run ▸ Live options* -- follow the zoom, the probe tone, catching intermittent
-  emissions; *Run ▸ Bench* -- ambient, noise floor, bench check, cable or attenuator, the
-  analyzer's screenshot.
+- *Run* -- measuring: Live, a scan, a snapshot; *Run ▸ Trace mode* -- max hold, min hold,
+  average or each sweep, also the one button next to Live; *Run ▸ Live options* -- follow the
+  zoom, the probe tone, catching intermittent emissions; *Run ▸ Bench* -- checks of the bench
+  itself: ambient, noise floor, bench check, cable or attenuator.
+- *Analyzer* -- the instrument and how it sweeps: connecting it, the run settings (span,
+  bandwidths, detectors, limits) and undoing a change to them, the analyzer's own settings,
+  the test set-ups, its screenshot, resetting it, and the driver plugins.
+- *Markers* -- the marker keys: peak search, next peak, adding and clearing markers.
+- *View* -- how the graph and the window look: the frequency axis, auto scale, the radio
+  bands, light or dark, and which panels are shown.
+- *Tools* -- the near-field map, the EMC calculator, known emissions, the culprit clock, the
+  live view on a tablet and the scripting interface.
 - Pause and Stop appear while a run is going. A command that needs the analyzer while it is not
   free says why and offers the way out: connect it, or stop Live and go on.
 
@@ -130,7 +138,7 @@ everyday commands in view and group the rest:
 - **The analyzer connects itself.** At start-up PeakEmi connects the analyzer it was connected
   to last time -- or the chosen set-up's -- and says so in the log. If it is not there, the
   log says why, without a dialog; connect it with the instrument button when it is ready.
-  *Tools ▸ Connect the last analyzer at start-up* switches this off.
+  *Analyzer ▸ Connect the last analyzer at start-up* switches this off.
 - **The status bar says what the bench is doing**: the analyzer, whether it is ready, in Live
   or measuring, and the span. A click on it does the next thing: connect, stop Live or the
   run, or open the analyzer's settings.
@@ -151,7 +159,7 @@ everyday commands in view and group the rest:
 - **An empty graph says what to do next**: connect the analyzer, or start Live, with the
   button for it.
 - **A stuck analyzer** -- one that takes the connection but answers nothing -- is cleared by
-  *Connect*, and found by the LAN scan. *Run ▸ Bench ▸ Reset the analyzer…* puts every analyzer
+  *Connect*, and found by the LAN scan. *Analyzer ▸ Reset the analyzer…* puts every analyzer
   setting back to its defaults without switching it off and on.
 - **Light or dark**: PeakEmi follows Windows' app mode, or *View ▸ Appearance* sets it to
   light or dark whatever Windows is; it switches at once and is kept for the next start.

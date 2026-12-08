@@ -1876,6 +1876,28 @@ void WorkflowTest::markersArePlacedFromTheTabAndSavedWithTheSession()
     QCOMPARE(at(1), 200e6);
     QCOMPARE(plot->userMarkerColour(1), QColor(0x00, 0x96, 0x88));
     emit dock->noteEdited(1, QStringLiteral("clock harmonic"));
+
+    // M2 read off a trace measured before: a flat 45 dB reference.
+    Trace before;
+    before.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(430)}, 401);
+    before.amplitudes.assign(401, 45.0);
+    before.label = "Before fix";
+    window.findChild<ui::TracesDock*>()->addReference(before, QStringLiteral("a test"));
+    dock->selectMarker(2);
+    auto* traceMenu = dock->findChild<QMenu*>(QStringLiteral("markerTraceMenu"));
+    QVERIFY(traceMenu != nullptr);
+    emit traceMenu->aboutToShow();
+    QAction* onBefore = nullptr;
+    for (auto* action : traceMenu->actions()) {
+        if (action->text() == QStringLiteral("Before fix")) {
+            onBefore = action;
+        }
+    }
+    QVERIFY(onBefore != nullptr);
+    onBefore->trigger();
+    QCOMPARE(plot->userMarkers().back().trace, QStringLiteral("Before fix"));
+    QCOMPARE(plot->userMarkerLevel(plot->userMarkers().back()), 45.0);
+    QCOMPARE(at(2), 300e6); // where it was
     window.findChild<QAction*>(QStringLiteral("actionSaveSession"))->trigger();
 
     const auto reopened = SessionSerializer::load(path);
@@ -1887,6 +1909,9 @@ void WorkflowTest::markersArePlacedFromTheTabAndSavedWithTheSession()
     QCOMPARE(reopened->markers.front().note, std::string{"clock harmonic"});
     QCOMPARE(reopened->markers.front().colour, std::string{"#009688"});
     QCOMPARE(reopened->markers.back().colour, std::string{});
+    QCOMPARE(reopened->markers.back().trace, std::string{"Before fix"});
+    QCOMPARE(reopened->markers.back().level, 45.0);
+    QCOMPARE(reopened->markers.front().trace, std::string{});
 
     ui::MainWindow again;
     again.openSessionFile(path);
@@ -1895,6 +1920,9 @@ void WorkflowTest::markersArePlacedFromTheTabAndSavedWithTheSession()
     QCOMPARE(againPlot->userMarkers().size(), 2);
     QCOMPARE(againPlot->userMarkerColour(1), QColor(0x00, 0x96, 0x88));
     QCOMPARE(againDock->rowCount(), 2);
+    // The reference came back with the session, and M2 reads it again.
+    QCOMPARE(againPlot->userMarkers().back().trace, QStringLiteral("Before fix"));
+    QCOMPARE(againPlot->userMarkerLevel(againPlot->userMarkers().back()), 45.0);
     auto* table = againDock->findChild<QTableWidget*>(QStringLiteral("markerTable"));
     QVERIFY(table != nullptr);
     bool noted = false;

@@ -90,6 +90,32 @@ constexpr double MinimumSpanHz = 1000.0;
     return 10.0 * magnitude;
 }
 
+/// The level of @p series at the point nearest @p frequency.
+[[nodiscard]] double amplitudeOn(const PlotSeries& series, double frequency)
+{
+    const auto& points = series.points;
+    if (points.isEmpty()) {
+        return std::numeric_limits<double>::quiet_NaN();
+    }
+    const auto found = std::lower_bound(
+        points.begin(), points.end(), frequency, [](const QPointF& point, double value) {
+            return point.x() < value;
+        });
+    if (found == points.end()) {
+        return points.back().y();
+    }
+    if (found == points.begin()) {
+        return found->y();
+    }
+    const auto before = std::prev(found);
+    return frequency - before->x() < found->x() - frequency ? before->y() : found->y();
+}
+
+[[nodiscard]] bool isLimit(const PlotSeries& series)
+{
+    return series.role == PlotRole::Limit || series.role == PlotRole::LimitAverage;
+}
+
 } // namespace
 
 PainterPlotBackend::PainterPlotBackend(QWidget* parent) : QWidget{parent}
@@ -291,28 +317,83 @@ const PlotSeries* PainterPlotBackend::measurement() const
 double PainterPlotBackend::measuredAmplitudeAt(double frequency) const
 {
     const auto* series = measurement();
-    if (series == nullptr) {
-        return std::numeric_limits<double>::quiet_NaN();
-    }
-    const auto& points = series->points;
-    const auto found = std::lower_bound(
-        points.begin(), points.end(), frequency, [](const QPointF& point, double value) {
-            return point.x() < value;
-        });
-    if (found == points.end()) {
-        return points.back().y();
-    }
-    if (found == points.begin()) {
-        return found->y();
-    }
-    const auto before = std::prev(found);
-    return frequency - before->x() < found->x() - frequency ? before->y() : found->y();
+    return series == nullptr ? std::numeric_limits<double>::quiet_NaN()
+                             : amplitudeOn(*series, frequency);
 }
 
-double PainterPlotBackend::peakNear(const Layout& layout, double x, double pixels) const
+const PlotSeries* PainterPlotBackend::traceNamed(const QString& trace) const
+{
+    if (trace.isEmpty()) {
+        return measurement();
+    }
+    for (const auto* series : allSeries(false)) {
+        if (series->visible && !series->points.isEmpty() && !isLimit(*series) &&
+            series->label == trace)
+        {
+            return series;
+        }
+    }
+    return nullptr;
+}
+
+QStringList PainterPlotBackend::markerTraces() const
+{
+    QStringList names;
+    const auto* measured = measurement();
+    for (const auto* series : allSeries(false)) {
+        if (series == measured || isLimit(*series) || !series->visible ||
+            series->points.isEmpty() || series->style == PlotStyle::Points ||
+            series->label.isEmpty() || names.contains(series->label))
+        {
+            continue;
+        }
+        names.append(series->label);
+    }
+    return names;
+}
+
+QString PainterPlotBackend::traceNear(const Layout& layout, QPointF position) const
+{
+    constexpr double ClosePixels = 10.0;
+    const double frequency = fromX(layout, position.x());
+    QString nearest;
+    double distance = ClosePixels;
+    const auto consider = [&](const PlotSeries* series, const QString& name) {
+        if (series == nullptr) {
+            return;
+        }
+        const double level = amplitudeOn(*series, frequency);
+        if (!std::isfinite(level)) {
+            return;
+        }
+        const double away = std::abs(toY(layout, level) - position.y());
+        if (away < distance) {
+            distance = away;
+            nearest = name;
+        }
+    };
+    // The measurement first: a reference has to be closer to win.
+    consider(measurement(), QString{});
+    for (const auto& name : markerTraces()) {
+        consider(traceNamed(name), name);
+    }
+    return nearest;
+}
+
+double PainterPlotBackend::userMarkerLevel(const UserMarker& marker) const
+{
+    const auto* series = traceNamed(marker.trace);
+    return series == nullptr ? std::numeric_limits<double>::quiet_NaN()
+                             : amplitudeOn(*series, marker.frequency);
+}
+
+double PainterPlotBackend::peakNear(const Layout& layout,
+                                    double x,
+                                    double pixels,
+                                    const QString& trace) const
 {
     const double centre = fromX(layout, x);
-    const auto* series = measurement();
+    const auto* series = traceNamed(trace);
     if (series == nullptr) {
         return centre;
     }
@@ -330,17 +411,22 @@ double PainterPlotBackend::peakNear(const Layout& layout, double x, double pixel
     return best;
 }
 
-void PainterPlotBackend::placeUserMarker(int number, double frequency)
+void PainterPlotBackend::placeUserMarker(int number,
+                                         double frequency,
+                                         const std::optional<QString>& trace)
 {
-    // A marker that moves keeps its colour.
+    // A marker that moves keeps its colour, and its trace unless given one.
     QColor colour;
+    QString on;
     for (const auto& marker : m_userMarkers) {
         if (marker.number == number) {
             colour = marker.colour;
+            on = marker.trace;
         }
     }
     m_userMarkers.removeIf([number](const UserMarker& marker) { return marker.number == number; });
-    m_userMarkers.append(UserMarker{.number = number, .frequency = frequency, .colour = colour});
+    m_userMarkers.append(UserMarker{
+        .number = number, .frequency = frequency, .colour = colour, .trace = trace.value_or(on)});
     std::sort(m_userMarkers.begin(), m_userMarkers.end(), [](const auto& a, const auto& b) {
         return a.number < b.number;
     });
@@ -348,7 +434,7 @@ void PainterPlotBackend::placeUserMarker(int number, double frequency)
     emit userMarkersChanged();
 }
 
-int PainterPlotBackend::addUserMarker(double frequency)
+int PainterPlotBackend::addUserMarker(double frequency, const QString& trace)
 {
     for (int number = 1; number <= MaximumUserMarkers; ++number) {
         const bool used =
@@ -356,7 +442,7 @@ int PainterPlotBackend::addUserMarker(double frequency)
                 return marker.number == number;
             });
         if (!used) {
-            placeUserMarker(number, frequency);
+            placeUserMarker(number, frequency, trace);
             return number;
         }
     }
@@ -394,6 +480,18 @@ void PainterPlotBackend::setUserMarkerColour(int number, const QColor& colour)
     }
 }
 
+void PainterPlotBackend::setUserMarkerTrace(int number, const QString& trace)
+{
+    for (auto& marker : m_userMarkers) {
+        if (marker.number == number && marker.trace != trace) {
+            marker.trace = trace;
+            update();
+            emit userMarkersChanged();
+            return;
+        }
+    }
+}
+
 QColor PainterPlotBackend::userMarkerColour(int number) const
 {
     for (const auto& marker : m_userMarkers) {
@@ -408,7 +506,7 @@ int PainterPlotBackend::userMarkerAt(const Layout& layout, QPointF position) con
 {
     constexpr double GrabPixels = 10.0;
     for (const auto& marker : m_userMarkers) {
-        const double level = measuredAmplitudeAt(marker.frequency);
+        const double level = userMarkerLevel(marker);
         if (!std::isfinite(level)) {
             continue;
         }
@@ -420,10 +518,10 @@ int PainterPlotBackend::userMarkerAt(const Layout& layout, QPointF position) con
     return 0;
 }
 
-QVector<QPointF> PainterPlotBackend::peaksInView() const
+QVector<QPointF> PainterPlotBackend::peaksInView(const QString& trace) const
 {
     QVector<QPointF> peaks;
-    const auto* series = measurement();
+    const auto* series = traceNamed(trace);
     if (series == nullptr) {
         return peaks;
     }
@@ -461,7 +559,14 @@ QVector<QPointF> PainterPlotBackend::peaksInView() const
 
 void PainterPlotBackend::peakSearch(int number)
 {
-    const auto peaks = peaksInView();
+    // On the trace the marker reads, the measurement for a new one.
+    QString trace;
+    for (const auto& marker : m_userMarkers) {
+        if (marker.number == number) {
+            trace = marker.trace;
+        }
+    }
+    const auto peaks = peaksInView(trace);
     if (peaks.isEmpty()) {
         return;
     }
@@ -483,8 +588,8 @@ void PainterPlotBackend::nextPeak(PeakStep step, int number)
         return;
     }
     const double frequency = current->frequency;
-    const double level = measuredAmplitudeAt(frequency);
-    const auto peaks = peaksInView();
+    const double level = userMarkerLevel(*current);
+    const auto peaks = peaksInView(current->trace);
     std::optional<QPointF> chosen;
     for (const auto& peak : peaks) {
         switch (step) {
@@ -1485,13 +1590,18 @@ void PainterPlotBackend::drawUserMarkers(QPainter& painter, const Layout& layout
     // markers above the display, so it never covers the trace.
     QStringList readout;
     for (const auto& marker : m_userMarkers) {
-        const double level = measuredAmplitudeAt(marker.frequency);
+        const double level = userMarkerLevel(marker);
         const QPointF position{toX(layout, marker.frequency), toY(layout, level)};
         const auto label = QStringLiteral("M%1").arg(marker.number);
-        readout << QStringLiteral("%1 %2   %3 %4")
-                       .arg(label, frequencyText(marker.frequency))
-                       .arg(level, 0, 'f', 1)
-                       .arg(m_amplitudeLabel);
+        // A marker on a reference says which, as the readout's key.
+        const auto key =
+            marker.trace.isEmpty() ? label : QStringLiteral("%1 (%2)").arg(label, marker.trace);
+        readout << QStringLiteral("%1 %2   %3")
+                       .arg(key, frequencyText(marker.frequency))
+                       .arg(
+                           std::isfinite(level)
+                               ? QStringLiteral("%1 %2").arg(level, 0, 'f', 1).arg(m_amplitudeLabel)
+                               : QStringLiteral("–"));
         if (!std::isfinite(level) || !layout.plotArea.contains(position)) {
             continue;
         }
@@ -1512,8 +1622,7 @@ void PainterPlotBackend::drawUserMarkers(QPainter& painter, const Layout& layout
     if (m_userMarkers.size() >= 2) {
         const auto& first = m_userMarkers.front();
         const auto& second = m_userMarkers.back();
-        const double delta =
-            measuredAmplitudeAt(second.frequency) - measuredAmplitudeAt(first.frequency);
+        const double delta = userMarkerLevel(second) - userMarkerLevel(first);
         readout << QStringLiteral("M%1−M%2 %3   %4%5 dB")
                        .arg(second.number)
                        .arg(first.number)
@@ -1535,10 +1644,12 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
         QWidget::contextMenuEvent(event);
         return;
     }
-    // Snap to the highest point of the measurement close to the click, so a
-    // marker lands on the peak and not on the slope next to it.
-    const double frequency = peakNear(layout, event->pos().x(), 8.0);
-    const bool measured = measurement() != nullptr;
+    // Snap to the highest point close to the click of the trace clicked on --
+    // the measurement, or a reference drawn there -- so a marker lands on the
+    // peak and not on the slope next to it.
+    const QString clickedTrace = traceNear(layout, event->pos());
+    const double frequency = peakNear(layout, event->pos().x(), 8.0, clickedTrace);
+    const bool measured = traceNamed(clickedTrace) != nullptr;
 
     QMenu menu{this};
     const int lineIndex = referenceLineAt(layout, event->pos());
@@ -1573,18 +1684,35 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     addLabel->setToolTip(tr("A note on the graph, kept with the session and printed in its "
                             "report; drag it to move it"));
     menu.addSeparator();
-    auto* marker1 = menu.addAction(tr("Marker 1 on this peak"));
-    auto* marker2 = menu.addAction(tr("Marker 2 on this peak"));
-    auto* addMarker = menu.addAction(tr("Add a marker on this peak"));
+    const QString onTrace = clickedTrace.isEmpty() ? QString{} : tr(" of %1").arg(clickedTrace);
+    auto* marker1 = menu.addAction(tr("Marker 1 on this peak%1").arg(onTrace));
+    auto* marker2 = menu.addAction(tr("Marker 2 on this peak%1").arg(onTrace));
+    auto* addMarker = menu.addAction(tr("Add a marker on this peak%1").arg(onTrace));
     addMarker->setToolTip(tr("The next free marker, M1 to M6; drag it along the trace, and "
                              "read it in the Markers tab"));
     addMarker->setEnabled(measured && m_userMarkers.size() < MaximumUserMarkers);
     const int nearMarker = userMarkerAt(layout, event->pos());
     QAction* removeMarker = nullptr;
     QAction* colourMarker = nullptr;
+    QVector<QAction*> traceChoices;
     if (nearMarker > 0) {
         removeMarker = menu.addAction(tr("Remove marker %1").arg(nearMarker));
         colourMarker = menu.addAction(tr("Colour of marker %1…").arg(nearMarker));
+        // Which trace it reads: the measurement or one measured before.
+        QString current;
+        for (const auto& marker : m_userMarkers) {
+            if (marker.number == nearMarker) {
+                current = marker.trace;
+            }
+        }
+        auto* traces = menu.addMenu(tr("Marker %1 on trace").arg(nearMarker));
+        for (const auto& name : QStringList{QString{}} + markerTraces()) {
+            auto* choice = traces->addAction(name.isEmpty() ? tr("Measurement") : name);
+            choice->setData(name);
+            choice->setCheckable(true);
+            choice->setChecked(name == current);
+            traceChoices.append(choice);
+        }
     }
     auto* clear = menu.addAction(tr("Clear markers"));
     marker1->setEnabled(measured);
@@ -1663,8 +1791,10 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
         m_labels.removeAt(labelIndex);
         update();
         emit labelsChanged(m_labels);
+    } else if (chosen != nullptr && traceChoices.contains(chosen)) {
+        setUserMarkerTrace(nearMarker, chosen->data().toString());
     } else if (chosen == addMarker) {
-        (void)addUserMarker(frequency);
+        (void)addUserMarker(frequency, clickedTrace);
     } else if (chosen != nullptr && chosen == colourMarker) {
         const QColor colour = QColorDialog::getColor(
             userMarkerColour(nearMarker), this, tr("Colour of marker %1").arg(nearMarker));
@@ -1674,9 +1804,9 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     } else if (chosen != nullptr && chosen == removeMarker) {
         removeUserMarker(nearMarker);
     } else if (chosen == marker1) {
-        placeUserMarker(1, frequency);
+        placeUserMarker(1, frequency, clickedTrace);
     } else if (chosen == marker2) {
-        placeUserMarker(2, frequency);
+        placeUserMarker(2, frequency, clickedTrace);
     } else if (chosen == clear) {
         clearUserMarkers();
     } else if (chosen == harmonics) {

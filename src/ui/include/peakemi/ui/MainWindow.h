@@ -421,6 +421,8 @@ private:
     bool m_closingForUpdate{false};
     QAction* m_aboutQtAction{nullptr};
     QAction* m_setupsAction{nullptr};
+    QAction* m_instrumentsAction{nullptr};
+    QAction* m_analyzerSettingsAction{nullptr};
 
     QToolButton* m_instrumentStatus{nullptr};
     /// The connect in progress is the one made at start-up: it fails quietly.

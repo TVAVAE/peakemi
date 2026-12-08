@@ -102,7 +102,7 @@ namespace {
                                    .level = 41.0,
                                    .note = "clock",
                                    .colour = "#e53935"},
-                       GraphMarker{.number = 2, .frequency = megahertz(96)}};
+                       GraphMarker{.number = 2, .frequency = megahertz(96), .trace = "Before fix"}};
     session.snapshots = {LiveSnapshot{.takenAt = std::chrono::system_clock::now(),
                                       .comment = "cable moved to the left",
                                       .sweep = trace,

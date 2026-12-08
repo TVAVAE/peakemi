@@ -20,7 +20,7 @@ A complete, working example ships in
 **Plugins run with your full user privileges.** PeakEmi therefore never imports
 a plugin you have not explicitly approved (NFR-EXT-1):
 
-* approve a file in **Run → Manage driver plugins…**;
+* approve a file in **Analyzer → Manage driver plugins…**;
 * approval covers *that file's contents*, recorded as a SHA-256 hash. Editing an
   approved plugin withdraws the approval until you approve it again;
 * PeakEmi never downloads or installs plugins by itself.

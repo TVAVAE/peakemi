@@ -75,12 +75,15 @@ struct GraphMarker
     double level{std::numeric_limits<double>::quiet_NaN()}; ///< NaN: nothing measured there
     std::string note;
     std::string colour; ///< "#rrggbb" as drawn; empty for the theme's marker colour
+    /// The trace it reads, by name: a reference, an earlier sweep; empty for
+    /// the measurement.
+    std::string trace;
 
     friend bool operator==(const GraphMarker& a, const GraphMarker& b)
     {
         const bool sameLevel = a.level == b.level || (std::isnan(a.level) && std::isnan(b.level));
         return a.number == b.number && a.frequency == b.frequency && sameLevel &&
-               a.note == b.note && a.colour == b.colour;
+               a.note == b.note && a.colour == b.colour && a.trace == b.trace;
     }
 };
 

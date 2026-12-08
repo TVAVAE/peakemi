@@ -68,24 +68,29 @@ public:
     /// cleared: reference traces and the results of trace math.
     void setOverlaySeries(const QVector<PlotSeries>& overlays);
 
-    /// A marker the user placed, read off the measurement at its frequency.
+    /// A marker the user placed, read off its trace at its frequency.
     struct UserMarker
     {
         int number{1};
         double frequency{0.0};
         /// Drawn in; invalid for the theme's marker colour.
         QColor colour{};
+        /// The name of the trace it reads, as the legend shows it -- a
+        /// reference, an earlier sweep; empty for the measurement.
+        QString trace{};
     };
 
-    /// Put marker @p number (1 or 2) at the highest point of the measurement
-    /// within a few pixels of @p frequency, as an analyzer's peak search does.
-    void placeUserMarker(int number, double frequency);
+    /// Put marker @p number at @p frequency, on the trace named @p trace when
+    /// one is given, else on the trace it was on (the measurement for a new one).
+    void placeUserMarker(int number,
+                         double frequency,
+                         const std::optional<QString>& trace = std::nullopt);
     void clearUserMarkers();
     /// How many markers the graph takes, M1 to M6.
     static constexpr int MaximumUserMarkers = 6;
     /// A marker at @p frequency with the lowest free number; that number, or
     /// 0 when every one is in use.
-    int addUserMarker(double frequency);
+    int addUserMarker(double frequency, const QString& trace = {});
     void removeUserMarker(int number);
     /// The markers a saved session had; says nothing back.
     void setUserMarkers(const QVector<UserMarker>& markers);
@@ -94,6 +99,14 @@ public:
     void setUserMarkerColour(int number, const QColor& colour);
     /// The colour marker @p number is drawn in now.
     [[nodiscard]] QColor userMarkerColour(int number) const;
+    /// Marker @p number read off the trace named @p trace from now on, at the
+    /// same frequency; empty puts it back on the measurement.
+    void setUserMarkerTrace(int number, const QString& trace);
+    /// What @p marker reads on its trace; NaN when that trace is not shown.
+    [[nodiscard]] double userMarkerLevel(const UserMarker& marker) const;
+    /// The traces a marker can be put on besides the measurement: the
+    /// references and other curves shown, by name, limits left out.
+    [[nodiscard]] QStringList markerTraces() const;
 
     /// The analyzer's marker keys, on the measurement in view. Peak search
     /// puts marker @p number on the highest peak; the next peak moves it to
@@ -107,8 +120,9 @@ public:
     };
     void peakSearch(int number = 1);
     void nextPeak(PeakStep step, int number = 1);
-    /// The peaks of the measurement in view, by frequency: (frequency, level).
-    [[nodiscard]] QVector<QPointF> peaksInView() const;
+    /// The peaks in view of the trace named @p trace, or of the measurement,
+    /// by frequency: (frequency, level).
+    [[nodiscard]] QVector<QPointF> peaksInView(const QString& trace = {}) const;
 
     /// The frequencies at the graph's left and right edges.
     [[nodiscard]] std::pair<double, double> frequencyView() const
@@ -253,11 +267,19 @@ private:
     [[nodiscard]] int userMarkerAt(const Layout& layout, QPointF position) const;
     /// The measurement: the trace series, or else the first line series.
     [[nodiscard]] const PlotSeries* measurement() const;
+    /// The trace named @p trace, shown and with points; the measurement for
+    /// an empty name; nullptr when there is no such trace on the graph.
+    [[nodiscard]] const PlotSeries* traceNamed(const QString& trace) const;
+    /// The name of the trace drawn closest to @p position, within a few
+    /// pixels of it: empty for the measurement, or when none is that close.
+    [[nodiscard]] QString traceNear(const Layout& layout, QPointF position) const;
     /// The overlays and the series; overlays first when drawing, so the
     /// measurement stays on top, and last in the legend.
     [[nodiscard]] std::vector<const PlotSeries*> allSeries(bool overlaysFirst) const;
-    /// Frequency of the measurement's highest point within @p pixels of @p x.
-    [[nodiscard]] double peakNear(const Layout& layout, double x, double pixels) const;
+    /// Frequency of the highest point of @p trace (empty: the measurement)
+    /// within @p pixels of @p x.
+    [[nodiscard]] double
+    peakNear(const Layout& layout, double x, double pixels, const QString& trace = {}) const;
 
     void zoomFrequency(double factor, double anchorFrequency);
 

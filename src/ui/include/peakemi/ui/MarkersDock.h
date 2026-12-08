@@ -3,10 +3,12 @@
 #include <QColor>
 #include <QDockWidget>
 #include <QString>
+#include <QStringList>
 #include <QVector>
 
 #include <optional>
 
+class QMenu;
 class QTableWidget;
 class QPushButton;
 
@@ -30,6 +32,8 @@ public:
         std::optional<double> marginDb;
         QString note;
         QColor colour; ///< as the marker is drawn
+        /// The trace it reads, by name; empty for the measurement.
+        QString trace;
     };
 
     explicit MarkersDock(QWidget* parent = nullptr);
@@ -40,6 +44,9 @@ public:
     [[nodiscard]] int rowCount() const;
     /// Select marker @p number, as the one the peak keys move.
     void selectMarker(int number);
+    /// The traces a marker can be put on besides the measurement, by name:
+    /// the references, earlier sweeps.
+    void setTraceChoices(const QStringList& traces);
 
 signals:
     void frequencyEdited(int number, double frequencyHz);
@@ -56,15 +63,23 @@ signals:
     void activeMarkerChanged(int number);
     /// The user asked to choose marker @p number's colour.
     void colourRequested(int number);
+    /// Marker @p number is to read the trace named @p trace; empty for the
+    /// measurement.
+    void traceChosen(int number, const QString& trace);
 
 private:
     void onCellChanged(int row, int column);
+    /// The traces to choose from for the selected marker, its own ticked.
+    void fillTraceMenu();
     [[nodiscard]] int selectedNumber() const;
 
     QTableWidget* m_table{nullptr};
     QPushButton* m_remove{nullptr};
     QPushButton* m_clear{nullptr};
     QPushButton* m_colour{nullptr};
+    QPushButton* m_trace{nullptr};
+    QMenu* m_traceMenu{nullptr};
+    QStringList m_traceChoices;
     QVector<QPushButton*> m_peakButtons;
     QVector<Row> m_rows;
     bool m_filling{false};

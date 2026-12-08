@@ -61,6 +61,7 @@
 #include <cmath>
 #include <exception>
 #include <functional>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -526,6 +527,22 @@ try {
     emit markers->noteEdited(1, QStringLiteral("DC-DC, gone with the ferrite"));
     emit markers->noteEdited(2, QStringLiteral("clock harmonic"));
     plot->setUserMarkerColour(2, QColor{0x00, 0x96, 0x88});
+    // M4 on the reference: what the ferrite took out, read before the fix.
+    std::optional<QPointF> taken;
+    for (const auto& peak : plot->peaksInView(QString::fromStdString(before.label))) {
+        if (peak.x() > 150e6 && peak.x() < 260e6 && (!taken || peak.y() > taken->y())) {
+            taken = peak;
+        }
+    }
+    if (taken) {
+        if (const int number =
+                plot->addUserMarker(taken->x(), QString::fromStdString(before.label));
+            number > 0)
+        {
+            plot->setUserMarkerColour(number, QColor{0xE6, 0x51, 0x00});
+            emit markers->noteEdited(number, QStringLiteral("before the ferrite"));
+        }
+    }
     markers->raise();
     QCoreApplication::processEvents(QEventLoop::AllEvents, 100);
     ok = save(window.grab(),

@@ -6,6 +6,7 @@
 #include <QHeaderView>
 #include <QIcon>
 #include <QKeySequence>
+#include <QMenu>
 #include <QPixmap>
 #include <QPushButton>
 #include <QShortcut>
@@ -22,6 +23,7 @@ namespace {
 enum Column : std::uint8_t
 {
     Name,
+    Trace,
     Frequency,
     Level,
     DeltaM1,
@@ -49,6 +51,7 @@ MarkersDock::MarkersDock(QWidget* parent) : QDockWidget{tr("Markers"), parent}
     m_table = new QTableWidget{0, ColumnCount, content};
     m_table->setObjectName(QStringLiteral("markerTable"));
     m_table->setHorizontalHeaderLabels({tr("Marker"),
+                                        tr("Trace"),
                                         tr("Frequency [MHz]"),
                                         tr("Level"),
                                         tr("Δ to M1 [dB]"),
@@ -58,7 +61,7 @@ MarkersDock::MarkersDock(QWidget* parent) : QDockWidget{tr("Markers"), parent}
     m_table->horizontalHeader()->setStretchLastSection(true);
     // Every column but the note as wide as its header or its widest value.
     m_table->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_table->horizontalHeader()->setSectionResizeMode(5, QHeaderView::Stretch);
+    m_table->horizontalHeader()->setSectionResizeMode(Note, QHeaderView::Stretch);
     m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
     m_table->setSelectionMode(QAbstractItemView::SingleSelection);
     m_table->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed |
@@ -101,10 +104,26 @@ MarkersDock::MarkersDock(QWidget* parent) : QDockWidget{tr("Markers"), parent}
         }
     });
     buttons->addWidget(m_colour);
-    // Double-clicking a marker's name chooses its colour.
+    // The trace a marker reads: the measurement, or one measured before.
+    m_trace = new QPushButton{tr("On trace"), content};
+    m_trace->setObjectName(QStringLiteral("markerTrace"));
+    m_trace->setToolTip(tr("Put the selected marker on a reference or an earlier sweep instead of "
+                           "the measurement; or double-click its trace"));
+    m_traceMenu = new QMenu{m_trace};
+    m_traceMenu->setObjectName(QStringLiteral("markerTraceMenu"));
+    connect(m_traceMenu, &QMenu::aboutToShow, this, &MarkersDock::fillTraceMenu);
+    m_trace->setMenu(m_traceMenu);
+    buttons->addWidget(m_trace);
+    // Double-clicking a marker's name chooses its colour, its trace the trace.
     connect(m_table, &QTableWidget::cellDoubleClicked, this, [this](int row, int column) {
-        if (column == Name && row >= 0 && row < m_rows.size()) {
+        if (row < 0 || row >= m_rows.size()) {
+            return;
+        }
+        if (column == Name) {
             emit colourRequested(m_rows[row].number);
+        } else if (column == Trace) {
+            const QRect cell = m_table->visualRect(m_table->model()->index(row, column));
+            m_traceMenu->popup(m_table->viewport()->mapToGlobal(cell.bottomLeft()));
         }
     });
     buttons->addSpacing(12);
@@ -169,6 +188,40 @@ void MarkersDock::selectMarker(int number)
     }
 }
 
+void MarkersDock::setTraceChoices(const QStringList& traces)
+{
+    m_traceChoices = traces;
+}
+
+void MarkersDock::fillTraceMenu()
+{
+    m_traceMenu->clear();
+    const int number = selectedNumber();
+    if (number <= 0) {
+        return;
+    }
+    QString current;
+    for (const auto& row : m_rows) {
+        if (row.number == number) {
+            current = row.trace;
+        }
+    }
+    QStringList choices = m_traceChoices;
+    // A trace no longer shown stays listed while a marker is on it.
+    if (!current.isEmpty() && !choices.contains(current)) {
+        choices.append(current);
+    }
+    choices.prepend(QString{});
+    for (const auto& name : std::as_const(choices)) {
+        auto* action = m_traceMenu->addAction(name.isEmpty() ? tr("Measurement") : name);
+        action->setCheckable(true);
+        action->setChecked(name == current);
+        connect(action, &QAction::triggered, this, [this, number, name] {
+            emit traceChosen(number, name);
+        });
+    }
+}
+
 int MarkersDock::rowCount() const
 {
     return m_table->rowCount();
@@ -217,6 +270,7 @@ void MarkersDock::setRows(const QVector<Row>& rows)
         QPixmap swatch{12, 12};
         swatch.fill(row.colour.isValid() ? row.colour : QColor{Qt::transparent});
         m_table->item(i, Name)->setIcon(QIcon{swatch});
+        set(Trace, row.trace.isEmpty() ? tr("Measurement") : row.trace, false);
         set(Frequency, QString::number(row.frequencyHz / 1e6, 'f', 4), true);
         set(Level,
             measured ? QStringLiteral("%1 %2").arg(row.level, 0, 'f', 1).arg(row.unit)
@@ -237,6 +291,7 @@ void MarkersDock::setRows(const QVector<Row>& rows)
     m_remove->setEnabled(!rows.isEmpty());
     m_clear->setEnabled(!rows.isEmpty());
     m_colour->setEnabled(!rows.isEmpty());
+    m_trace->setEnabled(!rows.isEmpty());
 }
 
 void MarkersDock::onCellChanged(int row, int column)

@@ -71,6 +71,7 @@ private slots:
     void malformedTraceCsvIsRefused();
     void verifyOnlyRunsSkipTheScan();
     void plotMarkersReadTheMeasurement();
+    void aMarkerReadsAnEarlierTrace();
     void remeasuredPointsReplaceTheirPredecessors();
     void referencesBecomeColouredOverlays();
     void editorRoundTripsALimitAndACorrection();
@@ -274,6 +275,67 @@ void AnalysisTest::plotMarkersReadTheMeasurement()
     QCOMPARE(plot.userMarkers().size(), 2);
     plot.clearUserMarkers();
     QVERIFY(plot.userMarkers().isEmpty());
+}
+
+void AnalysisTest::aMarkerReadsAnEarlierTrace()
+{
+    ui::PainterPlotBackend plot;
+    plot.resize(800, 400);
+    // The measurement peaks at 70 MHz; the reference measured before the fix
+    // at 90 MHz, and higher.
+    ui::PlotSeries trace;
+    trace.id = QStringLiteral("trace:live");
+    trace.label = QStringLiteral("Live");
+    trace.role = ui::PlotRole::Trace;
+    ui::PlotSeries before;
+    before.id = QStringLiteral("reference:0");
+    before.label = QStringLiteral("Before fix");
+    ui::PlotSeries limit;
+    limit.id = QStringLiteral("limit");
+    limit.label = QStringLiteral("Class B");
+    limit.role = ui::PlotRole::Limit;
+    for (int i = 0; i <= 100; ++i) {
+        const double frequency = 30e6 + i * 1e6;
+        trace.points.append(QPointF{frequency, i == 40 ? 60.0 : 20.0});
+        before.points.append(QPointF{frequency, i == 60 ? 75.0 : 25.0});
+        limit.points.append(QPointF{frequency, 40.0});
+    }
+    plot.setSeries(trace);
+    plot.setSeries(limit);
+    plot.setOverlaySeries({before});
+    plot.setFrequencyRange(FrequencyRange{megahertz(30), megahertz(130)});
+
+    // The reference can be chosen, the limit cannot.
+    QCOMPARE(plot.markerTraces(), QStringList{QStringLiteral("Before fix")});
+
+    const int number = plot.addUserMarker(90e6, QStringLiteral("Before fix"));
+    QCOMPARE(number, 1);
+    QCOMPARE(plot.userMarkers().front().trace, QStringLiteral("Before fix"));
+    QCOMPARE(plot.userMarkerLevel(plot.userMarkers().front()), 75.0);
+
+    // The peak keys search the marker's own trace.
+    plot.placeUserMarker(1, 50e6);
+    QCOMPARE(plot.userMarkers().front().trace, QStringLiteral("Before fix")); // kept
+    plot.peakSearch(1);
+    QCOMPARE(plot.userMarkers().front().frequency, 90e6);
+    const auto peaks = plot.peaksInView(QStringLiteral("Before fix"));
+    QCOMPARE(peaks.size(), 1);
+    QCOMPARE(peaks.front().x(), 90e6);
+
+    // Back on the measurement, it reads that at the same frequency.
+    QSignalSpy changed{&plot, &ui::PainterPlotBackend::userMarkersChanged};
+    plot.setUserMarkerTrace(1, {});
+    QCOMPARE(changed.count(), 1);
+    QCOMPARE(plot.userMarkerLevel(plot.userMarkers().front()), 20.0);
+    plot.peakSearch(1);
+    QCOMPARE(plot.userMarkers().front().frequency, 70e6);
+
+    // A reference taken off the graph leaves its marker reading nothing,
+    // never another trace.
+    plot.setUserMarkerTrace(1, QStringLiteral("Before fix"));
+    plot.setOverlaySeries({});
+    QVERIFY(std::isnan(plot.userMarkerLevel(plot.userMarkers().front())));
+    QVERIFY(!plot.renderToImage(QSize{800, 400}).isNull());
 }
 
 void AnalysisTest::remeasuredPointsReplaceTheirPredecessors()

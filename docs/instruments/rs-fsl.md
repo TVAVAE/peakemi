@@ -33,7 +33,7 @@ still does not answer, press **LOCAL** on the analyzer, or switch it off and on.
 
 ### Starting from its defaults
 
-*Run ▸ Bench ▸ Reset the analyzer…* puts every setting back to the FSL's defaults (`*RST`):
+*Analyzer ▸ Reset the analyzer…* puts every setting back to the FSL's defaults (`*RST`):
 what was set on its front panel, the reference level and attenuation, markers, and an
 **OVLD** left from an earlier signal. It is what switching it off and on does to the
 settings, in a few seconds. PeakEmi then sets it up for remote control again, as on connect;

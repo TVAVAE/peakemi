@@ -55,7 +55,7 @@ near-field probe, a custom chain or no set-up offers them all. PeakEmi starts on
 chosen last, ready but not yet connected.
 
 A set-up learns its analyzer and its run settings from the main window: connect the analyzer,
-or adjust **Settings…**, and press **Save to set-up** in that dialog. The library shows what a
+or adjust *Analyzer ▸ Run settings…*, and press **Save to set-up** in that dialog. The library shows what a
 set-up will do when it is chosen.
 
 ## Starting a session on a bench
@@ -70,7 +70,7 @@ starts** to stop asking. The question is skipped while the library is empty.
 
 ## Where they are kept
 
-**Run ▸ Test set-ups…** opens the library. Each set-up is one `.peakemi-setup.json` file in
+**Analyzer ▸ Test set-ups…** opens the library. Each set-up is one `.peakemi-setup.json` file in
 the library folder, which is PeakEmi's own data folder unless you choose another with
 **Change folder…**. Point it at a shared drive and the whole lab works from one list of
 benches. **Export…** and **Import…** move single set-ups between libraries; an import never

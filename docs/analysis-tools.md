@@ -132,14 +132,28 @@ the ferrite*.
 * **Colour…**, or a double-click on a marker's name, chooses the colour it is drawn in; so
   does **Colour of marker N…** when right-clicking it on the graph. A marker keeps its colour
   as it moves, and the colour is saved with the session and shown in the report's table.
+* **On trace**, or a double-click on a marker's trace, puts the selected marker on a trace
+  measured before -- a reference, the max hold before a fix, a session added to the view --
+  instead of the measurement. It stays at its frequency and reads that trace from then on; the
+  peak keys search that trace too.
+
+### Markers on an earlier trace
+
+A marker is not tied to the live trace. Right-click a reference where it is drawn and **Add a
+marker on this peak of …** puts the marker on that trace's peak; right-click a marker for
+**Marker N on trace**, to move it to another trace or back to the measurement. The Trace column
+of the Markers tab says which trace each one reads, and the readout above the graph names the
+trace after the marker: *M2 (Before fix)*. A marker whose reference is hidden or removed reads
+nothing until it is shown again. The trace is saved with the session, and the report's Markers
+table has a Trace column.
 
 In Live the levels and margins follow every sweep. The markers and their notes are saved with
 the session, and the report lists them in a **Markers** table under the spectrum.
 
 ### Marker keys
 
-*View ▸ Markers* works the way an analyzer's marker keys do, on the measurement in view and on
-the marker selected in the Markers tab (marker 1 until another is chosen):
+The *Markers* menu works the way an analyzer's marker keys do, on the trace the marker reads
+-- the measurement, unless it was put on an earlier one -- and on the marker selected in the Markers tab (marker 1 until another is chosen):
 **Peak search** (P) puts it on the highest peak, **Next peak** (N) on the next lower one,
 **Next peak left** and **right** (Ctrl+Left, Ctrl+Right) on the nearest peak either side, and
 **Marker 2 to peak** (Shift+P) puts the second marker on the highest. A peak counts when it stands
@@ -325,7 +339,7 @@ worked. *Show the comparison* opens it again; *Stop comparing* removes it.
 
 ## The analyzer's own screen
 
-*Run ▸ Bench ▸ Analyzer screenshot* asks the connected analyzer for its screen -- with its own markers,
+*Analyzer ▸ Analyzer screenshot* asks the connected analyzer for its screen -- with its own markers,
 settings and readouts -- shows it beside the spectrum, keeps it with the session and prints it
 in the report. The R&S FSL makes a PNG hardcopy to a file in its user folder, which PeakEmi reads
 back and deletes; this is written from the FSL operating manual and still to be tried on an

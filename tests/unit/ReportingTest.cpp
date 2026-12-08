@@ -160,7 +160,8 @@ void ReportingTest::pdfReportIsWritten()
                                           .level = 42.0,
                                           .note = "clock harmonic",
                                           .colour = "#009688"});
-    session.markers.push_back(GraphMarker{.number = 2, .frequency = megahertz(300)});
+    session.markers.push_back(
+        GraphMarker{.number = 2, .frequency = megahertz(300), .trace = "Before fix"});
     // Two Live observations, one with the graph, make a timeline with a fix.
     QByteArray png;
     QBuffer buffer{&png};
