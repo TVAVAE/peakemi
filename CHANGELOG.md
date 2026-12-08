@@ -19,9 +19,11 @@ kept ready to offer upstream; they stay for the history.
   name, or *Colour of marker N…* on the graph. The marker keeps it as it moves; it is saved
   with the session and shown beside the marker in the report.
 - **Markers on an earlier trace**: a marker can read a reference -- the max hold before a fix,
-  a session added to the view -- instead of the measurement. *On trace* in the Markers tab, a
-  double-click on its trace, or a right-click on the reference on the graph; the peak keys then
-  search that trace. The trace is saved with the session and listed in the report's Markers
+  a session added to the view -- instead of the measurement. *New markers go on* in the Markers
+  tab chooses the trace for new markers, shown in its colour and marked with a diamond in the
+  graph's legend; a session of references alone, without a measurement, takes its first
+  reference. *On trace* moves a marker to another trace, and the graph's right-click menu has
+  *Add a marker on* each trace shown; the peak keys search the marker's own trace. The trace is saved with the session and listed in the report's Markers
   table.
 
 ### Changed

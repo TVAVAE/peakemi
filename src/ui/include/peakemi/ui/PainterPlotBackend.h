@@ -90,7 +90,8 @@ public:
     static constexpr int MaximumUserMarkers = 6;
     /// A marker at @p frequency with the lowest free number; that number, or
     /// 0 when every one is in use.
-    int addUserMarker(double frequency, const QString& trace = {});
+    /// On the trace named @p trace, or on the marker trace without one.
+    int addUserMarker(double frequency, const std::optional<QString>& trace = std::nullopt);
     void removeUserMarker(int number);
     /// The markers a saved session had; says nothing back.
     void setUserMarkers(const QVector<UserMarker>& markers);
@@ -107,6 +108,25 @@ public:
     /// The traces a marker can be put on besides the measurement: the
     /// references and other curves shown, by name, limits left out.
     [[nodiscard]] QStringList markerTraces() const;
+
+    /// A trace a marker can read, as it is offered to choose from.
+    struct TraceChoice
+    {
+        QString name;  ///< as markers keep it; empty for the measurement
+        QString label; ///< as the legend shows it
+        QColor colour; ///< as it is drawn
+    };
+
+    /// Every trace a marker can read: the measurement first, when there is
+    /// one, then the references shown.
+    [[nodiscard]] QVector<TraceChoice> traceChoices() const;
+    /// The trace new markers go on, and that the peak keys search for a
+    /// marker not placed yet; empty for the measurement.
+    void setMarkerTrace(const QString& trace);
+    /// The trace new markers go on now: the one chosen while it is shown,
+    /// else the measurement, else the first trace shown -- a session of
+    /// references alone has no measurement.
+    [[nodiscard]] QString markerTrace() const;
 
     /// The analyzer's marker keys, on the measurement in view. Peak search
     /// puts marker @p number on the highest peak; the next peak moves it to
@@ -193,6 +213,8 @@ signals:
     void labelsChanged(const QVector<PlotLabel>& labels);
     /// A marker was placed, moved or removed by the user or a marker key.
     void userMarkersChanged();
+    /// Another trace was chosen for new markers.
+    void markerTraceChanged();
     void viewChanged();
     /// A display or frequency line was added, moved, renamed or removed on the graph.
     void referenceLinesChanged(const QVector<peakemi::ui::PlotReferenceLine>& lines);
@@ -271,8 +293,8 @@ private:
     /// an empty name; nullptr when there is no such trace on the graph.
     [[nodiscard]] const PlotSeries* traceNamed(const QString& trace) const;
     /// The name of the trace drawn closest to @p position, within a few
-    /// pixels of it: empty for the measurement, or when none is that close.
-    [[nodiscard]] QString traceNear(const Layout& layout, QPointF position) const;
+    /// pixels of it -- empty for the measurement -- or none when none is.
+    [[nodiscard]] std::optional<QString> traceNear(const Layout& layout, QPointF position) const;
     /// The overlays and the series; overlays first when drawing, so the
     /// measurement stays on top, and last in the legend.
     [[nodiscard]] std::vector<const PlotSeries*> allSeries(bool overlaysFirst) const;
@@ -289,6 +311,8 @@ private:
     PlotVerdict m_verdict;
     QVector<PlotSeries> m_overlays;
     QVector<UserMarker> m_userMarkers;
+    /// The trace chosen for new markers; empty for the measurement.
+    QString m_markerTrace;
     std::optional<double> m_harmonics;
     bool m_radioBands{false};
     bool m_overload{false};

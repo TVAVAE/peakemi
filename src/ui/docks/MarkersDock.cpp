@@ -2,6 +2,8 @@
 
 #include <QAbstractItemView>
 #include <QApplication>
+#include <QComboBox>
+#include <QLabel>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QIcon>
@@ -47,6 +49,24 @@ MarkersDock::MarkersDock(QWidget* parent) : QDockWidget{tr("Markers"), parent}
     auto* content = new QWidget{this};
     auto* layout = new QVBoxLayout{content};
     layout->setContentsMargins(6, 6, 6, 6);
+
+    // The trace new markers go on, in its colour: the measurement, or one
+    // measured before -- a session of references alone has no measurement.
+    auto* onRow = new QHBoxLayout;
+    auto* onLabel = new QLabel{tr("New markers go on"), content};
+    m_markerTrace = new QComboBox{content};
+    m_markerTrace->setObjectName(QStringLiteral("markerTraceChoice"));
+    m_markerTrace->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    m_markerTrace->setToolTip(tr("The trace Add, Mark the highest peaks and the peak keys put a new "
+                                 "marker on; it is marked with a diamond in the graph's legend"));
+    onLabel->setBuddy(m_markerTrace);
+    onRow->addWidget(onLabel);
+    onRow->addWidget(m_markerTrace);
+    onRow->addStretch(1);
+    layout->addLayout(onRow);
+    connect(m_markerTrace, &QComboBox::activated, this, [this](int index) {
+        emit markerTraceChosen(m_markerTrace->itemData(index).toString());
+    });
 
     m_table = new QTableWidget{0, ColumnCount, content};
     m_table->setObjectName(QStringLiteral("markerTable"));
@@ -188,9 +208,43 @@ void MarkersDock::selectMarker(int number)
     }
 }
 
-void MarkersDock::setTraceChoices(const QStringList& traces)
+namespace {
+
+[[nodiscard]] QIcon swatchIcon(const QColor& colour)
 {
-    m_traceChoices = traces;
+    QPixmap swatch{12, 12};
+    swatch.fill(colour.isValid() ? colour : QColor{Qt::transparent});
+    return QIcon{swatch};
+}
+
+} // namespace
+
+void MarkersDock::setTraceChoices(const QVector<TraceChoice>& choices, const QString& markerTrace)
+{
+    // Filled again only when something changed, so a sweep in Live does not
+    // close the list while it is open.
+    bool same = choices.size() == m_traceChoices.size();
+    for (int i = 0; same && i < choices.size(); ++i) {
+        same = choices[i].name == m_traceChoices[i].name &&
+               choices[i].label == m_traceChoices[i].label &&
+               choices[i].colour == m_traceChoices[i].colour;
+    }
+    if (!same) {
+        m_traceChoices = choices;
+        const QSignalBlocker blocker{m_markerTrace};
+        m_markerTrace->clear();
+        for (const auto& choice : choices) {
+            m_markerTrace->addItem(swatchIcon(choice.colour), choice.label, choice.name);
+        }
+        if (choices.isEmpty()) {
+            m_markerTrace->addItem(tr("No trace shown"));
+        }
+    }
+    m_markerTrace->setEnabled(!choices.isEmpty());
+    if (const int index = m_markerTrace->findData(markerTrace); index >= 0) {
+        const QSignalBlocker blocker{m_markerTrace};
+        m_markerTrace->setCurrentIndex(index);
+    }
 }
 
 void MarkersDock::fillTraceMenu()
@@ -206,17 +260,22 @@ void MarkersDock::fillTraceMenu()
             current = row.trace;
         }
     }
-    QStringList choices = m_traceChoices;
+    auto choices = m_traceChoices;
     // A trace no longer shown stays listed while a marker is on it.
-    if (!current.isEmpty() && !choices.contains(current)) {
-        choices.append(current);
+    if (std::none_of(choices.begin(), choices.end(), [&current](const TraceChoice& choice) {
+            return choice.name == current;
+        }))
+    {
+        choices.append(TraceChoice{
+            .name = current,
+            .label = current.isEmpty() ? tr("Measurement") : tr("%1 (not shown)").arg(current),
+            .colour = {}});
     }
-    choices.prepend(QString{});
-    for (const auto& name : std::as_const(choices)) {
-        auto* action = m_traceMenu->addAction(name.isEmpty() ? tr("Measurement") : name);
+    for (const auto& choice : std::as_const(choices)) {
+        auto* action = m_traceMenu->addAction(swatchIcon(choice.colour), choice.label);
         action->setCheckable(true);
-        action->setChecked(name == current);
-        connect(action, &QAction::triggered, this, [this, number, name] {
+        action->setChecked(choice.name == current);
+        connect(action, &QAction::triggered, this, [this, number, name = choice.name] {
             emit traceChosen(number, name);
         });
     }
@@ -270,7 +329,17 @@ void MarkersDock::setRows(const QVector<Row>& rows)
         QPixmap swatch{12, 12};
         swatch.fill(row.colour.isValid() ? row.colour : QColor{Qt::transparent});
         m_table->item(i, Name)->setIcon(QIcon{swatch});
-        set(Trace, row.trace.isEmpty() ? tr("Measurement") : row.trace, false);
+        // The trace by its legend name, in its colour.
+        QString traceLabel = row.trace.isEmpty() ? tr("Measurement") : row.trace;
+        QColor traceColour;
+        for (const auto& choice : m_traceChoices) {
+            if (choice.name == row.trace) {
+                traceLabel = choice.label;
+                traceColour = choice.colour;
+            }
+        }
+        set(Trace, traceLabel, false);
+        m_table->item(i, Trace)->setIcon(swatchIcon(traceColour));
         set(Frequency, QString::number(row.frequencyHz / 1e6, 'f', 4), true);
         set(Level,
             measured ? QStringLiteral("%1 %2").arg(row.level, 0, 'f', 1).arg(row.unit)

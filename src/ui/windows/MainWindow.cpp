@@ -1541,7 +1541,12 @@ void MainWindow::refreshMarkerTable()
                                      .colour = m_plot->userMarkerColour(marker.number),
                                      .trace = marker.trace});
     }
-    m_markersDock->setTraceChoices(m_plot->markerTraces());
+    QVector<MarkersDock::TraceChoice> choices;
+    for (const auto& choice : m_plot->traceChoices()) {
+        choices.append(MarkersDock::TraceChoice{
+            .name = choice.name, .label = choice.label, .colour = choice.colour});
+    }
+    m_markersDock->setTraceChoices(choices, m_plot->markerTrace());
     m_markersDock->setRows(rows);
     m_markersDock->selectMarker(m_activeMarker);
 }
@@ -1571,7 +1576,10 @@ void MainWindow::addMarkerAtNextPeak()
         log(tr("All six markers are in use: remove one first."));
         return;
     }
-    auto peaks = m_plot->peaksInView();
+    // On the trace markers go on, which a session of references alone has
+    // as one of them.
+    const QString trace = m_plot->markerTrace();
+    auto peaks = m_plot->peaksInView(trace);
     std::sort(peaks.begin(), peaks.end(), [](const QPointF& a, const QPointF& b) {
         return a.y() > b.y();
     });
@@ -1587,7 +1595,7 @@ void MainWindow::addMarkerAtNextPeak()
         if (marked) {
             continue;
         }
-        if (const int number = m_plot->addUserMarker(peak.x()); number > 0) {
+        if (const int number = m_plot->addUserMarker(peak.x(), trace); number > 0) {
             m_activeMarker = number;
             refreshMarkerTable();
         }
@@ -1598,7 +1606,8 @@ void MainWindow::addMarkerAtNextPeak()
 
 void MainWindow::markHighestPeaks()
 {
-    auto peaks = m_plot->peaksInView();
+    const QString trace = m_plot->markerTrace();
+    auto peaks = m_plot->peaksInView(trace);
     if (peaks.isEmpty()) {
         log(tr("No peaks in view to mark."));
         return;
@@ -1613,8 +1622,10 @@ void MainWindow::markHighestPeaks()
     QVector<PainterPlotBackend::UserMarker> markers;
     for (int i = 0; i < peaks.size() && i < PainterPlotBackend::MaximumUserMarkers; ++i) {
         // A marker number keeps the colour it was given.
-        markers.append(PainterPlotBackend::UserMarker{
-            .number = i + 1, .frequency = peaks[i].x(), .colour = previousColours.value(i + 1)});
+        markers.append(PainterPlotBackend::UserMarker{.number = i + 1,
+                                                      .frequency = peaks[i].x(),
+                                                      .colour = previousColours.value(i + 1),
+                                                      .trace = trace});
     }
     m_markerNotes.clear();
     m_plot->setUserMarkers(markers);
@@ -1932,6 +1943,11 @@ void MainWindow::createDocks()
     });
     connect(
         m_markersDock, &MarkersDock::traceChosen, m_plot, &PainterPlotBackend::setUserMarkerTrace);
+    connect(m_markersDock,
+            &MarkersDock::markerTraceChosen,
+            m_plot,
+            &PainterPlotBackend::setMarkerTrace);
+    connect(m_plot, &PainterPlotBackend::markerTraceChanged, this, &MainWindow::refreshMarkerTable);
     connect(m_markersDock, &MarkersDock::colourRequested, this, [this](int number) {
         const QColor colour = QColorDialog::getColor(
             m_plot->userMarkerColour(number), this, tr("Colour of marker %1").arg(number));

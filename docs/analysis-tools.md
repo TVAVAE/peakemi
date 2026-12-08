@@ -139,9 +139,15 @@ the ferrite*.
 
 ### Markers on an earlier trace
 
-A marker is not tied to the live trace. Right-click a reference where it is drawn and **Add a
-marker on this peak of …** puts the marker on that trace's peak; right-click a marker for
-**Marker N on trace**, to move it to another trace or back to the measurement. The Trace column
+A marker is not tied to the live trace. **New markers go on**, above the table in the Markers
+tab, says which trace **Add at the next peak**, **Mark the highest peaks** and the peak keys put
+a new marker on: the measurement, or any reference shown, each in its colour. The graph's legend
+marks that trace with a diamond. A session of references alone -- kept to compare power supplies,
+say -- has no measurement, so its first reference shown is taken until another is chosen.
+
+On the graph, right-click near a reference for **Add a marker on this peak of …**, or choose the
+trace from **Add a marker on**; right-click a marker for **Marker N on trace**, to move it to
+another trace or back to the measurement. The Trace column
 of the Markers tab says which trace each one reads, and the readout above the graph names the
 trace after the marker: *M2 (Before fix)*. A marker whose reference is hidden or removed reads
 nothing until it is shown again. The trace is saved with the session, and the report's Markers

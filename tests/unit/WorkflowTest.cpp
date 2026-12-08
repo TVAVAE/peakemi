@@ -181,6 +181,7 @@ private slots:
     void theWaterfallStacksSweeps();
     void markerKeysStepFromPeakToPeak();
     void markersArePlacedFromTheTabAndSavedWithTheSession();
+    void markersGoOnReferencesWhenThereIsNoMeasurement();
     void aSnapshotKeepsTheGraphWithAComment();
     void theAppearanceIsChosenInTheViewMenu();
     void theWholeTestPlanRunsTestByTest();
@@ -1933,6 +1934,74 @@ void WorkflowTest::markersArePlacedFromTheTabAndSavedWithTheSession()
         }
     }
     QVERIFY(noted);
+}
+
+void WorkflowTest::markersGoOnReferencesWhenThereIsNoMeasurement()
+{
+    // A session of references alone, as one kept to compare power supplies:
+    // no measurement of its own, a hidden reference and two shown.
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("references.json"));
+    auto session = Session::createNew("test");
+    const auto reference = [](const char* label, double peakAt, double height, bool visible) {
+        ReferenceTrace kept;
+        kept.trace.axis = FrequencyAxis::linear(FrequencyRange{megahertz(30), megahertz(430)}, 401);
+        kept.trace.amplitudes.assign(401, 20.0);
+        kept.trace.amplitudes[static_cast<std::size_t>((peakAt - 30e6) / 1e6)] = height;
+        kept.trace.label = label;
+        kept.source = "a test";
+        kept.visible = visible;
+        return kept;
+    };
+    session.references = {reference("Base", 100e6, 30.0, false),
+                          reference("CLAF PSU", 150e6, 50.0, true),
+                          reference("Meanwell PSU", 250e6, 60.0, true)};
+    QVERIFY(SessionSerializer::save(session, path).has_value());
+
+    ui::MainWindow window;
+    window.openSessionFile(path);
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    auto* dock = window.findChild<ui::MarkersDock*>();
+    auto* choice = dock->findChild<QComboBox*>(QStringLiteral("markerTraceChoice"));
+    QVERIFY(plot != nullptr && dock != nullptr && choice != nullptr);
+    plot->setFrequencyRange(FrequencyRange{megahertz(30), megahertz(430)});
+
+    // The shown references are offered, the first of them taken.
+    QCOMPARE(choice->count(), 2);
+    QVERIFY(choice->isEnabled());
+    QCOMPARE(choice->currentText(), QStringLiteral("CLAF PSU"));
+    QCOMPARE(plot->markerTrace(), QStringLiteral("CLAF PSU"));
+
+    // Add puts a marker on its peak.
+    dock->findChild<QPushButton*>(QStringLiteral("markerAdd"))->click();
+    QCOMPARE(plot->userMarkers().size(), 1);
+    QCOMPARE(plot->userMarkers().front().trace, QStringLiteral("CLAF PSU"));
+    QCOMPARE(plot->userMarkers().front().frequency, 150e6);
+    QCOMPARE(plot->userMarkerLevel(plot->userMarkers().front()), 50.0);
+
+    // Chosen in the tab, the other reference takes the next one.
+    choice->setCurrentIndex(1);
+    emit choice->activated(1);
+    QCOMPARE(plot->markerTrace(), QStringLiteral("Meanwell PSU"));
+    dock->findChild<QPushButton*>(QStringLiteral("markerAdd"))->click();
+    QCOMPARE(plot->userMarkers().size(), 2);
+    QCOMPARE(plot->userMarkers().back().trace, QStringLiteral("Meanwell PSU"));
+    QCOMPARE(plot->userMarkers().back().frequency, 250e6);
+
+    // The table names each marker's trace.
+    auto* table = dock->findChild<QTableWidget*>(QStringLiteral("markerTable"));
+    QCOMPARE(table->item(0, 1)->text(), QStringLiteral("CLAF PSU"));
+    QCOMPARE(table->item(1, 1)->text(), QStringLiteral("Meanwell PSU"));
+
+    // Mark the highest peaks works on the chosen trace too.
+    dock->findChild<QPushButton*>(QStringLiteral("markerHighest"))->click();
+    QVERIFY(!plot->userMarkers().isEmpty());
+    for (const auto& marker : plot->userMarkers()) {
+        QCOMPARE(marker.trace, QStringLiteral("Meanwell PSU"));
+    }
+    QCOMPARE(plot->userMarkers().front().frequency, 250e6);
 }
 
 void WorkflowTest::aSnapshotKeepsTheGraphWithAComment()

@@ -8,6 +8,7 @@
 
 #include <optional>
 
+class QComboBox;
 class QMenu;
 class QTableWidget;
 class QPushButton;
@@ -36,6 +37,14 @@ public:
         QString trace;
     };
 
+    /// A trace a marker can read.
+    struct TraceChoice
+    {
+        QString name;  ///< as markers keep it; empty for the measurement
+        QString label; ///< as the legend shows it
+        QColor colour; ///< as it is drawn
+    };
+
     explicit MarkersDock(QWidget* parent = nullptr);
 
     /// Shown as they are now; skipped while a cell is being edited, so a
@@ -44,9 +53,9 @@ public:
     [[nodiscard]] int rowCount() const;
     /// Select marker @p number, as the one the peak keys move.
     void selectMarker(int number);
-    /// The traces a marker can be put on besides the measurement, by name:
-    /// the references, earlier sweeps.
-    void setTraceChoices(const QStringList& traces);
+    /// The traces a marker can read -- the measurement, the references --
+    /// and @p markerTrace, the one new markers go on.
+    void setTraceChoices(const QVector<TraceChoice>& choices, const QString& markerTrace);
 
 signals:
     void frequencyEdited(int number, double frequencyHz);
@@ -66,6 +75,9 @@ signals:
     /// Marker @p number is to read the trace named @p trace; empty for the
     /// measurement.
     void traceChosen(int number, const QString& trace);
+    /// New markers, and the peak keys for a marker not placed yet, are to go
+    /// on the trace named @p trace; empty for the measurement.
+    void markerTraceChosen(const QString& trace);
 
 private:
     void onCellChanged(int row, int column);
@@ -79,7 +91,8 @@ private:
     QPushButton* m_colour{nullptr};
     QPushButton* m_trace{nullptr};
     QMenu* m_traceMenu{nullptr};
-    QStringList m_traceChoices;
+    QVector<TraceChoice> m_traceChoices;
+    QComboBox* m_markerTrace{nullptr};
     QVector<QPushButton*> m_peakButtons;
     QVector<Row> m_rows;
     bool m_filling{false};

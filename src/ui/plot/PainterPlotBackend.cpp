@@ -5,6 +5,7 @@
 #include <QColorDialog>
 #include <QContextMenuEvent>
 #include <QFontMetricsF>
+#include <QIcon>
 #include <QInputDialog>
 #include <QKeyEvent>
 #include <QKeySequence>
@@ -13,6 +14,7 @@
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmap>
 #include <QStringList>
 #include <QSvgGenerator>
 #include <QWheelEvent>
@@ -352,11 +354,51 @@ QStringList PainterPlotBackend::markerTraces() const
     return names;
 }
 
-QString PainterPlotBackend::traceNear(const Layout& layout, QPointF position) const
+QVector<PainterPlotBackend::TraceChoice> PainterPlotBackend::traceChoices() const
+{
+    QVector<TraceChoice> choices;
+    if (const auto* measured = measurement(); measured != nullptr) {
+        choices.append(
+            TraceChoice{.name = {},
+                        .label = measured->label.isEmpty() ? tr("Measurement") : measured->label,
+                        .colour = colourFor(measured->role, measured->colour)});
+    }
+    for (const auto& name : markerTraces()) {
+        const auto* series = traceNamed(name);
+        choices.append(TraceChoice{
+            .name = name,
+            .label = name,
+            .colour = series == nullptr ? QColor{} : colourFor(series->role, series->colour)});
+    }
+    return choices;
+}
+
+void PainterPlotBackend::setMarkerTrace(const QString& trace)
+{
+    if (m_markerTrace == trace) {
+        return;
+    }
+    m_markerTrace = trace;
+    update();
+    emit markerTraceChanged();
+}
+
+QString PainterPlotBackend::markerTrace() const
+{
+    if (!m_markerTrace.isEmpty() && traceNamed(m_markerTrace) != nullptr) {
+        return m_markerTrace;
+    }
+    if (measurement() != nullptr) {
+        return {};
+    }
+    return markerTraces().value(0);
+}
+
+std::optional<QString> PainterPlotBackend::traceNear(const Layout& layout, QPointF position) const
 {
     constexpr double ClosePixels = 10.0;
     const double frequency = fromX(layout, position.x());
-    QString nearest;
+    std::optional<QString> nearest;
     double distance = ClosePixels;
     const auto consider = [&](const PlotSeries* series, const QString& name) {
         if (series == nullptr) {
@@ -415,9 +457,10 @@ void PainterPlotBackend::placeUserMarker(int number,
                                          double frequency,
                                          const std::optional<QString>& trace)
 {
-    // A marker that moves keeps its colour, and its trace unless given one.
+    // A marker that moves keeps its colour, and its trace unless given one;
+    // a new one goes on the marker trace.
     QColor colour;
-    QString on;
+    QString on = markerTrace();
     for (const auto& marker : m_userMarkers) {
         if (marker.number == number) {
             colour = marker.colour;
@@ -434,7 +477,7 @@ void PainterPlotBackend::placeUserMarker(int number,
     emit userMarkersChanged();
 }
 
-int PainterPlotBackend::addUserMarker(double frequency, const QString& trace)
+int PainterPlotBackend::addUserMarker(double frequency, const std::optional<QString>& trace)
 {
     for (int number = 1; number <= MaximumUserMarkers; ++number) {
         const bool used =
@@ -559,8 +602,8 @@ QVector<QPointF> PainterPlotBackend::peaksInView(const QString& trace) const
 
 void PainterPlotBackend::peakSearch(int number)
 {
-    // On the trace the marker reads, the measurement for a new one.
-    QString trace;
+    // On the trace the marker reads, the marker trace for a new one.
+    QString trace = markerTrace();
     for (const auto& marker : m_userMarkers) {
         if (marker.number == number) {
             trace = marker.trace;
@@ -1445,11 +1488,18 @@ void PainterPlotBackend::drawLegend(QPainter& painter, const Layout& layout) con
     const auto display = colours();
     const QFontMetricsF metrics{painter.font()};
 
+    // With more than one trace to choose from, the one new markers go on is
+    // marked with a marker's diamond.
+    const PlotSeries* markedTrace =
+        markerTraces().isEmpty() && m_userMarkers.isEmpty() ? nullptr : traceNamed(markerTrace());
+    constexpr double DiamondRoom = 16.0;
     double widest = 0.0;
     for (const auto* entry : allSeries(false)) {
         const auto& series = *entry;
         if (series.visible && !series.label.isEmpty()) {
-            widest = std::max(widest, metrics.horizontalAdvance(series.label));
+            widest = std::max(widest,
+                              metrics.horizontalAdvance(series.label) +
+                                  (entry == markedTrace ? DiamondRoom : 0.0));
         }
     }
     const double height = legendHeight(metrics);
@@ -1482,6 +1532,17 @@ void PainterPlotBackend::drawLegend(QPainter& painter, const Layout& layout) con
         painter.drawLine(QPointF{x, y + rowHeight / 2.0}, QPointF{x + 16.0, y + rowHeight / 2.0});
         painter.setPen(display.text);
         painter.drawText(QPointF{x + 22.0, y + rowHeight * 0.75}, series.label);
+        if (entry == markedTrace) {
+            const QPointF centre{x + 22.0 + metrics.horizontalAdvance(series.label) + 9.0,
+                                 y + rowHeight / 2.0};
+            painter.setPen(QPen{display.marker, 1.4});
+            painter.setBrush(translucent(display.marker, 90));
+            painter.drawPolygon(QPolygonF{{centre + QPointF{0.0, -4.5},
+                                           centre + QPointF{4.5, 0.0},
+                                           centre + QPointF{0.0, 4.5},
+                                           centre + QPointF{-4.5, 0.0}}});
+            painter.setBrush(Qt::NoBrush);
+        }
         y += rowHeight;
     }
 }
@@ -1647,7 +1708,8 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     // Snap to the highest point close to the click of the trace clicked on --
     // the measurement, or a reference drawn there -- so a marker lands on the
     // peak and not on the slope next to it.
-    const QString clickedTrace = traceNear(layout, event->pos());
+    // Away from every trace, the marker trace.
+    const QString clickedTrace = traceNear(layout, event->pos()).value_or(markerTrace());
     const double frequency = peakNear(layout, event->pos().x(), 8.0, clickedTrace);
     const bool measured = traceNamed(clickedTrace) != nullptr;
 
@@ -1691,10 +1753,25 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     addMarker->setToolTip(tr("The next free marker, M1 to M6; drag it along the trace, and "
                              "read it in the Markers tab"));
     addMarker->setEnabled(measured && m_userMarkers.size() < MaximumUserMarkers);
+    // Or on any trace shown, named and in its colour, which then takes the
+    // markers that follow.
+    QVector<QAction*> addOn;
+    const auto choices = traceChoices();
+    if (choices.size() > 1) {
+        auto* on = menu.addMenu(tr("Add a marker on"));
+        on->setEnabled(m_userMarkers.size() < MaximumUserMarkers);
+        for (const auto& choice : choices) {
+            QPixmap swatch{12, 12};
+            swatch.fill(choice.colour.isValid() ? choice.colour : QColor{Qt::transparent});
+            auto* action = on->addAction(QIcon{swatch}, choice.label);
+            action->setData(choice.name);
+            addOn.append(action);
+        }
+    }
     const int nearMarker = userMarkerAt(layout, event->pos());
     QAction* removeMarker = nullptr;
     QAction* colourMarker = nullptr;
-    QVector<QAction*> traceChoices;
+    QVector<QAction*> moveMarkerTo;
     if (nearMarker > 0) {
         removeMarker = menu.addAction(tr("Remove marker %1").arg(nearMarker));
         colourMarker = menu.addAction(tr("Colour of marker %1…").arg(nearMarker));
@@ -1706,12 +1783,12 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
             }
         }
         auto* traces = menu.addMenu(tr("Marker %1 on trace").arg(nearMarker));
-        for (const auto& name : QStringList{QString{}} + markerTraces()) {
-            auto* choice = traces->addAction(name.isEmpty() ? tr("Measurement") : name);
-            choice->setData(name);
-            choice->setCheckable(true);
-            choice->setChecked(name == current);
-            traceChoices.append(choice);
+        for (const auto& choice : traceChoices()) {
+            auto* action = traces->addAction(choice.label);
+            action->setData(choice.name);
+            action->setCheckable(true);
+            action->setChecked(choice.name == current);
+            moveMarkerTo.append(action);
         }
     }
     auto* clear = menu.addAction(tr("Clear markers"));
@@ -1791,8 +1868,12 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
         m_labels.removeAt(labelIndex);
         update();
         emit labelsChanged(m_labels);
-    } else if (chosen != nullptr && traceChoices.contains(chosen)) {
+    } else if (chosen != nullptr && moveMarkerTo.contains(chosen)) {
         setUserMarkerTrace(nearMarker, chosen->data().toString());
+    } else if (chosen != nullptr && addOn.contains(chosen)) {
+        const QString trace = chosen->data().toString();
+        setMarkerTrace(trace);
+        (void)addUserMarker(peakNear(layout, event->pos().x(), 8.0, trace), trace);
     } else if (chosen == addMarker) {
         (void)addUserMarker(frequency, clickedTrace);
     } else if (chosen != nullptr && chosen == colourMarker) {
