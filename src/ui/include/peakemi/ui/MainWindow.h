@@ -11,6 +11,7 @@
 
 #include <QElapsedTimer>
 #include <QMainWindow>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 
@@ -46,6 +47,7 @@ class WaterfallView;
 class CampaignDock;
 class InstrumentDock;
 class LogDock;
+class MarkersDock;
 class PainterPlotBackend;
 class ResultsDock;
 class RunConfigDock;
@@ -269,6 +271,17 @@ private:
     void clickBenchBadge();
     /// Over an empty graph: what to do next, with the button for it.
     void refreshEmptyHint();
+    /// The markers: kept in the session with what they read, shown in the
+    /// Markers tab, and moved by the peak keys.
+    void syncMarkersToSession();
+    void refreshMarkerTable();
+    /// The analyzer's peak keys on the selected marker: 0 peak search, 1 the
+    /// next lower peak, 2 the next peak left, 3 the next peak right.
+    void markerPeakKey(int step);
+    void addMarkerAtNextPeak();
+    void markHighestPeaks();
+    /// How far @p level at @p frequency is under the strictest limit there.
+    [[nodiscard]] std::optional<double> marginAt(Hertz frequency, double level) const;
     /// Run settings changes, one step back at a time (Ctrl+Z).
     void recordSettingsChange();
     void undoSettingsChange();
@@ -402,6 +415,10 @@ private:
     QLabel* m_overloadText{nullptr};
     QTimer* m_recoveryTimer{nullptr};
     QMenu* m_recentMenu{nullptr};
+    MarkersDock* m_markersDock{nullptr};
+    /// The marker the peak keys move: the one selected or placed last.
+    int m_activeMarker{1};
+    QMap<int, QString> m_markerNotes;
     QFrame* m_emptyHint{nullptr};
     QLabel* m_emptyHintText{nullptr};
     QPushButton* m_emptyHintButton{nullptr};

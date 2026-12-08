@@ -19,6 +19,7 @@ peakemi_add_module(ui
         docks/CampaignDock.cpp
         docks/InstrumentDock.cpp
         docks/LogDock.cpp
+        docks/MarkersDock.cpp
         docks/ResultsDock.cpp
         docks/RunConfigDock.cpp
         docks/TracesDock.cpp
@@ -45,6 +46,7 @@ peakemi_add_module(ui
         include/peakemi/ui/IPlotBackend.h
         include/peakemi/ui/InstrumentDock.h
         include/peakemi/ui/LogDock.h
+        include/peakemi/ui/MarkersDock.h
         include/peakemi/ui/MainWindow.h
         include/peakemi/ui/PainterPlotBackend.h
         include/peakemi/ui/PluginManagerDialog.h

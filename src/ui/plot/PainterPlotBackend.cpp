@@ -337,6 +337,57 @@ void PainterPlotBackend::placeUserMarker(int number, double frequency)
         return a.number < b.number;
     });
     update();
+    emit userMarkersChanged();
+}
+
+int PainterPlotBackend::addUserMarker(double frequency)
+{
+    for (int number = 1; number <= MaximumUserMarkers; ++number) {
+        const bool used =
+            std::any_of(m_userMarkers.begin(), m_userMarkers.end(), [number](const auto& marker) {
+                return marker.number == number;
+            });
+        if (!used) {
+            placeUserMarker(number, frequency);
+            return number;
+        }
+    }
+    return 0;
+}
+
+void PainterPlotBackend::removeUserMarker(int number)
+{
+    if (m_userMarkers.removeIf([number](const auto& marker) { return marker.number == number; }) >
+        0)
+    {
+        update();
+        emit userMarkersChanged();
+    }
+}
+
+void PainterPlotBackend::setUserMarkers(const QVector<UserMarker>& markers)
+{
+    m_userMarkers = markers;
+    std::sort(m_userMarkers.begin(), m_userMarkers.end(), [](const auto& a, const auto& b) {
+        return a.number < b.number;
+    });
+    update();
+}
+
+int PainterPlotBackend::userMarkerAt(const Layout& layout, QPointF position) const
+{
+    constexpr double GrabPixels = 10.0;
+    for (const auto& marker : m_userMarkers) {
+        const double level = measuredAmplitudeAt(marker.frequency);
+        if (!std::isfinite(level)) {
+            continue;
+        }
+        const QPointF drawn{toX(layout, marker.frequency), toY(layout, level)};
+        if (QLineF{drawn, position}.length() < GrabPixels) {
+            return marker.number;
+        }
+    }
+    return 0;
 }
 
 QVector<QPointF> PainterPlotBackend::peaksInView() const
@@ -592,8 +643,12 @@ void PainterPlotBackend::drawLabels(QPainter& painter, const Layout& layout) con
 
 void PainterPlotBackend::clearUserMarkers()
 {
+    if (m_userMarkers.isEmpty()) {
+        return;
+    }
     m_userMarkers.clear();
     update();
+    emit userMarkersChanged();
 }
 
 void PainterPlotBackend::setDisplayScheme(std::optional<Scheme> scheme)
@@ -1489,6 +1544,15 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
     menu.addSeparator();
     auto* marker1 = menu.addAction(tr("Marker 1 on this peak"));
     auto* marker2 = menu.addAction(tr("Marker 2 on this peak"));
+    auto* addMarker = menu.addAction(tr("Add a marker on this peak"));
+    addMarker->setToolTip(tr("The next free marker, M1 to M6; drag it along the trace, and "
+                             "read it in the Markers tab"));
+    addMarker->setEnabled(measured && m_userMarkers.size() < MaximumUserMarkers);
+    const int nearMarker = userMarkerAt(layout, event->pos());
+    QAction* removeMarker = nullptr;
+    if (nearMarker > 0) {
+        removeMarker = menu.addAction(tr("Remove marker %1").arg(nearMarker));
+    }
     auto* clear = menu.addAction(tr("Clear markers"));
     marker1->setEnabled(measured);
     marker2->setEnabled(measured);
@@ -1566,6 +1630,10 @@ void PainterPlotBackend::contextMenuEvent(QContextMenuEvent* event)
         m_labels.removeAt(labelIndex);
         update();
         emit labelsChanged(m_labels);
+    } else if (chosen == addMarker) {
+        (void)addUserMarker(frequency);
+    } else if (chosen != nullptr && chosen == removeMarker) {
+        removeUserMarker(nearMarker);
     } else if (chosen == marker1) {
         placeUserMarker(1, frequency);
     } else if (chosen == marker2) {
@@ -1744,6 +1812,13 @@ void PainterPlotBackend::mousePressEvent(QMouseEvent* event)
         return;
     }
 
+    // A marker is moved along the trace by dragging it.
+    if (const int marker = userMarkerAt(layout, event->position()); marker > 0) {
+        m_draggedMarker = marker;
+        setCursor(Qt::SizeHorCursor);
+        return;
+    }
+
     // A display or frequency line is moved by dragging it.
     if (const int line = referenceLineAt(layout, event->position()); line >= 0) {
         m_draggedLine = line;
@@ -1802,6 +1877,16 @@ void PainterPlotBackend::mouseMoveEvent(QMouseEvent* event)
                       10.0) /
                       10.0;
     }
+    if (m_draggedMarker > 0) {
+        const QRectF area = layout.plotArea;
+        const double frequency =
+            fromX(layout, std::clamp(event->position().x(), area.left(), area.right()));
+        for (auto& marker : m_userMarkers) {
+            if (marker.number == m_draggedMarker) {
+                marker.frequency = frequency;
+            }
+        }
+    }
     if (m_draggedLabel >= 0 && m_draggedLabel < static_cast<int>(m_labels.size())) {
         const QRectF area = layout.plotArea;
         const QPointF anchor = event->position() - m_labelGrab;
@@ -1840,6 +1925,12 @@ void PainterPlotBackend::mouseReleaseEvent(QMouseEvent* event)
         m_draggedLine = -1;
         unsetCursor();
         emit referenceLinesChanged(m_referenceLines);
+        return;
+    }
+    if (event->button() == Qt::LeftButton && m_draggedMarker > 0) {
+        m_draggedMarker = 0;
+        unsetCursor();
+        emit userMarkersChanged();
         return;
     }
     if (event->button() == Qt::LeftButton && m_draggedLabel >= 0) {

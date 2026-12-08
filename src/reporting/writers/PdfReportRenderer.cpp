@@ -12,6 +12,7 @@
 #include <QColor>
 #include <QFileInfo>
 #include <QFont>
+#include <QFontMetrics>
 #include <QPageSize>
 #include <QPainter>
 #include <QPdfWriter>
@@ -23,6 +24,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstddef>
+#include <optional>
 
 namespace peakemi::reporting {
 namespace {
@@ -465,6 +467,68 @@ Status PdfReportRenderer::render(const Session& session,
         cursor.text(QObject::tr("Spectrum"), headingFont);
         painter.drawImage(QPoint{cursor.left(), cursor.y()}, scaled);
         cursor.advance(static_cast<double>(scaled.height()) / Resolution * 25.4 + 3.0);
+    }
+
+    // --- The markers on the graph ----------------------------------------------
+    if (!session.markers.empty()) {
+        cursor.advance(3.0);
+        cursor.ensure(LineHeightMm + SmallLineHeightMm * 2);
+        cursor.text(QObject::tr("Markers"), headingFont);
+        const QString unit = session.traces.empty()
+                                 ? qs(amplitudeUnitKey(AmplitudeUnit::dBuV))
+                                 : qs(amplitudeUnitKey(session.traces.back().unit));
+        const std::array<double, 5> markerWeights{0.10, 0.17, 0.15, 0.13, 0.45};
+        const auto markerRow = [&](const std::array<QString, 5>& cells,
+                                   const QColor& background,
+                                   const QFont& font) {
+            cursor.ensure(SmallLineHeightMm);
+            const int rowHeight = toDots(SmallLineHeightMm);
+            int x = cursor.left();
+            painter.setFont(font);
+            for (std::size_t i = 0; i < cells.size(); ++i) {
+                const int cellWidth = static_cast<int>(markerWeights[i] * cursor.width());
+                const QRectF cell{static_cast<double>(x),
+                                  static_cast<double>(cursor.y()),
+                                  static_cast<double>(cellWidth),
+                                  static_cast<double>(rowHeight)};
+                painter.fillRect(cell, background);
+                painter.setPen(QColor{0xCC, 0xCC, 0xCC});
+                painter.drawRect(cell);
+                painter.setPen(Qt::black);
+                const QRectF inner = cell.adjusted(toDots(1.0), 0, -toDots(1.0), 0);
+                painter.drawText(inner,
+                                 Qt::AlignLeft | Qt::AlignVCenter,
+                                 QFontMetrics{font, painter.device()}.elidedText(
+                                     cells[i], Qt::ElideRight, static_cast<int>(inner.width())));
+                x += cellWidth;
+            }
+            cursor.advance(SmallLineHeightMm);
+        };
+        markerRow({QObject::tr("Marker"),
+                   QObject::tr("Frequency [MHz]"),
+                   QObject::tr("Level [%1]").arg(unit),
+                   QObject::tr("Margin [dB]"),
+                   QObject::tr("Note")},
+                  QColor{0xEE, 0xEE, 0xEE},
+                  keyFont);
+        for (const auto& marker : session.markers) {
+            std::optional<double> margin;
+            if (std::isfinite(marker.level)) {
+                for (const auto& limit : session.config.limits) {
+                    if (limit.covers(marker.frequency)) {
+                        const double here = limit.evaluateAt(marker.frequency) - marker.level;
+                        margin = margin ? std::min(*margin, here) : here;
+                    }
+                }
+            }
+            markerRow({QStringLiteral("M%1").arg(marker.number),
+                       number(toMegahertz(marker.frequency), 4),
+                       std::isfinite(marker.level) ? number(marker.level) : QStringLiteral("–"),
+                       margin ? number(*margin, 1) : QStringLiteral("–"),
+                       QString::fromStdString(marker.note)},
+                      margin && *margin < 0.0 ? QColor{0xFF, 0xE0, 0xE0} : QColor{Qt::white},
+                      tableFont);
+        }
     }
 
     // --- The near-field map -----------------------------------------------------

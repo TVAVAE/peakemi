@@ -153,7 +153,12 @@ void ReportingTest::pdfReportIsWritten()
 
     reporting::PdfReportRenderer renderer;
     renderer.setPlotImage(plot);
-    QVERIFY(renderer.render(makeSession(), reportTemplate, path).has_value());
+    auto session = makeSession();
+    // Markers go in a table of their own, one without a level or a note.
+    session.markers.push_back(GraphMarker{
+        .number = 1, .frequency = megahertz(150), .level = 42.0, .note = "clock harmonic"});
+    session.markers.push_back(GraphMarker{.number = 2, .frequency = megahertz(300)});
+    QVERIFY(renderer.render(session, reportTemplate, path).has_value());
 
     QFile file{path};
     QVERIFY(file.open(QIODevice::ReadOnly));

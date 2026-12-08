@@ -9,6 +9,19 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Added
+
+- **Up to six markers, in a Markers tab** next to Results: frequency, level, the difference to
+  M1 and the margin to the limit, following Live sweep by sweep. Type a frequency to move one,
+  or a note to say what it is. Markers are added on the next peak (M), on the six highest peaks
+  at once (Shift+M), from the graph's right-click menu, and dragged along the trace.
+- **The peak keys move the selected marker**: Peak, Next, ◀ and ▶ in the tab, or P, N and
+  Ctrl+Left/Right, work on whichever marker is selected, not only M1.
+- **Markers are saved with the session and listed in the report** with their notes, under the
+  spectrum.
+
 ## [0.15.0] – 2026-12-07
 
 PeakEmi picks up where you left off -- the analyzer reconnects, unsaved work survives a crash --

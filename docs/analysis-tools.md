@@ -102,16 +102,34 @@ Right-click the display near a peak:
 * **Marker 1 / Marker 2 on this peak** puts a marker on the highest point of the
   measurement within a few pixels of the click, so it lands on the peak rather than its
   slope.
-* **Clear markers** removes both.
+* **Add a marker on this peak** adds the next free one, up to six.
+* **Remove marker N** removes the one under the mouse; **Clear markers** removes them all.
 
-The markers' frequency and level, and with two markers their difference in frequency and
-in level, are shown in a strip under the settings bar, where they never cover the trace.
-Markers stay where they are when a new sweep arrives and read the new level.
+A marker can be dragged along the trace. The markers' frequency and level, and with two markers
+their difference in frequency and in level, are shown in a strip under the settings bar, where
+they never cover the trace. Markers stay where they are when a new sweep arrives and read the new
+level.
+
+### The Markers tab
+
+The **Markers** tab, next to Results, lists every marker with its frequency, level, the
+difference to M1 and the margin to the strictest limit line there (red when over). Type a
+frequency to move a marker there, or a note to say what it is -- *clock harmonic*, *gone with
+the ferrite*.
+
+* **Add at the next peak** (M) puts a new marker on the highest peak in view that has none.
+* **Mark the highest peaks** (Shift+M) puts M1–M6 on the six highest peaks in view.
+* **Peak**, **Next**, **◀** and **▶** move the marker selected in the table, as the keys below do.
+* **Remove** (Delete) and **Clear** take them away.
+
+In Live the levels and margins follow every sweep. The markers and their notes are saved with
+the session, and the report lists them in a **Markers** table under the spectrum.
 
 ### Marker keys
 
-*View ▸ Markers* works the way an analyzer's marker keys do, on the measurement in view:
-**Peak search** (P) puts marker 1 on the highest peak, **Next peak** (N) on the next lower one,
+*View ▸ Markers* works the way an analyzer's marker keys do, on the measurement in view and on
+the marker selected in the Markers tab (marker 1 until another is chosen):
+**Peak search** (P) puts it on the highest peak, **Next peak** (N) on the next lower one,
 **Next peak left** and **right** (Ctrl+Left, Ctrl+Right) on the nearest peak either side, and
 **Marker 2 to peak** (Shift+P) puts the second marker on the highest. A peak counts when it stands
 3 dB above the lowest point between it and a higher one, so the noise's ripple is skipped.

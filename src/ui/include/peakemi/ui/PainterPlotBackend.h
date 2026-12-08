@@ -7,6 +7,7 @@
 #include <QWidget>
 
 #include <optional>
+#include <utility>
 #include <vector>
 
 class QColor;
@@ -78,6 +79,14 @@ public:
     /// within a few pixels of @p frequency, as an analyzer's peak search does.
     void placeUserMarker(int number, double frequency);
     void clearUserMarkers();
+    /// How many markers the graph takes, M1 to M6.
+    static constexpr int MaximumUserMarkers = 6;
+    /// A marker at @p frequency with the lowest free number; that number, or
+    /// 0 when every one is in use.
+    int addUserMarker(double frequency);
+    void removeUserMarker(int number);
+    /// The markers a saved session had; says nothing back.
+    void setUserMarkers(const QVector<UserMarker>& markers);
 
     /// The analyzer's marker keys, on the measurement in view. Peak search
     /// puts marker @p number on the highest peak; the next peak moves it to
@@ -93,6 +102,12 @@ public:
     void nextPeak(PeakStep step, int number = 1);
     /// The peaks of the measurement in view, by frequency: (frequency, level).
     [[nodiscard]] QVector<QPointF> peaksInView() const;
+
+    /// The frequencies at the graph's left and right edges.
+    [[nodiscard]] std::pair<double, double> frequencyView() const
+    {
+        return {m_frequencyStart, m_frequencyStop};
+    }
 
     /// Lines at the harmonics of @p fundamental -- 2f, 3f, ... up to the
     /// span's end -- with the level measured at each; none clears them.
@@ -155,6 +170,8 @@ signals:
     void markerActivated(int index);
     /// The labels were added to, edited, moved or removed on the graph.
     void labelsChanged(const QVector<PlotLabel>& labels);
+    /// A marker was placed, moved or removed by the user or a marker key.
+    void userMarkersChanged();
     void viewChanged();
     /// A display or frequency line was added, moved, renamed or removed on the graph.
     void referenceLinesChanged(const QVector<peakemi::ui::PlotReferenceLine>& lines);
@@ -225,6 +242,8 @@ private:
     [[nodiscard]] QRectF labelRect(const Layout& layout, int index) const;
     /// The label under @p position, or -1.
     [[nodiscard]] int labelAt(const Layout& layout, QPointF position) const;
+    /// The number of the user marker drawn at @p position, or 0.
+    [[nodiscard]] int userMarkerAt(const Layout& layout, QPointF position) const;
     /// The measurement: the trace series, or else the first line series.
     [[nodiscard]] const PlotSeries* measurement() const;
     /// The overlays and the series; overlays first when drawing, so the
@@ -249,6 +268,8 @@ private:
     int m_draggedLine{-1};
     /// The label being dragged, and where the drag grabbed it.
     int m_draggedLabel{-1};
+    /// The number of the marker being dragged along the trace, or 0.
+    int m_draggedMarker{0};
     QPointF m_labelGrab;
     std::optional<Scheme> m_scheme;
     QString m_amplitudeLabel{QStringLiteral("dBuV")};

@@ -34,6 +34,7 @@
 #include <peakemi/ui/LiveViewServer.h>
 #include <peakemi/ui/LogDock.h>
 #include <peakemi/ui/MainWindow.h>
+#include <peakemi/ui/MarkersDock.h>
 #include <peakemi/ui/NearFieldDialog.h>
 #include <peakemi/ui/PainterPlotBackend.h>
 #ifdef PEAKEMI_HAVE_AUDIO
@@ -1000,25 +1001,33 @@ void MainWindow::createMenus()
             return item;
         };
     markerKey(tr("Peak search"), QKeySequence{Qt::Key_P}, "actionPeakSearch", [this] {
-        m_plot->peakSearch();
+        markerPeakKey(0);
     });
-    markerKey(tr("Next peak"), QKeySequence{Qt::Key_N}, "actionNextPeak", [this] {
-        m_plot->nextPeak(PainterPlotBackend::PeakStep::Lower);
-    });
+    markerKey(
+        tr("Next peak"), QKeySequence{Qt::Key_N}, "actionNextPeak", [this] { markerPeakKey(1); });
     markerKey(tr("Next peak left"),
               QKeySequence{Qt::CTRL | Qt::Key_Left},
               "actionNextPeakLeft",
-              [this] { m_plot->nextPeak(PainterPlotBackend::PeakStep::Left); });
+              [this] { markerPeakKey(2); });
     markerKey(tr("Next peak right"),
               QKeySequence{Qt::CTRL | Qt::Key_Right},
               "actionNextPeakRight",
-              [this] { m_plot->nextPeak(PainterPlotBackend::PeakStep::Right); });
+              [this] { markerPeakKey(3); });
     markers->addSeparator();
     markerKey(tr("Marker 2 to peak"),
               QKeySequence{Qt::SHIFT | Qt::Key_P},
               "actionPeakSearch2",
               [this] { m_plot->peakSearch(2); });
+    markerKey(tr("Add a marker at the next peak"),
+              QKeySequence{Qt::Key_M},
+              "actionAddMarker",
+              [this] { addMarkerAtNextPeak(); });
+    markerKey(tr("Mark the highest peaks"),
+              QKeySequence{Qt::SHIFT | Qt::Key_M},
+              "actionMarkHighest",
+              [this] { markHighestPeaks(); });
     markerKey(tr("Clear markers"), QKeySequence{}, "actionClearMarkers", [this] {
+        m_markerNotes.clear();
         m_plot->clearUserMarkers();
     });
     auto* radioBands = viewMenu->addAction(tr("&Radio bands"));
@@ -1414,6 +1423,138 @@ void MainWindow::undoSettingsChange()
                : tr("Settings change undone."));
 }
 
+std::optional<double> MainWindow::marginAt(Hertz frequency, double level) const
+{
+    if (!std::isfinite(level)) {
+        return std::nullopt;
+    }
+    std::optional<double> margin;
+    for (const auto& limit : m_session.config.limits) {
+        if (!limit.covers(frequency)) {
+            continue;
+        }
+        const double here = limit.evaluateAt(frequency) - level;
+        margin = margin ? std::min(*margin, here) : here;
+    }
+    return margin;
+}
+
+void MainWindow::syncMarkersToSession()
+{
+    m_session.markers.clear();
+    for (const auto& marker : m_plot->userMarkers()) {
+        m_session.markers.push_back(GraphMarker{
+            .number = marker.number,
+            .frequency = Hertz{static_cast<std::int64_t>(std::llround(marker.frequency))},
+            .level = m_plot->measuredAmplitudeAt(marker.frequency),
+            .note = m_markerNotes.value(marker.number).toStdString()});
+    }
+}
+
+void MainWindow::refreshMarkerTable()
+{
+    if (m_markersDock == nullptr) {
+        return;
+    }
+    AmplitudeUnit unit = AmplitudeUnit::dBuV;
+    if (m_live && m_liveTrace) {
+        unit = m_liveTrace->unit;
+    } else if (!m_session.traces.empty()) {
+        unit = m_session.traces.back().unit;
+    }
+    QVector<MarkersDock::Row> rows;
+    for (const auto& marker : m_plot->userMarkers()) {
+        const double level = m_plot->measuredAmplitudeAt(marker.frequency);
+        const Hertz frequency{static_cast<std::int64_t>(std::llround(marker.frequency))};
+        rows.append(MarkersDock::Row{.number = marker.number,
+                                     .frequencyHz = marker.frequency,
+                                     .level = level,
+                                     .unit = qs(amplitudeUnitKey(unit)),
+                                     .marginDb = marginAt(frequency, level),
+                                     .note = m_markerNotes.value(marker.number)});
+    }
+    m_markersDock->setRows(rows);
+    m_markersDock->selectMarker(m_activeMarker);
+}
+
+void MainWindow::markerPeakKey(int step)
+{
+    const int number = std::clamp(m_activeMarker, 1, PainterPlotBackend::MaximumUserMarkers);
+    switch (step) {
+        case 0:
+            m_plot->peakSearch(number);
+            break;
+        case 1:
+            m_plot->nextPeak(PainterPlotBackend::PeakStep::Lower, number);
+            break;
+        case 2:
+            m_plot->nextPeak(PainterPlotBackend::PeakStep::Left, number);
+            break;
+        default:
+            m_plot->nextPeak(PainterPlotBackend::PeakStep::Right, number);
+            break;
+    }
+}
+
+void MainWindow::addMarkerAtNextPeak()
+{
+    if (m_plot->userMarkers().size() >= PainterPlotBackend::MaximumUserMarkers) {
+        log(tr("All six markers are in use: remove one first."));
+        return;
+    }
+    auto peaks = m_plot->peaksInView();
+    std::sort(peaks.begin(), peaks.end(), [](const QPointF& a, const QPointF& b) {
+        return a.y() > b.y();
+    });
+    // A peak counts as marked when a marker sits within half a percent of
+    // the span in view from it.
+    const auto view = m_plot->frequencyView();
+    const double closeBy = std::abs(view.second - view.first) * 0.005;
+    for (const auto& peak : peaks) {
+        const auto markers = m_plot->userMarkers();
+        const bool marked = std::any_of(markers.begin(), markers.end(), [&](const auto& marker) {
+            return std::abs(marker.frequency - peak.x()) <= closeBy;
+        });
+        if (marked) {
+            continue;
+        }
+        if (const int number = m_plot->addUserMarker(peak.x()); number > 0) {
+            m_activeMarker = number;
+            refreshMarkerTable();
+        }
+        return;
+    }
+    log(tr("No peak in view without a marker."));
+}
+
+void MainWindow::markHighestPeaks()
+{
+    auto peaks = m_plot->peaksInView();
+    if (peaks.isEmpty()) {
+        log(tr("No peaks in view to mark."));
+        return;
+    }
+    std::sort(peaks.begin(), peaks.end(), [](const QPointF& a, const QPointF& b) {
+        return a.y() > b.y();
+    });
+    QVector<PainterPlotBackend::UserMarker> markers;
+    for (int i = 0; i < peaks.size() && i < PainterPlotBackend::MaximumUserMarkers; ++i) {
+        markers.append(PainterPlotBackend::UserMarker{.number = i + 1, .frequency = peaks[i].x()});
+    }
+    m_markerNotes.clear();
+    m_plot->setUserMarkers(markers);
+    m_activeMarker = 1;
+    syncMarkersToSession();
+    refreshMarkerTable();
+    m_dirty = true;
+    updateWindowTitle();
+    if (m_bottomStripAction->isChecked()) {
+        m_markersDock->raise();
+    }
+    log(tr(
+        "Markers on the %n highest peak(s) in view.", nullptr, static_cast<int>(markers.size())));
+}
+
 void MainWindow::refreshEmptyHint()
 {
     if (m_emptyHint == nullptr || m_tracesDock == nullptr) {
@@ -1673,12 +1814,50 @@ void MainWindow::createDocks()
     m_waterfallDock->setWidget(m_waterfall);
     addDockWidget(Qt::BottomDockWidgetArea, m_waterfallDock);
     tabifyDockWidget(m_resultsDock, m_waterfallDock);
+    // The markers on the graph, as a table to read, type into and annotate.
+    m_markersDock = new MarkersDock{this};
+    addDockWidget(Qt::BottomDockWidgetArea, m_markersDock);
+    tabifyDockWidget(m_resultsDock, m_markersDock);
+    connect(m_plot, &PainterPlotBackend::userMarkersChanged, this, [this] {
+        syncMarkersToSession();
+        refreshMarkerTable();
+        m_dirty = true;
+        updateWindowTitle();
+    });
+    connect(m_markersDock, &MarkersDock::frequencyEdited, this, [this](int number, double hertz) {
+        m_activeMarker = number;
+        m_plot->placeUserMarker(number, hertz);
+    });
+    connect(m_markersDock, &MarkersDock::noteEdited, this, [this](int number, const QString& note) {
+        m_markerNotes[number] = note;
+        syncMarkersToSession();
+        m_dirty = true;
+        updateWindowTitle();
+    });
+    connect(m_markersDock, &MarkersDock::addRequested, this, &MainWindow::addMarkerAtNextPeak);
+    connect(m_markersDock, &MarkersDock::removeRequested, this, [this](int number) {
+        m_markerNotes.remove(number);
+        m_plot->removeUserMarker(number);
+    });
+    connect(m_markersDock, &MarkersDock::clearRequested, this, [this] {
+        m_markerNotes.clear();
+        m_plot->clearUserMarkers();
+    });
+    connect(m_markersDock, &MarkersDock::peakRequested, this, [this](int number, int step) {
+        m_activeMarker = number;
+        markerPeakKey(step);
+    });
+    connect(m_markersDock, &MarkersDock::markHighestRequested, this, &MainWindow::markHighestPeaks);
+    connect(m_markersDock, &MarkersDock::activeMarkerChanged, this, [this](int number) {
+        m_activeMarker = number;
+    });
     // Results, references, the waterfall and the log share one strip under
     // the spectrum: tabs that stay where they are, and the strip folds away
     // as one.
     for (QDockWidget* dock : {static_cast<QDockWidget*>(m_resultsDock),
                               static_cast<QDockWidget*>(m_tracesDock),
                               m_waterfallDock,
+                              static_cast<QDockWidget*>(m_markersDock),
                               static_cast<QDockWidget*>(m_logDock)})
     {
         embed(dock);
@@ -1696,6 +1875,7 @@ void MainWindow::createDocks()
         for (QDockWidget* dock : {static_cast<QDockWidget*>(m_resultsDock),
                                   static_cast<QDockWidget*>(m_tracesDock),
                                   m_waterfallDock,
+                                  static_cast<QDockWidget*>(m_markersDock),
                                   static_cast<QDockWidget*>(m_logDock)})
         {
             dock->setVisible(shown);
@@ -2009,6 +2189,8 @@ void MainWindow::onTraceAcquired(const TracePtr& trace)
     if (!trace) {
         return;
     }
+    // Once the graph has the sweep, the markers read it.
+    QTimer::singleShot(0, this, [this] { refreshMarkerTable(); });
     if (m_live) {
         // Drawn and gone: a live sweep is not part of the session, though the
         // last one can be kept as a reference.
@@ -4430,6 +4612,20 @@ void MainWindow::showSessionInWindow(Session session, const QString& path)
     m_plot->clearSeries();
     m_plot->setLabels(plotLabels(m_session.labels));
     m_plot->setReferenceLines(plotReferenceLines(m_session.referenceLines));
+    {
+        QVector<PainterPlotBackend::UserMarker> markers;
+        m_markerNotes.clear();
+        for (const auto& marker : m_session.markers) {
+            markers.append(PainterPlotBackend::UserMarker{
+                .number = marker.number,
+                .frequency = static_cast<double>(marker.frequency.value())});
+            if (!marker.note.empty()) {
+                m_markerNotes[marker.number] = QString::fromStdString(marker.note);
+            }
+        }
+        m_plot->setUserMarkers(markers);
+        refreshMarkerTable();
+    }
     if (m_session.ambient) {
         m_plot->setSeries(ambientSeries(*m_session.ambient));
     }
@@ -4559,6 +4755,7 @@ bool MainWindow::saveSession()
     keepLiveTracesForSave();
     m_session.references = m_tracesDock->references();
     m_session.meta.modifiedAt = std::chrono::system_clock::now();
+    syncMarkersToSession();
     if (auto status = SessionSerializer::save(m_session, m_sessionPath); !status) {
         QMessageBox::warning(
             this, tr("Cannot save session"), QString::fromStdString(status.error().message()));
@@ -4752,6 +4949,7 @@ Status MainWindow::writeReport(const QString& path)
     }
 
     reporting::PdfReportRenderer renderer;
+    syncMarkersToSession();
     renderer.setPlotImage(m_plot->renderToImage(QSize{1600, 900}));
     return renderer.render(m_session, reportTemplate, path);
 }
@@ -5959,6 +6157,7 @@ void MainWindow::writeRecovery()
         discardRecovery();
         return;
     }
+    syncMarkersToSession();
     Session kept = m_session;
     kept.references = m_tracesDock->references();
     if (liveWork) {

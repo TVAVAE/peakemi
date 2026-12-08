@@ -9,7 +9,9 @@
 #include <peakemi/core/TestSetup.h>
 #include <peakemi/core/Trace.h>
 
+#include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -64,6 +66,22 @@ struct GraphLabel
     friend bool operator==(const GraphLabel&, const GraphLabel&) = default;
 };
 
+/// A marker put on the graph by hand, M1 to M6: where it is, what the
+/// measurement read there when the session was saved, and a note.
+struct GraphMarker
+{
+    int number{1};
+    Hertz frequency{};
+    double level{std::numeric_limits<double>::quiet_NaN()}; ///< NaN: nothing measured there
+    std::string note;
+
+    friend bool operator==(const GraphMarker& a, const GraphMarker& b)
+    {
+        const bool sameLevel = a.level == b.level || (std::isnan(a.level) && std::isnan(b.level));
+        return a.number == b.number && a.frequency == b.frequency && sameLevel && a.note == b.note;
+    }
+};
+
 /// A complete measurement session: configuration, traces and results (FR-DAT-1).
 /// An earlier run's verified points, kept to compare this one with: before
 /// a fix, say.
@@ -108,6 +126,8 @@ struct Session
     std::vector<ReferenceTrace> references;
     std::vector<MeasurementPoint> results;
     std::vector<GraphLabel> labels;
+    /// The markers on the graph, by number.
+    std::vector<GraphMarker> markers;
     /// Display and frequency lines drawn on the graph and in the report.
     std::vector<ReferenceLine> referenceLines;
     /// A scan with the equipment switched off, to tell its emissions from

@@ -68,8 +68,8 @@ the session keeps a copy of the set-up for its report.
 
 - **Zooming:** drag a box over a region to zoom into it; double-click or Home to see all of
   it again. The mouse wheel zooms in frequency, Shift + drag moves along the band.
-- **Markers:** right-click near a peak for marker 1 or 2; their levels and delta are shown
-  above the spectrum.
+- **Markers:** right-click near a peak for marker 1 or 2, or press M for one on the next peak;
+  the **Markers** tab lists up to six with their level, margin and a note of your own.
 - **Before and after a fix:** in the **Traces** tab, **Keep current** before the change,
   measure again after it, and both are on screen. **Math…** gives the difference.
 - **One peak again:** select rows in **Results** and **Re-measure selected**, or right-click

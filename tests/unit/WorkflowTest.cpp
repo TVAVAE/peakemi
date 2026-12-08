@@ -18,6 +18,7 @@
 #include <peakemi/ui/LiveViewServer.h>
 #include <peakemi/ui/LogDock.h>
 #include <peakemi/ui/MainWindow.h>
+#include <peakemi/ui/MarkersDock.h>
 #include <peakemi/ui/NearFieldDialog.h>
 #include <peakemi/ui/PainterPlotBackend.h>
 #include <peakemi/ui/ResultsDock.h>
@@ -177,6 +178,7 @@ private slots:
     void anUpdateIsDownloadedAndCheckedBeforeUse();
     void theWaterfallStacksSweeps();
     void markerKeysStepFromPeakToPeak();
+    void markersArePlacedFromTheTabAndSavedWithTheSession();
     void theWholeTestPlanRunsTestByTest();
     void theAnalyzerScreenIsKeptWithTheSession();
     void theAnalyzerIsResetFromTheBenchMenu();
@@ -1745,6 +1747,107 @@ void WorkflowTest::markerKeysStepFromPeakToPeak()
     plot.setFrequencyRange(FrequencyRange{megahertz(150), megahertz(430)});
     plot.peakSearch();
     QCOMPARE(marker(), 300e6);
+}
+
+void WorkflowTest::markersArePlacedFromTheTabAndSavedWithTheSession()
+{
+    QSettings{}.remove(QStringLiteral("bench/setupId"));
+    QTemporaryDir directory;
+    QVERIFY(directory.isValid());
+    const auto path = directory.filePath(QStringLiteral("markers.json"));
+    QVERIFY(SessionSerializer::save(Session::createNew("test"), path).has_value());
+
+    ui::MainWindow window;
+    window.openSessionFile(path);
+    auto* plot = window.findChild<ui::PainterPlotBackend*>();
+    auto* dock = window.findChild<ui::MarkersDock*>();
+    QVERIFY(plot != nullptr && dock != nullptr);
+    const auto button = [dock](const char* name) {
+        auto* found = dock->findChild<QPushButton*>(QString::fromLatin1(name));
+        Q_ASSERT(found != nullptr);
+        return found;
+    };
+
+    // Peaks of 50 dB at 100 MHz, 40 at 200 and 45 at 300 on a 20 dB floor.
+    ui::PlotSeries trace;
+    trace.id = QStringLiteral("trace:live");
+    trace.role = ui::PlotRole::Trace;
+    for (int i = 0; i <= 400; ++i) {
+        const double frequency = 30e6 + i * 1e6;
+        double level = 20.0;
+        for (const auto& [at, height] : {std::pair{100e6, 50.0}, {200e6, 40.0}, {300e6, 45.0}}) {
+            if (std::abs(frequency - at) < 0.5e6) {
+                level = height;
+            }
+        }
+        trace.points.append(QPointF{frequency, level});
+    }
+    plot->setLogarithmicFrequency(false);
+    plot->setSeries(trace);
+    plot->setFrequencyRange(FrequencyRange{megahertz(30), megahertz(430)});
+    const auto at = [plot](int number) {
+        for (const auto& marker : plot->userMarkers()) {
+            if (marker.number == number) {
+                return marker.frequency;
+            }
+        }
+        return 0.0;
+    };
+
+    // The highest peaks, highest first.
+    button("markerHighest")->click();
+    QCOMPARE(plot->userMarkers().size(), 3);
+    QCOMPARE(at(1), 100e6);
+    QCOMPARE(at(2), 300e6);
+    QCOMPARE(at(3), 200e6);
+    QCOMPARE(dock->rowCount(), 3);
+
+    // One at a time: each on the highest peak still without a marker.
+    button("markerClear")->click();
+    QVERIFY(plot->userMarkers().isEmpty());
+    button("markerAdd")->click();
+    button("markerAdd")->click();
+    QCOMPARE(at(1), 100e6);
+    QCOMPARE(at(2), 300e6);
+
+    // The peak keys move the selected marker, not M1.
+    dock->selectMarker(2);
+    button("markerNextPeak")->click();
+    QCOMPARE(at(2), 200e6);
+    button("markerPeakRight")->click();
+    QCOMPARE(at(2), 300e6);
+    QCOMPARE(at(1), 100e6);
+
+    // A typed frequency and a note.
+    emit dock->frequencyEdited(1, 200e6);
+    QCOMPARE(at(1), 200e6);
+    emit dock->noteEdited(1, QStringLiteral("clock harmonic"));
+    window.findChild<QAction*>(QStringLiteral("actionSaveSession"))->trigger();
+
+    const auto reopened = SessionSerializer::load(path);
+    QVERIFY(reopened.has_value());
+    QCOMPARE(reopened->markers.size(), std::size_t{2});
+    QCOMPARE(reopened->markers.front().number, 1);
+    QCOMPARE(reopened->markers.front().frequency, megahertz(200));
+    QCOMPARE(reopened->markers.front().level, 40.0);
+    QCOMPARE(reopened->markers.front().note, std::string{"clock harmonic"});
+
+    ui::MainWindow again;
+    again.openSessionFile(path);
+    auto* againPlot = again.findChild<ui::PainterPlotBackend*>();
+    auto* againDock = again.findChild<ui::MarkersDock*>();
+    QCOMPARE(againPlot->userMarkers().size(), 2);
+    QCOMPARE(againDock->rowCount(), 2);
+    auto* table = againDock->findChild<QTableWidget*>(QStringLiteral("markerTable"));
+    QVERIFY(table != nullptr);
+    bool noted = false;
+    for (int row = 0; row < table->rowCount(); ++row) {
+        for (int column = 0; column < table->columnCount(); ++column) {
+            const auto* item = table->item(row, column);
+            noted = noted || (item != nullptr && item->text() == QStringLiteral("clock harmonic"));
+        }
+    }
+    QVERIFY(noted);
 }
 
 void WorkflowTest::theWholeTestPlanRunsTestByTest()

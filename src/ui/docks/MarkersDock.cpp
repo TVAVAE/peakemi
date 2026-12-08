@@ -1,0 +1,243 @@
+#include <peakemi/ui/MarkersDock.h>
+
+#include <QAbstractItemView>
+#include <QApplication>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QKeySequence>
+#include <QPushButton>
+#include <QShortcut>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace peakemi::ui {
+namespace {
+
+enum Column : std::uint8_t
+{
+    Name,
+    Frequency,
+    Level,
+    DeltaM1,
+    Margin,
+    Note,
+    ColumnCount
+};
+
+[[nodiscard]] QString signedDb(double value)
+{
+    return QStringLiteral("%1%2")
+        .arg(value > 0.0 ? QStringLiteral("+") : QString{})
+        .arg(value, 0, 'f', 1);
+}
+
+} // namespace
+
+MarkersDock::MarkersDock(QWidget* parent) : QDockWidget{tr("Markers"), parent}
+{
+    setObjectName(QStringLiteral("markersDock"));
+    auto* content = new QWidget{this};
+    auto* layout = new QVBoxLayout{content};
+    layout->setContentsMargins(6, 6, 6, 6);
+
+    m_table = new QTableWidget{0, ColumnCount, content};
+    m_table->setObjectName(QStringLiteral("markerTable"));
+    m_table->setHorizontalHeaderLabels({tr("Marker"),
+                                        tr("Frequency [MHz]"),
+                                        tr("Level"),
+                                        tr("Δ to M1 [dB]"),
+                                        tr("Margin [dB]"),
+                                        tr("Note")});
+    m_table->verticalHeader()->setVisible(false);
+    m_table->horizontalHeader()->setStretchLastSection(true);
+    m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
+    m_table->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_table->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed |
+                             QAbstractItemView::AnyKeyPressed);
+    m_table->setToolTip(tr("Type a frequency to put the marker exactly there; write a note to keep "
+                           "with the session and its report"));
+    connect(m_table, &QTableWidget::cellChanged, this, &MarkersDock::onCellChanged);
+    layout->addWidget(m_table, 1);
+
+    auto* buttons = new QHBoxLayout;
+    auto* add = new QPushButton{tr("Add at the next peak"), content};
+    add->setObjectName(QStringLiteral("markerAdd"));
+    add->setToolTip(tr("A new marker on the highest peak in view that has none yet (M)"));
+    connect(add, &QPushButton::clicked, this, &MarkersDock::addRequested);
+    m_remove = new QPushButton{tr("Remove"), content};
+    m_remove->setObjectName(QStringLiteral("markerRemove"));
+    connect(m_remove, &QPushButton::clicked, this, [this] {
+        if (const int number = selectedNumber(); number > 0) {
+            emit removeRequested(number);
+        }
+    });
+    m_clear = new QPushButton{tr("Clear all"), content};
+    m_clear->setObjectName(QStringLiteral("markerClear"));
+    connect(m_clear, &QPushButton::clicked, this, &MarkersDock::clearRequested);
+    auto* highest = new QPushButton{tr("Mark the highest peaks"), content};
+    highest->setObjectName(QStringLiteral("markerHighest"));
+    highest->setToolTip(tr("M1 to M6 on the six highest peaks in view, highest first"));
+    connect(highest, &QPushButton::clicked, this, &MarkersDock::markHighestRequested);
+    buttons->addWidget(add);
+    buttons->addWidget(highest);
+    buttons->addWidget(m_remove);
+    buttons->addWidget(m_clear);
+    buttons->addSpacing(12);
+    // The analyzer's peak keys, on the selected marker.
+    const auto peakButton = [this, content, buttons](const QString& text,
+                                                     const QString& name,
+                                                     const QString& tip,
+                                                     int step) {
+        auto* button = new QPushButton{text, content};
+        button->setObjectName(name);
+        button->setToolTip(tip);
+        connect(button, &QPushButton::clicked, this, [this, step] {
+            emit peakRequested(std::max(selectedNumber(), 1), step);
+        });
+        buttons->addWidget(button);
+        m_peakButtons.append(button);
+    };
+    peakButton(tr("Peak"),
+               QStringLiteral("markerPeak"),
+               tr("The selected marker on the highest peak (P)"),
+               0);
+    peakButton(tr("Next"),
+               QStringLiteral("markerNextPeak"),
+               tr("The selected marker on the next lower peak (N)"),
+               1);
+    peakButton(QStringLiteral("◀"),
+               QStringLiteral("markerPeakLeft"),
+               tr("The selected marker on the next peak to its left (Ctrl+←)"),
+               2);
+    peakButton(QStringLiteral("▶"),
+               QStringLiteral("markerPeakRight"),
+               tr("The selected marker on the next peak to its right (Ctrl+→)"),
+               3);
+    buttons->addStretch(1);
+    layout->addLayout(buttons);
+    connect(m_table, &QTableWidget::currentCellChanged, this, [this](int row) {
+        if (!m_filling && row >= 0 && row < m_rows.size()) {
+            emit activeMarkerChanged(m_rows[row].number);
+        }
+    });
+
+    auto* removeKey = new QShortcut{QKeySequence::Delete, m_table};
+    removeKey->setContext(Qt::WidgetShortcut);
+    connect(removeKey, &QShortcut::activated, this, [this] {
+        if (const int number = selectedNumber(); number > 0) {
+            emit removeRequested(number);
+        }
+    });
+    setWidget(content);
+    setRows({});
+}
+
+void MarkersDock::selectMarker(int number)
+{
+    for (int i = 0; i < m_rows.size(); ++i) {
+        if (m_rows[i].number == number) {
+            const bool filling = std::exchange(m_filling, true);
+            m_table->selectRow(i);
+            m_filling = filling;
+            return;
+        }
+    }
+}
+
+int MarkersDock::rowCount() const
+{
+    return m_table->rowCount();
+}
+
+int MarkersDock::selectedNumber() const
+{
+    const int row = m_table->currentRow();
+    return row >= 0 && row < m_rows.size() ? m_rows[row].number : 0;
+}
+
+void MarkersDock::setRows(const QVector<Row>& rows)
+{
+    // Leave the table alone while a cell is being typed into: its editor
+    // is a child of the viewport that has the focus.
+    if (const auto* focus = QApplication::focusWidget(); focus != nullptr &&
+                                                         focus != m_table->viewport() &&
+                                                         m_table->viewport()->isAncestorOf(focus))
+    {
+        return;
+    }
+    const int selected = selectedNumber();
+    m_rows = rows;
+    m_filling = true;
+    m_table->setRowCount(static_cast<int>(rows.size()));
+    const double first = rows.isEmpty() ? std::nan("") : rows.front().level;
+    const bool firstIsM1 = !rows.isEmpty() && rows.front().number == 1;
+    for (int i = 0; i < rows.size(); ++i) {
+        const auto& row = rows[i];
+        const auto set = [this, i](int column, const QString& text, bool editable) {
+            auto* item = m_table->item(i, column);
+            if (item == nullptr) {
+                item = new QTableWidgetItem;
+                m_table->setItem(i, column, item);
+            }
+            item->setText(text);
+            auto flags = Qt::ItemIsSelectable | Qt::ItemIsEnabled;
+            if (editable) {
+                flags |= Qt::ItemIsEditable;
+            }
+            item->setFlags(flags);
+        };
+        const bool measured = std::isfinite(row.level);
+        set(Name, QStringLiteral("M%1").arg(row.number), false);
+        set(Frequency, QString::number(row.frequencyHz / 1e6, 'f', 4), true);
+        set(Level,
+            measured ? QStringLiteral("%1 %2").arg(row.level, 0, 'f', 1).arg(row.unit)
+                     : QStringLiteral("–"),
+            false);
+        set(DeltaM1,
+            firstIsM1 && row.number != 1 && measured && std::isfinite(first)
+                ? signedDb(row.level - first)
+                : QString{},
+            false);
+        set(Margin, row.marginDb ? signedDb(*row.marginDb) : QString{}, false);
+        set(Note, row.note, true);
+        if (row.number == selected) {
+            m_table->selectRow(i);
+        }
+    }
+    m_filling = false;
+    m_remove->setEnabled(!rows.isEmpty());
+    m_clear->setEnabled(!rows.isEmpty());
+}
+
+void MarkersDock::onCellChanged(int row, int column)
+{
+    if (m_filling || row < 0 || row >= m_rows.size()) {
+        return;
+    }
+    const auto* item = m_table->item(row, column);
+    if (item == nullptr) {
+        return;
+    }
+    const int number = m_rows[row].number;
+    if (column == Frequency) {
+        bool ok = false;
+        const double megahertz =
+            item->text().trimmed().replace(QLatin1Char(','), QLatin1Char('.')).toDouble(&ok);
+        if (ok && megahertz > 0.0) {
+            emit frequencyEdited(number, megahertz * 1e6);
+        } else {
+            // Not a frequency: the table shows the marker where it is.
+            const QVector<Row> rows = m_rows;
+            setRows(rows);
+        }
+    } else if (column == Note) {
+        m_rows[row].note = item->text();
+        emit noteEdited(number, item->text());
+    }
+}
+
+} // namespace peakemi::ui

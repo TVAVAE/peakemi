@@ -7,8 +7,10 @@
 
 #include <QByteArray>
 
+#include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <limits>
 
 namespace peakemi {
 namespace {
@@ -118,6 +120,13 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
                                   {"colour", reference.colour},
                                   {"visible", reference.visible}});
     }
+    Json markers = Json::array();
+    for (const auto& marker : session.markers) {
+        markers.push_back(Json{{"number", marker.number},
+                               {"frequency_hz", marker.frequency.value()},
+                               {"level", std::isfinite(marker.level) ? Json(marker.level) : Json()},
+                               {"note", marker.note}});
+    }
     Json labels = Json::array();
     for (const auto& label : session.labels) {
         labels.push_back(Json{{"frequency_hz", label.frequency.value()},
@@ -134,6 +143,7 @@ std::string SessionSerializer::toJson(const Session& session, bool pretty)
         {"references", std::move(references)},
         {"results", std::move(results)},
         {"labels", std::move(labels)},
+        {"markers", std::move(markers)},
         {"reference_lines", std::move(referenceLines)},
         {"ambient", session.ambient ? json_io::toJson(*session.ambient) : Json(nullptr)},
         {"before", std::move(before)},
@@ -222,6 +232,20 @@ Result<Session> SessionSerializer::fromJson(std::string_view text)
                                           : ReferenceLine::Kind::Level,
                               .value = entry.value("value", 0.0),
                               .name = entry.value("name", std::string{})});
+        }
+    }
+    if (document.contains("markers") && document.at("markers").is_array()) {
+        for (const auto& marker : document.at("markers")) {
+            if (!marker.is_object()) {
+                continue;
+            }
+            const auto& level = marker.contains("level") ? marker.at("level") : Json{};
+            session.markers.push_back(
+                GraphMarker{.number = marker.value("number", 1),
+                            .frequency = Hertz{marker.value("frequency_hz", std::int64_t{0})},
+                            .level = level.is_number() ? level.get<double>()
+                                                       : std::numeric_limits<double>::quiet_NaN(),
+                            .note = marker.value("note", std::string{})});
         }
     }
     if (document.contains("labels") && document.at("labels").is_array()) {
