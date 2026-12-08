@@ -70,8 +70,9 @@ int main(int argc, char* argv[])
     // the resource into the link.
     QApplication::setWindowIcon(QIcon{QStringLiteral(":/peakemi/icon.png")});
 
-    // Light or dark as the system is, and switching with it.
-    peakemi::ui::installTheme(application);
+    // Light or dark as chosen in View ▸ Appearance; as the system is, and
+    // switching with it, unless one was chosen.
+    peakemi::ui::installTheme(application, peakemi::ui::savedScheme());
 
     peakemi::ui::MainWindow window;
     window.show();

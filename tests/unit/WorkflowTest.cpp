@@ -28,6 +28,7 @@
 #include <peakemi/ui/ScriptServer.h>
 #include <peakemi/ui/SessionPlot.h>
 #include <peakemi/ui/SetupLibraryDialog.h>
+#include <peakemi/ui/Theme.h>
 #include <peakemi/ui/TracesDock.h>
 #include <peakemi/ui/UpdateChecker.h>
 #include <peakemi/ui/WaterfallView.h>
@@ -180,6 +181,7 @@ private slots:
     void markerKeysStepFromPeakToPeak();
     void markersArePlacedFromTheTabAndSavedWithTheSession();
     void aSnapshotKeepsTheGraphWithAComment();
+    void theAppearanceIsChosenInTheViewMenu();
     void theWholeTestPlanRunsTestByTest();
     void theAnalyzerScreenIsKeptWithTheSession();
     void theAnalyzerIsResetFromTheBenchMenu();
@@ -1940,6 +1942,36 @@ void WorkflowTest::aSnapshotKeepsTheGraphWithAComment()
     QCOMPARE(graph.size(), QSize(1600, 900));
     QVERIFY(std::chrono::abs(kept.takenAt - std::chrono::system_clock::now()) <
             std::chrono::minutes{1});
+}
+
+void WorkflowTest::theAppearanceIsChosenInTheViewMenu()
+{
+    QSettings{}.remove(QStringLiteral("appearance/scheme"));
+    const auto system = ui::currentScheme();
+    {
+        ui::MainWindow window;
+        auto* asWindows = window.findChild<QAction*>(QStringLiteral("actionAppearanceSystem"));
+        auto* light = window.findChild<QAction*>(QStringLiteral("actionAppearanceLight"));
+        auto* dark = window.findChild<QAction*>(QStringLiteral("actionAppearanceDark"));
+        QVERIFY(asWindows != nullptr && light != nullptr && dark != nullptr);
+        QVERIFY(asWindows->isChecked());
+
+        dark->trigger();
+        QCOMPARE(ui::currentScheme(), ui::Scheme::Dark);
+        QVERIFY(dark->isChecked() && !asWindows->isChecked());
+        QCOMPARE(ui::savedScheme(), std::optional{ui::Scheme::Dark});
+        light->trigger();
+        QCOMPARE(ui::currentScheme(), ui::Scheme::Light);
+        QCOMPARE(ui::savedScheme(), std::optional{ui::Scheme::Light});
+    }
+    // The choice is kept for the next start.
+    {
+        ui::MainWindow window;
+        QVERIFY(window.findChild<QAction*>(QStringLiteral("actionAppearanceLight"))->isChecked());
+        window.findChild<QAction*>(QStringLiteral("actionAppearanceSystem"))->trigger();
+        QCOMPARE(ui::savedScheme(), std::nullopt);
+        QCOMPARE(ui::currentScheme(), system);
+    }
 }
 
 void WorkflowTest::theWholeTestPlanRunsTestByTest()

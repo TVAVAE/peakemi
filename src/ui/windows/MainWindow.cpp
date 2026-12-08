@@ -122,6 +122,8 @@
 #include <cmath>
 #include <cstring>
 #include <limits>
+#include <optional>
+#include <tuple>
 #include <utility>
 
 namespace peakemi::ui {
@@ -1056,6 +1058,27 @@ void MainWindow::createMenus()
         QSettings{}.setValue(QStringLiteral("view/radioBands"), on);
     });
     viewMenu->addAction(m_autoScaleAction);
+    // Light or dark: as Windows is, or chosen here, for screenshots in light
+    // while Windows stays dark, say.
+    auto* appearance = viewMenu->addMenu(tr("&Appearance"));
+    appearance->setObjectName(QStringLiteral("menuAppearance"));
+    auto* schemes = new QActionGroup{appearance};
+    const auto saved = savedScheme();
+    for (const auto& [label, name, scheme] :
+         {std::tuple{tr("As &Windows is"), "actionAppearanceSystem", std::optional<Scheme>{}},
+          std::tuple{tr("&Light"), "actionAppearanceLight", std::optional{Scheme::Light}},
+          std::tuple{tr("&Dark"), "actionAppearanceDark", std::optional{Scheme::Dark}}})
+    {
+        auto* action = appearance->addAction(label);
+        action->setObjectName(QString::fromLatin1(name));
+        action->setCheckable(true);
+        action->setChecked(saved == scheme);
+        schemes->addAction(action);
+        connect(action, &QAction::triggered, this, [scheme] {
+            saveScheme(scheme);
+            setScheme(scheme);
+        });
+    }
     viewMenu->addSeparator();
 
     auto* toolsMenu = menuBar()->addMenu(tr("&Tools"));

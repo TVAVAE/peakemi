@@ -145,7 +145,8 @@ point with its verdict. Moments kept in Live with F9 and a comment -- *cable mov
 
 ### Light and dark
 
-PeakEmi follows the Windows colour scheme, with colours chosen for each.
+PeakEmi follows the Windows colour scheme, with colours chosen for each, or is set to light or
+dark in *View ▸ Appearance*.
 
 ![The main window in dark mode](docs/images/main-window-dark.png)
 

@@ -82,6 +82,16 @@ struct Theme
 /// not by widgets, so tests and the headless runner keep the plain style.
 void installTheme(QApplication& application, std::optional<Scheme> forced = std::nullopt);
 
+/// Draws the interface in @p forced from now on, or follows the system again
+/// when it is empty. Where installTheme() was never called -- tests, the
+/// headless runner -- only currentScheme() changes.
+void setScheme(std::optional<Scheme> forced);
+
+/// The appearance chosen in View ▸ Appearance, kept in the settings: empty
+/// for "as the system is".
+[[nodiscard]] std::optional<Scheme> savedScheme();
+void saveScheme(std::optional<Scheme> scheme);
+
 /// The application stylesheet for @p theme.
 [[nodiscard]] QString styleSheetFor(const Theme& theme);
 

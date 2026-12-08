@@ -153,6 +153,8 @@ everyday commands in view and group the rest:
 - **A stuck analyzer** -- one that takes the connection but answers nothing -- is cleared by
   *Connect*, and found by the LAN scan. *Run ▸ Bench ▸ Reset the analyzer…* puts every analyzer
   setting back to its defaults without switching it off and on.
+- **Light or dark**: PeakEmi follows Windows' app mode, or *View ▸ Appearance* sets it to
+  light or dark whatever Windows is; it switches at once and is kept for the next start.
 - **Recent sessions** are under *File ▸ Open recent*. Files can be dropped on the window: a
   session is opened or added to the view as references -- PeakEmi asks which when something is
   on screen -- a trace CSV becomes a reference, a limit line (JSON, or a CSV naming it with

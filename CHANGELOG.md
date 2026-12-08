@@ -9,6 +9,13 @@ Work happens on `main`, and each version is a tag on it (`v0.4.0`, `v0.5.0`, ...
 `feature/*` and `integration` branches, and the `-fork.N` tags, are from the time the work was
 kept ready to offer upstream; they stay for the history.
 
+## [Unreleased]
+
+### Added
+
+- **View ▸ Appearance**: *As Windows is*, *Light* or *Dark*. The interface switches at once,
+  and the choice is kept for the next start.
+
 ## [0.16.1] – 2026-12-08
 
 A session dropped on the window can be added to what is on screen to compare, instead of only

@@ -6,6 +6,7 @@
 #include <QPainterPath>
 #include <QPalette>
 #include <QPixmap>
+#include <QSettings>
 #include <QStyle>
 #include <QStyleFactory>
 #include <QStyleHints>
@@ -24,6 +25,14 @@ std::optional<Scheme>& forcedScheme()
 {
     static std::optional<Scheme> forced;
     return forced;
+}
+
+/// Whether installTheme() styled the application: tests and the headless
+/// runner keep the plain style.
+bool& themeInstalled()
+{
+    static bool installed = false;
+    return installed;
 }
 
 /// @p colour blended towards @p base, for the tinted backgrounds of the status
@@ -287,11 +296,14 @@ Theme currentTheme()
 void installTheme(QApplication& application, std::optional<Scheme> forced)
 {
     forcedScheme() = forced;
+    themeInstalled() = true;
     QApplication::setStyle(QStyleFactory::create(QStringLiteral("Fusion")));
     applyScheme(application, currentScheme());
 
+    // Connected even when a scheme is forced: View ▸ Appearance can go back
+    // to following the system.
     static bool following = false;
-    if (!forced && !following) {
+    if (!following) {
         following = true;
         QObject::connect(QGuiApplication::styleHints(),
                          &QStyleHints::colorSchemeChanged,
@@ -302,6 +314,36 @@ void installTheme(QApplication& application, std::optional<Scheme> forced)
                              }
                          });
     }
+}
+
+void setScheme(std::optional<Scheme> forced)
+{
+    forcedScheme() = forced;
+    auto* application = qobject_cast<QApplication*>(QCoreApplication::instance());
+    if (themeInstalled() && application != nullptr) {
+        applyScheme(*application, currentScheme());
+    }
+}
+
+std::optional<Scheme> savedScheme()
+{
+    const auto key =
+        QSettings{}.value(QStringLiteral("appearance/scheme"), QStringLiteral("system")).toString();
+    if (key == QLatin1String("light")) {
+        return Scheme::Light;
+    }
+    if (key == QLatin1String("dark")) {
+        return Scheme::Dark;
+    }
+    return std::nullopt;
+}
+
+void saveScheme(std::optional<Scheme> scheme)
+{
+    QSettings{}.setValue(QStringLiteral("appearance/scheme"),
+                         !scheme                   ? QStringLiteral("system")
+                         : *scheme == Scheme::Dark ? QStringLiteral("dark")
+                                                   : QStringLiteral("light"));
 }
 
 QString styleSheetFor(const Theme& theme)
