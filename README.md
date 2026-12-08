@@ -22,7 +22,7 @@ diagrams, lab-style test campaigns, and analysis tools; see the [changelog](CHAN
 
 | | |
 |---|---|
-| Status | In use for pre-compliance measurements; R&S FSL support written from the manual, being verified on an instrument |
+| Status | In use for pre-compliance measurements; R&S FSL support in use on an FSL3, its verification checklist not yet complete |
 | Language | C++23, Qt 6.8+ |
 | Platforms | Windows 10/11, Linux (Ubuntu 22.04+), macOS 13+ |
 | Guides | [Getting started](docs/getting-started.md) · [Test set-ups](docs/test-setups.md) · [Analysis tools](docs/analysis-tools.md) · [Test campaigns](docs/campaigns-design.md) · [R&S FSL](docs/instruments/rs-fsl.md) |
@@ -169,6 +169,13 @@ there on its own. The last step renders pages of the sample reports and needs Py
   traces and the log. A set-up keeps its analyzer's connection and its run settings, so
   choosing it prepares the whole measurement; PeakEmi starts on the set-up used last. The
   test plan of a campaign is a column beside the spectrum, shown when switched on.
+  Every command is found by typing a few letters (Ctrl+K); a command that cannot run says
+  why and offers the way out.
+* **Picking up where you left off**: the last analyzer connects at start-up, unsaved work
+  survives a crash, *File ▸ Open recent*, Ctrl+Z for settings changes, Save naming a new
+  session itself, and sessions, traces, limit lines and set-ups dropped on the window. A
+  stuck analyzer is cleared on connect and found by the LAN scan, and can be reset to its
+  defaults from PeakEmi.
 * **Two-phase automated run**: fast peak scan, peak flagging against the active limit
   lines, then a dwell on every flagged peak with the CISPR-mandated RBW and every detector
   the limits ask for -- quasi-peak and average in the same run, each reading judged against
@@ -203,8 +210,9 @@ there on its own. The last step renders pages of the sample reports and needs Py
   spectrum-analyzer mode over VXI-11. The driver reads `*OPT?` to decide what to offer: the
   9 kHz, 120 kHz and 1 MHz EMI filters and the quasi-peak detector always, the 200 Hz EMI
   filter of CISPR band A only with the R&S FSL-B7 narrow filters, and the preamplifier
-  only with R&S FSL-B22. It is written from the operating manual and not yet verified
-  against an instrument; see [docs/instruments/rs-fsl.md](docs/instruments/rs-fsl.md).
+  only with R&S FSL-B22. It is written from the operating manual and in use on an FSL3,
+  which showed what PeakEmi now sets on connect; its verification checklist is not complete
+  yet. See [docs/instruments/rs-fsl.md](docs/instruments/rs-fsl.md).
 * **Python driver plugins**: in a build configured with `PEAKEMI_WITH_PYTHON=ON`, a
   driver can be a single Python file loaded into the embedded interpreter, and the
   measurement engine cannot tell it from one written in C++. A plugin is

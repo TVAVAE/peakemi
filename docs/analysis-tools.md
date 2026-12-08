@@ -134,6 +134,14 @@ the marker selected in the Markers tab (marker 1 until another is chosen):
 **Marker 2 to peak** (Shift+P) puts the second marker on the highest. A peak counts when it stands
 3 dB above the lowest point between it and a higher one, so the noise's ripple is skipped.
 
+### Display and frequency lines
+
+Right-click the graph for **Display line at …** or **Frequency line at … MHz**: a line
+across the graph at that level -- an internal limit 6 dB under the standard's, say -- or at that
+frequency -- a clock at 48 MHz. Drag a line to move it; its right-click menu has **Name this
+line…** and **Remove this line**, and Delete with the pointer on it removes it too. The lines are
+saved with the session and drawn on the report's spectrum.
+
 ### Radio bands
 
 *View ▸ Radio bands* (Ctrl+B) shades the bands where transmitters are -- LW, MW and short-wave
@@ -158,22 +166,33 @@ report's spectrum.
 
 ## Live mode
 
-**Live** in the top bar, or F7, sweeps the span again and again with the run settings until it
-is pressed again. There is no peak selection and no Phase 2: it is for watching an emission
-change while a near-field probe is moved over the board, a ferrite is clipped on or a cable is
-rerouted. **Max hold** beside it keeps the highest level of every sweep in orange; switch it
-off and on to start again. Sweep segments, with their bandwidths and commands, apply as in a
-run.
+**Live** in the top bar, or F7, sweeps the span again and again until it is pressed again.
+There is no peak selection and no Phase 2: it is for watching an emission change while a
+near-field probe is moved over the board, a ferrite is clipped on or a cable is rerouted.
+
+**Fast preview** (*Run ▸ Live options*, on unless switched off) sweeps each band with the
+coarsest standard bandwidth that takes it in one sweep -- never finer than CISPR 16 asks --
+with the peak detector and the analyzer's own sweep time: 30 MHz to 1 GHz is one sweep at 1 MHz
+instead of nine at 120 kHz, so a change on the bench shows in seconds. The wider bandwidth reads
+broadband noise higher than a scan does. Zoomed in, the bandwidth gets finer by itself. With
+Fast preview off, Live uses the run settings and their sweep segments as a run does. A scan
+always measures with the full settings.
+
+The **Trace mode** button beside Live (also *Run ▸ Trace mode*) says what the live trace shows:
+**Max hold**, the highest level of every sweep; **Min hold**, the lowest -- what is always
+there; **Average**, the running average of the last 10 sweeps for a steadier trace; or each
+sweep as it comes. One at a time.
 
 **Keep current** captures the latest sweep while Live runs; **Keep max hold** captures the
 accumulated maximum. Use **Reset max hold** to start a fresh accumulation for the next condition.
 
-Nothing of a live run goes into the session. When it stops, the last sweep -- or the max-hold,
-when it was on -- is the measurement the traces panel's **Keep current** keeps as a reference.
+The sweeps themselves are not filed as a measurement. What is kept with the session from Live is
+what you keep: references, snapshots with a comment (F9, see below), caught emissions, and the
+markers. Saving while the Live trace or its max hold is still on the graph keeps it as a
+reference first, so nothing on screen is lost.
 
-Beside **Max hold** are **Min hold**, which keeps the lowest level of every sweep -- what is
-always there -- and **Average**, the running average of the last 10 sweeps for a steadier trace.
-One at a time.
+An overload in Live shows a bar over the graph with *Reference level +10 dB* and *Attenuation
++10 dB*; the new setting is used from the next sweep.
 
 ### Following the zoom
 

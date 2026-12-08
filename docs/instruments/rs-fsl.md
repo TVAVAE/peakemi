@@ -4,12 +4,15 @@ Driver id `rohdeschwarz.fsl`, chosen automatically for any `*IDN?` reply from
 `Rohde&Schwarz` whose model starts with `FSL`. Source:
 [RohdeSchwarzFslDriver.cpp](../../src/drivers/scpi/RohdeSchwarzFslDriver.cpp).
 
-**Status: written from the documentation, not yet verified on an instrument.** The
-commands, ranges and option rules below come from the R&S FSL operating manual
-(1300.2519.12, edition E-12) and the R&S FSL data sheet (version 10.00, February 2010).
-The unit test (`tests/unit/RohdeSchwarzFslTest.cpp`) replays replies taken from the
-manual, not a transcript recorded on hardware. Until one is, treat results from this
-driver as unconfirmed.
+**Status: in use on an FSL3; the checks below are not all recorded yet.** The commands,
+ranges and option rules below come from the R&S FSL operating manual (1300.2519.12, edition
+E-12) and the R&S FSL data sheet (version 10.00, February 2010). On an FSL3 over VXI-11,
+PeakEmi has connected, reconnected at start-up, scanned 30 MHz to 1 GHz and verified peaks,
+run Live with and without Fast preview, and reset the analyzer; each fix in *What PeakEmi sets
+on connect* was found that way. The unit test (`tests/unit/RohdeSchwarzFslTest.cpp`) still
+replays replies taken from the manual, not a transcript recorded on hardware. The analyzer
+screenshot and the cable measurement with the tracking generator are written from the manual
+and not yet tried.
 
 ## Connecting
 
@@ -35,6 +38,24 @@ what was set on its front panel, the reference level and attenuation, markers, a
 **OVLD** left from an earlier signal. It is what switching it off and on does to the
 settings, in a few seconds. PeakEmi then sets it up for remote control again, as on connect;
 the next scan sets what it needs.
+
+## What PeakEmi sets on connect
+
+An FSL keeps what was set on its front panel, and some of it stops a remote measurement. On
+connect PeakEmi therefore:
+
+* sets the trace to clear/write and the sweep count to 1 -- with a higher count, one sweep is
+  several and every sweep times out;
+* switches trace math off -- left on, every measurement is one trace minus another, a flat line
+  near 0 dB whatever is connected;
+* switches the tracking generator off on a model that has one -- left on, it held every sweep
+  at about 545 MHz on an FSL3, so `*OPC?` never came; a run that needs it switches it on itself.
+
+For a run it also sets the sweep time, and the video bandwidth when the run sets none, to
+automatic -- a video bandwidth left far under the resolution one made each sweep four times
+longer than the analyzer said -- and waits five times the sweep time the analyzer gives before
+calling it a timeout. The reference level is sent in dBm with its unit (`-27.00DBM` for
+80 dBµV), as the FSL takes it whatever its display unit, and read back.
 
 ## What the driver does differently from the generic SCPI driver
 

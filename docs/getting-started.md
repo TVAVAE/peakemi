@@ -60,6 +60,11 @@ once. Then, the first time:
 
 ![Run settings](images/run-settings.png)
 
+The row under the top bar holds the analyzer's settings -- start, stop, RBW, VBW, detector,
+reference level, attenuation, preamplifier, sweep time and points -- offering what the connected
+analyzer has. Beside each is what the analyzer actually set, marked where it differs from what
+was asked.
+
 From then on, choosing the set-up connects its analyzer and loads its settings, and PeakEmi
 starts on the set-up used last. **File ▸ New session** asks which bench a new session is on;
 the session keeps a copy of the set-up for its report.
@@ -96,7 +101,9 @@ For a pre-compliance campaign — conducted on L1 and N, radiated horizontal and
 **Campaign ▸ New campaign** starts from CISPR 32 / EN 55032 or FCC Part 15 B. **Test plan**
 in the top bar shows it beside the spectrum: run each test, attach an ambient scan, override
 a verdict with a reason, add comments, equipment and photos, sign it off and lock it.
-**Generate campaign report…** writes one PDF for all of it.
+**Generate campaign report…** writes one PDF for all of it. *Run ▸ Run the whole test plan…*
+steps through the tests -- all, or those not yet measured -- showing each one's port and
+procedure first, to measure, skip or stop, and files each measurement under its test.
 
 ![The test plan beside the spectrum](images/test-plan-window.png)
 
@@ -141,6 +148,11 @@ everyday commands in view and group the rest:
   step at a time.
 - **Save names a new session itself**, after the EUT and the time, in *Documents/PeakEmi* or
   the folder set with *File ▸ Sessions folder…*; *Save as* chooses another name.
+- **An empty graph says what to do next**: connect the analyzer, or start Live, with the
+  button for it.
+- **A stuck analyzer** -- one that takes the connection but answers nothing -- is cleared by
+  *Connect*, and found by the LAN scan. *Run ▸ Bench ▸ Reset the analyzer…* puts every analyzer
+  setting back to its defaults without switching it off and on.
 - **Recent sessions** are under *File ▸ Open recent*. Files can be dropped on the window: a
   session opens, a trace CSV becomes a reference, a limit line (JSON, or a CSV naming it with
   `# name:`) is added and ticked, and a test set-up is added to the library and chosen.
